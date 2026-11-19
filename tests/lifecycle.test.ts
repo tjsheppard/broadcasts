@@ -88,6 +88,16 @@ describe("approval and sending", () => {
 		expect((await record(id))?.status).toBe("sent");
 	});
 
+	it("keeps the broadcast name within Resend's 70 character limit for long titles", async () => {
+		host = await createEnv();
+		await respondBroadcast();
+		const id = await createEntry({ title: "October 2026 Social Entrepreneurs & Public newsletter" });
+		await runScheduler(await approveScheduled(id));
+		const body = JSON.parse(new TextDecoder().decode(broadcastRequests()[0].body)) as { name: string };
+		expect(body.name.length).toBeLessThanOrEqual(70);
+		expect(body.name).toMatch(/^October 2026 .* #[0-9a-f]{8}$/);
+	});
+
 	it("sends nothing for a scheduled entry that was never approved", async () => {
 		host = await createEnv();
 		await respondBroadcast();

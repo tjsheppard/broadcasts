@@ -192,9 +192,14 @@ export type SendOutcome =
         message: string;
     };
 
+/** Resend rejects broadcast names longer than 70 characters. */
+const MAX_BROADCAST_NAME_LENGTH = 70;
+
 function broadcastName(record: BroadcastRecord, attemptId: string): string {
     const date = new Date().toISOString().slice(0, 10);
-    return `${record.title.slice(0, 100)} (${date}) #${attemptId}`;
+    const suffix = ` (${date}) #${attemptId}`;
+    // The suffix keeps the name unique for later lookup, so shorten the title instead.
+    return `${record.title.slice(0, MAX_BROADCAST_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
 }
 
 /**
