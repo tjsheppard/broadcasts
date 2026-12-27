@@ -50,7 +50,7 @@ export async function handleAdmin(
         toast = isAdmin ? await save(ctx, input.values ?? {}, input.block_id ?? "") : fail("Only administrators can change these settings.");
     } else if (input.type === "form_submit" && input.action_id === "send_preview") {
         toast = isAdmin
-            ? await sendPreview(ctx, routeCtx.user?.email, input.values ?? {})
+            ? await sendPreview(ctx, routeCtx.user, input.values ?? {})
             : fail("Only administrators can send a preview email.");
     } else if (input.type === "block_action") {
         if (input.action_id === "reload") forceReload = true;
@@ -245,14 +245,14 @@ async function savePreviewPage(ctx: PluginContext, values: Record<string, unknow
 
 async function sendPreview(
     ctx: PluginContext,
-    userEmail: string | undefined,
+    user: SandboxedRouteContext["user"],
     values: Record<string, unknown>,
 ): Promise<Toast> {
     const settings = await loadSettings(ctx);
-    return sendTestEmail(clientFor(ctx, settings), settings, {
+    return sendTestEmail(ctx, settings, {
         kind: "Preview",
         to: values.preview_to,
-        userEmail,
+        user,
         subject: "A sample email",
         render: renderSample(ctx, settings),
     });

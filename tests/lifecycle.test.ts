@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import type { BroadcastRecord } from "../src/lib/types";
-import { API_KEY, createEnv, json, paragraph, SEGMENT_ID, TOPIC_ID } from "./helpers";
+import { API_KEY, createEnv, endTestEmailWait, json, paragraph, SEGMENT_ID, TOPIC_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
 afterEach(async () => {
@@ -363,6 +363,7 @@ describe("approval and sending", () => {
 		host = await createEnv();
 		const id = await createEntry();
 		const sentHtml = async () => {
+			await endTestEmailWait(host);
 			await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
 			await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "someone@example.com" });
 			const sent = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
@@ -592,6 +593,7 @@ describe("admin pages", () => {
 	/** The HTML of a test email for an entry whose body ends in a block that cannot be emailed. */
 	async function testEmail(id: string): Promise<string> {
 		await savePanel(id);
+		await endTestEmailWait(host);
 		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
 		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "someone@example.com" });
 		const sent = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
@@ -747,7 +749,7 @@ describe("admin pages", () => {
 		expect(body.html).toContain("border-radius:999px");
 
 		const bad = await host.admin.submit("/overview", "send_preview", { preview_to: "nope" });
-		expect(bad.toast?.type).toBe("error");
+		expect(bad.toast).toMatchObject({ type: "error", message: "Enter a valid email address." });
 		expect(host.http.requests().filter((r) => r.url === "https://api.resend.com/emails").length).toBe(1);
 	});
 

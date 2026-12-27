@@ -1,6 +1,6 @@
 # Set up the email preview page
 
-This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. Administrators can also choose the logo and icon from the media library there, try out colours, fonts and corners, and save what they like.
+This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. Administrators can also choose the logo and icon from the media library there, try out colours, fonts and corners, and save what they like. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
 The page is optional. It needs version 0.8.0 or later of the Resend Broadcasts plugin. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
 
@@ -52,6 +52,7 @@ If you changed something in your copy, make that change again in the new one.
 | 1 (has no number in it) | [0.8.0](https://github.com/tjsheppard/resend-broadcasts/blob/resend-broadcasts%400.8.0/examples/email-preview.astro) | The page |
 | 2 | 0.9.0 | A cleaner design, a sample next to every brand choice, and a message when there is a newer version of the page |
 | 3 | 0.12.0 | Choosing the logo and icon from the media library, and a button that saves the brand choices |
+| 4 | 0.14.0 | A button that sends the email on the page to your own address |
 
 ## For AI assistants
 
@@ -85,7 +86,13 @@ The page itself holds no content. It asks the plugin for the email, using the re
 
 - Someone who is not signed in sees only a message asking them to sign in.
 - Editors and administrators can preview entries. Only administrators can preview the brand and save changes to it. The pictures they choose from come from your media library, with the same login.
-- The email never leaves your site.
+- The email only leaves your site when someone presses the send button, which sends it through your Resend account.
+
+That button cannot be used to email other people, or by visitors:
+
+- It needs the same EmDash login and rights as the preview, and other websites cannot press it for you.
+- It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help. To send to another address, use **Send test** on the entry, or **Send preview email** in **Appearance**.
+- Each person can send one email every 30 seconds, and 20 in 24 hours. **Send test** and **Send preview email** in EmDash count towards the same limit, and broadcasts do not.
 
 ## If something is wrong
 

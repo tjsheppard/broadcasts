@@ -162,10 +162,10 @@ async function runAction(
 
         case "test_email": {
             const prep = await prepare(ctx, settings, collection, entry, env.lists);
-            return sendTestEmail(env.client, settings, {
+            return sendTestEmail(ctx, settings, {
                 kind: "Test",
                 to: values.test_to,
-                userEmail: env.user?.email,
+                user: env.user,
                 subject: prep.subject,
                 render: prep.render,
             });

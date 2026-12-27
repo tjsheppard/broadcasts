@@ -4,6 +4,7 @@ import type { PluginContext } from "emdash/plugin";
 import { previewPath } from "../src/lib/preview";
 import { PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
 import type { BroadcastRecord, Settings } from "../src/lib/types";
+import { countTestEmail } from "../src/lib/send-limit";
 import { createEnv, json, paragraph, SEGMENT_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
@@ -24,6 +25,7 @@ interface Preview {
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string }>;
 	icon?: string;
+	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
 }
 
@@ -51,17 +53,26 @@ async function preview(query: Record<string, string>, as: User): Promise<Preview
 	return ((await response.json()) as { data: Preview }).data;
 }
 
-/** The status and answer. An answer that is not read keeps the plugin's worker waiting. */
-async function save(body: unknown, as?: User, headers: Record<string, string> = { "X-EmDash-Request": "1" }, method = "POST") {
-	const response = await host.actions.routes.request("preview/save", {
+/** The status and answer of a button. An answer that is not read keeps the plugin's worker waiting. */
+async function press(route: "preview/save" | "preview/send", body: unknown, as?: User, headers: Record<string, string> = { "X-EmDash-Request": "1" }, method = "POST") {
+	const response = await host.actions.routes.request(route, {
 		method,
-		url: "https://example.com/_emdash/api/plugins/resend-broadcasts/preview/save",
+		url: `https://example.com/_emdash/api/plugins/resend-broadcasts/${route}`,
 		headers,
 		...(method === "POST" ? { body } : {}),
 		...(as ? { user: as } : {}),
 	});
-	return { status: response.status, data: ((await response.json()) as { data?: { problem?: string } }).data };
+	return { status: response.status, data: ((await response.json()) as { data?: { problem?: string; sentTo?: string } }).data };
 }
+const save = (body: unknown, as?: User, headers?: Record<string, string>, method?: string) => press("preview/save", body, as, headers, method);
+const send = (body: unknown, as?: User, headers?: Record<string, string>, method?: string) => press("preview/send", body, as, headers, method);
+
+/** What Resend was asked to send to single people. */
+const emails = (): Array<{ to: string[]; subject: string; html: string; text: string }> =>
+	host.http
+		.requests()
+		.filter((sent) => sent.url === "https://api.resend.com/emails")
+		.map((sent) => JSON.parse(new TextDecoder().decode(sent.body)));
 
 /** Every link in a panel or page that leads to the preview page. */
 function previewLinks(view: unknown): URL[] {
@@ -269,6 +280,121 @@ describe("brand preview", () => {
 	it("is only for administrators, like the settings", async () => {
 		host = await createEnv();
 		expect((await preview({}, await user("editor"))).problem).toContain("Only administrators");
+	});
+});
+
+describe("send to me", () => {
+	const respond = () => host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+
+	it("sends the entry to the person who is signed in, whatever address the request names", async () => {
+		host = await createEnv();
+		await respond();
+		const editor = await user("editor");
+		const entry = { collection: "posts", entry: await createEntry() };
+		expect((await preview(entry, editor)).sendTo).toBe("editor@example.com");
+
+		const other = "victim@example.org";
+		const response = await send({ ...entry, to: other, email: other, sendTo: other, user: { email: other } }, editor);
+		expect(response.data).toEqual({ sentTo: "editor@example.com" });
+		expect(emails()).toHaveLength(1);
+		expect(emails()[0]).toMatchObject({ to: ["editor@example.com"], subject: "[Preview] Hello" });
+		expect(emails()[0].html).toContain("Body text");
+		// Follows the device again, and has no dead unsubscribe link.
+		expect(emails()[0].html).toContain("prefers-color-scheme:dark");
+		expect(emails()[0].html).not.toContain("RESEND_UNSUBSCRIBE_URL");
+		expect(JSON.stringify(emails())).not.toContain(other);
+	});
+
+	it("sends the brand with choices that are not saved, to administrators only", async () => {
+		host = await createEnv();
+		await respond();
+		const picked = { accent: "teal", font: "serif" };
+		expect((await send(picked, await user("editor"))).data?.problem).toContain("Only administrators");
+		expect(emails()).toHaveLength(0);
+		expect((await send(picked, await user("admin"))).data?.sentTo).toBe("admin@example.com");
+		expect(emails()[0].html).toContain("#009689");
+		expect(emails()[0].html).toContain("Georgia");
+		expect((await host.inspect.setting("accentColor")) ?? null).toBeNull();
+	});
+
+	it("sends a scheduled broadcast as it was approved, and nothing once it is sent", async () => {
+		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		await respond();
+		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
+		const id = await createEntry();
+		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
+		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		await host.fixtures.plugin.setting("font", "serif");
+		await send({ collection: "posts", entry: id }, await user("editor"));
+		expect(emails()[0].html).not.toContain("Georgia");
+
+		const other = await createEntry();
+		await host.actions.content.publish("posts", other);
+		await host.admin.actEditorPanel(PANEL, "posts", other, "send_now");
+		expect((await send({ collection: "posts", entry: other }, await user("admin"))).data?.problem).toContain("Open it in Resend");
+		expect(emails()).toHaveLength(1);
+	});
+
+	it("refuses visitors, people who cannot publish, and other sites", async () => {
+		host = await createEnv();
+		await respond();
+		const entry = { collection: "posts", entry: await createEntry() };
+		const editor = await user("editor");
+		expect((await send(entry)).status).toBe(401);
+		expect((await send(entry, await user("author"))).status).toBe(403);
+		expect((await send(entry, editor, {})).status).toBe(403);
+		expect((await send(null, editor, undefined, "GET")).status).toBe(405);
+		expect(emails()).toHaveLength(0);
+	});
+
+	it("makes each person wait after a test email, on the page and in EmDash, but not after a problem that stopped it", async () => {
+		host = await createEnv({ settings: { fromAddress: "" } });
+		await respond();
+		const entry = { collection: "posts", entry: await createEntry() };
+		const editor = await user("editor");
+		expect((await send(entry, editor)).data?.problem).toContain("no From address");
+		await host.fixtures.plugin.setting("fromAddress", "news@example.com");
+
+		// Pressed three times at once.
+		const answers = await Promise.all([1, 2, 3].map(() => send(entry, editor)));
+		expect(answers.filter((answer) => answer.data?.sentTo)).toHaveLength(1);
+		expect(emails()).toHaveLength(1);
+		expect((await send(entry, editor)).data?.problem).toMatch(/Try again in \d+ seconds?\./);
+		await respond();
+		expect((await send(entry, await user("admin"))).data?.sentTo).toBe("admin@example.com");
+		expect(emails()).toHaveLength(2);
+
+		// The fields inside EmDash count towards the same limit.
+		await respond();
+		const inEmDash = [
+			await host.admin.submitEditorPanel(PANEL, "posts", entry.entry, "test_email", { test_to: "me@example.com" }),
+			await host.admin.submitEditorPanel(PANEL, "posts", entry.entry, "test_email", { test_to: "other@example.com" }),
+			await host.admin.submit("/overview", "send_preview", { preview_to: "me@example.com" }),
+		];
+		expect(inEmDash.map((answer) => answer.toast?.type)).toEqual(["success", "error", "error"]);
+		expect(inEmDash[2].toast?.message).toContain("Try again in");
+		expect(emails()).toHaveLength(3);
+	});
+
+	it("allows 20 emails in 24 hours", async () => {
+		const MINUTE = 60_000;
+		const count = async (sent: number[]) => {
+			let saved: unknown;
+			const kv = {
+				getVersioned: async () => ({ value: sent, revision: "1" }),
+				compareAndSet: async (_key: string, _revision: string, value: unknown) => ((saved = value), { applied: true, revision: "2" }),
+			};
+			return { problem: await countTestEmail({ kv } as unknown as PluginContext, "user"), saved };
+		};
+		const now = Date.now();
+		const today = Array.from({ length: 20 }, (_, i) => now - (40 - i) * MINUTE);
+		expect(await count(today)).toMatchObject({ problem: expect.stringContaining("20 test emails"), saved: undefined });
+		expect((await count(today.slice(1))).problem).toBeNull();
+		// Yesterday's no longer count, and are forgotten.
+		const yesterday = today.map((at) => at - 24 * 60 * MINUTE);
+		const next = await count(yesterday);
+		expect(next.problem).toBeNull();
+		expect(next.saved).toHaveLength(1);
 	});
 });
 

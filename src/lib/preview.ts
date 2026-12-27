@@ -2,11 +2,12 @@ import type { Block } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal } from "./ctx.js";
 import { toEntry } from "./fields.js";
-import { str } from "./forms.js";
+import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { prepare } from "./prepare.js";
-import { pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
+import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings } from "./settings.js";
 import { getCollectionInfo, getRecord } from "./state.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
@@ -54,9 +55,19 @@ interface Email {
     images?: Picture[];
     /** Stands for the site at the top of the page and in its browser tab. */
     icon?: string;
+    /** The reader's own address, which is the only one the page can send this email to. */
+    sendTo?: string;
     update?: PageUpdate;
 }
-type Preview = { problem: string } | Email;
+type Problem = { problem: string };
+type Preview = Problem | Email;
+
+/** What the page shows, and the same email as it can be sent. */
+interface Shown {
+    preview: Email;
+    subject: string;
+    render: Pick<RenderResult, "html" | "text" | "errors">;
+}
 
 /** The path of the preview page as it is saved, or null when it is not a path on this site. */
 export function previewPath(value: string): string | null {
@@ -95,24 +106,50 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         await ctx.settings.set("previewPageVersion", version);
         settings.previewPageVersion = version;
     }
-    const collection = str(query.collection, 100);
-    const id = str(query.entry, 100);
     const admin = isAdmin(routeCtx.user);
-    let preview: Preview;
-    if (collection && id) preview = await previewEntry(ctx, settings, collection, id);
-    else preview = admin ? previewBrand(ctx, settings, query, version) : { problem: "Only administrators can preview the brand." };
+    const shown = await show(ctx, settings, query, admin, version);
+    if ("problem" in shown) return shown;
+    const { preview } = shown;
+    preview.icon ??= settings.iconUrl;
+    preview.sendTo = routeCtx.user?.email;
 
     // Editors cannot change the site, so they are not told.
     const update = admin ? pageUpdate(ctx, settings) : null;
-    if ("problem" in preview) return preview;
-    preview.icon ??= settings.iconUrl;
     if (!update) return preview;
     // The first version of the page only knows how to show a note.
     if (version === 1) return { ...preview, note: `${update.title}: see the Appearance tab of Resend Broadcasts. ${preview.note}` };
     return { ...preview, update };
 }
 
-async function previewEntry(ctx: PluginContext, settings: Settings, slug: string, id: string): Promise<Preview> {
+/**
+ * Emails what the page shows to the person who presses the button. The address comes from their login and never from the
+ * request, so nobody can use this to email someone else.
+ */
+export async function handleSendToMe(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string; sentTo?: string }> {
+    const { user } = routeCtx;
+    if (!user?.email) return { problem: "Your EmDash account has no email address." };
+    const ctx = frugal(rawCtx);
+    const settings = await loadSettings(ctx);
+    const shown = await show(ctx, settings, (routeCtx.input ?? {}) as Record<string, unknown>, isAdmin(user), PAGE_VERSION);
+    if ("problem" in shown) return shown;
+    const { message, type } = await sendTestEmail(ctx, settings, {
+        kind: "Preview",
+        user,
+        subject: shown.subject,
+        render: shown.render,
+    });
+    return type === "success" ? { sentTo: user.email } : { problem: message };
+}
+
+/** The entry that is asked for, or the brand when none is. */
+async function show(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, admin: boolean, version: number): Promise<Problem | Shown> {
+    const collection = str(query.collection, 100);
+    const id = str(query.entry, 100);
+    if (collection && id) return showEntry(ctx, settings, collection, id);
+    return admin ? showBrand(ctx, settings, query, version) : { problem: "Only administrators can preview the brand." };
+}
+
+async function showEntry(ctx: PluginContext, settings: Settings, slug: string, id: string): Promise<Problem | Shown> {
     if (!settings.enabledCollections.includes(slug)) return { problem: "Broadcasts are not enabled for this collection." };
     const [collection, item] = await Promise.all([getCollectionInfo(ctx, slug), content(ctx).get(slug, id)]);
     const entry = toEntry(item);
@@ -123,15 +160,23 @@ async function previewEntry(ctx: PluginContext, settings: Settings, slug: string
     if (record?.status === "sent") return { problem: "This broadcast has been sent. Open it in Resend to see the email that went out." };
     const approved = record && approvedNote(record, entry);
     if (approved) {
-        return { title: record.subject, description: record.preheader, note: approved, from: settings.fromAddress, html: bothModes(record.html) };
+        return {
+            preview: { title: record.subject, description: record.preheader, note: approved, from: settings.fromAddress, html: bothModes(record.html) },
+            subject: record.subject,
+            render: { html: record.html, text: record.text, errors: [] },
+        };
     }
     const { subject, preheader, render } = await prepare(ctx, settings, collection, entry, null);
     return {
-        title: subject || "No subject",
-        description: preheader,
-        note: "This is the last saved version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.",
-        from: settings.fromAddress,
-        html: bothModes(render.html),
+        preview: {
+            title: subject || "No subject",
+            description: preheader,
+            note: "This is the last saved version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.",
+            from: settings.fromAddress,
+            html: bothModes(render.html),
+        },
+        subject,
+        render,
     };
 }
 
@@ -180,7 +225,7 @@ const pickedImage = (value: unknown, saved: string): string =>
 const SAVING_PAGE = 3;
 
 /** The sample email with the pictures, colours, font and corners that are being tried out. Nothing is saved. */
-function previewBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: number): Preview {
+function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: number): Shown {
     const baseColor = isBaseColor(query.base) ? query.base : settings.baseColor;
     const accentColor = isAccentColor(query.accent) ? query.accent : settings.accentColor;
     const font = isFont(query.font) ? query.font : settings.font;
@@ -189,14 +234,15 @@ function previewBrand(ctx: PluginContext, settings: Settings, query: Record<stri
     const iconUrl = pickedImage(query.icon, settings.iconUrl);
     const values: Record<string, string> = { base: baseColor, accent: accentColor, font, radius };
     const saved: Record<string, string> = { base: settings.baseColor, accent: settings.accentColor, font: settings.font, radius: settings.radius };
-    return {
+    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius });
+    const preview: Email = {
         title: ctx.site.name || "Your brand",
         description: "A sample email with your footer.",
         note:
             version >= SAVING_PAGE
                 ? "Links do not open here."
                 : "Your choices here are not saved. To use them in your emails, choose the same names in the Appearance tab of Resend Broadcasts and press Save branding there. Links do not open here.",
-        html: bothModes(renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius }).html),
+        html: bothModes(render.html),
         icon: iconUrl,
         images: [
             { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your site name is shown.", value: logoUrl, saved: settings.logoUrl },
@@ -204,9 +250,10 @@ function previewBrand(ctx: PluginContext, settings: Settings, query: Record<stri
         ],
         choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
     };
+    return { preview, subject: "A sample email", render };
 }
 
-/** Saves what an administrator picked on the preview page. It sends every choice, by the names in `previewBrand`. */
+/** Saves what an administrator picked on the preview page. It sends every choice, by the names in `showBrand`. */
 export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
     if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the branding." };
     const { base, accent, font, radius, logo, icon } = (routeCtx.input ?? {}) as Record<string, unknown>;

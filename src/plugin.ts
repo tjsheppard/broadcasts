@@ -2,7 +2,7 @@ import type { PluginContext, SandboxedPlugin } from "emdash/plugin";
 import { handleAdmin } from "./lib/admin.js";
 import { toEntry } from "./lib/fields.js";
 import { handlePanel } from "./lib/panel.js";
-import { handlePreview, handleSaveBrand } from "./lib/preview.js";
+import { handlePreview, handleSaveBrand, handleSendToMe } from "./lib/preview.js";
 import { loadSettings } from "./lib/settings.js";
 import {
 	deactivate,
@@ -95,6 +95,8 @@ const plugin: SandboxedPlugin = {
 		preview: { permission: "content:publish_any", handler: handlePreview },
 		// The save button on that page. Re-checked for admin role inside.
 		"preview/save": { permission: "content:publish_any", methods: ["POST"], handler: handleSaveBrand },
+		// The button that emails what that page shows to the person who presses it, and to nobody else.
+		"preview/send": { permission: "content:publish_any", methods: ["POST"], handler: handleSendToMe },
 	},
 };
 

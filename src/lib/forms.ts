@@ -1,6 +1,9 @@
 import type { BlockResponse } from "@emdash-cms/blocks";
+import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { testCopy, type RenderResult } from "./render.js";
-import { describeResendError, type ResendClient } from "./resend.js";
+import { describeResendError } from "./resend.js";
+import { countTestEmail } from "./send-limit.js";
+import { clientFor } from "./settings.js";
 import type { Settings } from "./types.js";
 import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
 
@@ -28,21 +31,27 @@ const RECIPIENT_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
 interface TestEmail {
     kind: "Test" | "Preview";
-    /** The address typed into the form; `userEmail` is used when it is empty. */
-    to: unknown;
-    userEmail: string | undefined;
+    /** The address typed into the form. Without one, the email goes to the person who sends it. */
+    to?: unknown;
+    user: SandboxedRouteContext["user"];
     subject: string;
-    render: RenderResult;
+    render: Pick<RenderResult, "html" | "text" | "errors">;
 }
 
-/** Sends one copy to one person, for the editor panel's test and the Appearance tab's preview. */
-export async function sendTestEmail(client: ResendClient | null, settings: Settings, email: TestEmail): Promise<Toast> {
+/** Sends one copy to one person, for the editor panel's test, the Appearance tab's preview and the preview page. */
+export async function sendTestEmail(ctx: PluginContext, settings: Settings, email: TestEmail): Promise<Toast> {
+    const client = clientFor(ctx, settings);
+    const { user } = email;
+    if (!user) return fail("Sign in to send an email.");
     if (!client) return fail(NO_API_KEY);
     if (!settings.fromAddress) return fail(NO_FROM_ADDRESS);
-    const to = str(email.to, 254) || email.userEmail;
+    const to = str(email.to, 254) || user.email;
     if (!to) return fail("Your account has no email address. Enter one to send this to.");
     if (!RECIPIENT_RE.test(to)) return fail("Enter a valid email address.");
     if (email.render.errors.length > 0) return fail(email.render.errors.join(" "));
+    // Last, so that an email that cannot be sent anyway does not count.
+    const refused = await countTestEmail(ctx, user.id);
+    if (refused) return fail(refused);
     try {
         await client.sendEmail({
             from: settings.fromAddress,

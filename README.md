@@ -40,7 +40,8 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 
 Optional. Editors see an entry as an email in one click, on desktop and mobile, in light and dark mode, and
 administrators can choose a logo and icon from the media library, try colours, fonts and corners on a sample email, and save
-the ones they like. EmDash does not let a plugin show an HTML page, so your
+the ones they like. A button sends what is on the page to the address of your own EmDash
+account, and to no other. EmDash does not let a plugin show an HTML page, so your
 own site has to: copy [one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the
 **Appearance** tab. The [guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets
 an AI assistant do it. Your copy says which version it is, so when a plugin update comes with a newer page, administrators
@@ -113,6 +114,8 @@ To remove everything, clear the broadcasts first, because the tabs are hidden un
 - Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
   and layout with square corners, Arial, and no dark-mode colours of our own.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them.
+- Each person can send one test email every 30 seconds, and 20 in 24 hours. **Send test**, **Send preview email** and the
+  button on the preview page share that limit. Broadcasts do not count.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
 - The preview shows the email as a modern app would. Email apps differ, so send a test before a broadcast goes out.
 - Only users with publish rights can use the panel; only admins can change settings.

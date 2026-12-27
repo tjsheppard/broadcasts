@@ -50,6 +50,13 @@ export async function createEnv(
 	return host;
 }
 
+/** Lets the next test email go out without the wait between two of them. */
+export async function endTestEmailWait(host: PluginRuntimeTestHost): Promise<void> {
+	for (const { id } of await host.inspect.kv.list()) {
+		if (id.startsWith("state:test-emails:")) await host.fixtures.plugin.kv(id, []);
+	}
+}
+
 export const paragraph = (text: string) => ({
 	_type: "block",
 	_key: crypto.randomUUID(),

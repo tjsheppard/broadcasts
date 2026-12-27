@@ -10,6 +10,7 @@ import type { Settings } from "./types.js";
 const PAGE_CHANGES: Record<number, string> = {
     2: "A cleaner design, with every colour, font and corner shown next to its name. The page also tells you when there is a newer version of it.",
     3: "Choose your logo and icon from the media library, and save them with your colours, font and corners without going back to the settings.",
+    4: "A button that sends the email you are looking at to your own address, so you can see it in your inbox.",
 };
 
 export const PAGE_VERSION = Math.max(...Object.keys(PAGE_CHANGES).map(Number));
