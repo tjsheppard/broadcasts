@@ -14,29 +14,28 @@ const BASES: Record<string, { label: string; scale: Scale }> = {
 };
 
 /**
- * Each part uses the brightest Tailwind shade that stays readable, at a contrast of at least 4.5:1 with every base colour:
- * `link` is shade 600 or 700, on white and on shaded boxes; `dark` is shade 400, for links in dark mode; `button` is
- * shade 600 or 700 under white text, or for the pale colours 400 under dark text. tests/palette.test.ts checks them all.
+ * Shade 600 for light mode and 400 for dark mode. The accent only colours buttons and the lines under links, never text,
+ * as some of these are too pale on white to read. tests/palette.test.ts checks them with every base colour.
  */
-const ACCENTS: Record<string, { label: string; link: string; dark: string; button: string }> = {
-    red: { label: "Red", link: "#e7000b", dark: "#ff6467", button: "#e7000b" },
-    orange: { label: "Orange", link: "#ca3500", dark: "#ff8904", button: "#ca3500" },
-    amber: { label: "Amber", link: "#bb4d00", dark: "#ffb900", button: "#ffb900" },
-    yellow: { label: "Yellow", link: "#a65f00", dark: "#fdc700", button: "#fdc700" },
-    lime: { label: "Lime", link: "#497d00", dark: "#9ae600", button: "#9ae600" },
-    green: { label: "Green", link: "#008236", dark: "#05df72", button: "#008236" },
-    emerald: { label: "Emerald", link: "#007a55", dark: "#00d492", button: "#007a55" },
-    teal: { label: "Teal", link: "#00786f", dark: "#00d5be", button: "#00786f" },
-    cyan: { label: "Cyan", link: "#007595", dark: "#00d3f2", button: "#007595" },
-    sky: { label: "Sky", link: "#0069a8", dark: "#00bcff", button: "#0069a8" },
-    blue: { label: "Blue", link: "#155dfc", dark: "#51a2ff", button: "#155dfc" },
-    indigo: { label: "Indigo", link: "#4f39f6", dark: "#7c86ff", button: "#4f39f6" },
-    violet: { label: "Violet", link: "#7f22fe", dark: "#a684ff", button: "#7f22fe" },
-    purple: { label: "Purple", link: "#9810fa", dark: "#c27aff", button: "#9810fa" },
-    fuchsia: { label: "Fuchsia", link: "#a800b7", dark: "#ed6aff", button: "#c800de" },
-    pink: { label: "Pink", link: "#c6005c", dark: "#fb64b6", button: "#e60076" },
-    rose: { label: "Rose", link: "#c70036", dark: "#ff637e", button: "#ec003f" },
-    slate: { label: "Slate", link: "#45556c", dark: "#90a1b9", button: "#45556c" },
+const ACCENTS: Record<string, { label: string; light: string; dark: string }> = {
+    red: { label: "Red", light: "#e7000b", dark: "#ff6467" },
+    orange: { label: "Orange", light: "#f54900", dark: "#ff8904" },
+    amber: { label: "Amber", light: "#e17100", dark: "#ffb900" },
+    yellow: { label: "Yellow", light: "#d08700", dark: "#fdc700" },
+    lime: { label: "Lime", light: "#5ea500", dark: "#9ae600" },
+    green: { label: "Green", light: "#00a63e", dark: "#05df72" },
+    emerald: { label: "Emerald", light: "#009966", dark: "#00d492" },
+    teal: { label: "Teal", light: "#009689", dark: "#00d5be" },
+    cyan: { label: "Cyan", light: "#0092b8", dark: "#00d3f2" },
+    sky: { label: "Sky", light: "#0084d1", dark: "#00bcff" },
+    blue: { label: "Blue", light: "#155dfc", dark: "#51a2ff" },
+    indigo: { label: "Indigo", light: "#4f39f6", dark: "#7c86ff" },
+    violet: { label: "Violet", light: "#7f22fe", dark: "#a684ff" },
+    purple: { label: "Purple", light: "#9810fa", dark: "#c27aff" },
+    fuchsia: { label: "Fuchsia", light: "#c800de", dark: "#ed6aff" },
+    pink: { label: "Pink", light: "#e60076", dark: "#fb64b6" },
+    rose: { label: "Rose", light: "#ec003f", dark: "#ff637e" },
+    slate: { label: "Slate", light: "#45556c", dark: "#90a1b9" },
 };
 
 /**
@@ -52,38 +51,41 @@ const FONTS: Record<string, { label: string; stack: string; outlook: string }> =
     serif: { label: "Serif", stack: "Georgia,'Times New Roman',serif", outlook: "Georgia,serif" },
 };
 
+/**
+ * How round the corners are. A button at 999px has fully round ends, whatever its height. Tables are only ever slightly
+ * round, as more would cut into the text in their corners. Classic Outlook draws everything square.
+ */
+const RADII: Record<string, { label: string; button: string; box: string; image: string; table: string; card: string }> = {
+    none: { label: "None", button: "0", box: "0", image: "0", table: "0", card: "0" },
+    small: { label: "Small", button: "6px", box: "6px", image: "4px", table: "6px", card: "8px" },
+    medium: { label: "Medium", button: "10px", box: "10px", image: "10px", table: "6px", card: "14px" },
+    large: { label: "Large", button: "999px", box: "16px", image: "16px", table: "6px", card: "20px" },
+};
+
 export const DEFAULT_BASE = "zinc";
 export const DEFAULT_ACCENT = "blue";
 export const DEFAULT_FONT = "sans";
+export const DEFAULT_RADIUS = "small";
 
 export const BASE_OPTIONS = Object.entries(BASES).map(([value, { label }]) => ({ label, value }));
 export const ACCENT_OPTIONS = Object.entries(ACCENTS).map(([value, { label }]) => ({ label, value }));
 export const FONT_OPTIONS = Object.entries(FONTS).map(([value, { label }]) => ({ label, value }));
+export const RADIUS_OPTIONS = Object.entries(RADII).map(([value, { label }]) => ({ label, value }));
 
-/** A name in the branding form, and the colours to show next to it. */
-export interface Swatch {
-    label: string;
-    colors: string[];
-}
-
-/** The palest and darkest shades look the same in every base colour, so these leave them out. */
-export const BASE_SWATCHES: Swatch[] = Object.values(BASES).map(({ label, scale }) => ({
-    label,
-    colors: [scale[2], scale[4], scale[5], scale[6], scale[8]],
-}));
-export const ACCENT_SWATCHES: Swatch[] = Object.values(ACCENTS).map(({ label, link, button, dark }) => ({
-    label,
-    colors: [link, button, dark],
-}));
+/** The font itself, for showing what a name in the list looks like. */
+export const fontStack = (font: string) => FONTS[isFont(font) ? font : DEFAULT_FONT].stack;
 
 export const isBaseColor = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(BASES, value);
 export const isAccentColor = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(ACCENTS, value);
 export const isFont = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(FONTS, value);
+export const isRadius = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(RADII, value);
 
 export interface Theme {
     /** Style declaration for the chosen font. */
     font: string;
     outlookFont: string;
+    /** Corner radius of each part. */
+    radius: { button: string; box: string; image: string; table: string; card: string };
     page: string;
     card: string;
     /** Background of boxes and table headers inside the card. */
@@ -94,12 +96,11 @@ export interface Theme {
     quote: string;
     quoteBorder: string;
     rule: string;
-    /** Links, and the outline of outlined buttons. */
+    /** Buttons, and the lines under links. */
     accent: string;
-    button: string;
-    /** Text colour of buttons. */
-    onButton: string;
-    dark: { page: string; card: string; text: string; head: string; muted: string; rule: string; accent: string };
+    /** Text on the accent colour. */
+    onAccent: string;
+    dark: { page: string; card: string; text: string; head: string; muted: string; rule: string; accent: string; onAccent: string };
 }
 
 function luminance(hex: string): number {
@@ -117,13 +118,14 @@ export function contrast(a: string, b: string): number {
 }
 
 /** Unknown names (for example a value from an older version) fall back to the defaults. */
-export function resolveTheme(base?: string, accent?: string, font?: string): Theme {
+export function resolveTheme(base?: string, accent?: string, font?: string, radius?: string): Theme {
     const s = BASES[isBaseColor(base) ? base : DEFAULT_BASE].scale;
     const a = ACCENTS[isAccentColor(accent) ? accent : DEFAULT_ACCENT];
     const f = FONTS[isFont(font) ? font : DEFAULT_FONT];
     return {
         font: `font-family:${f.stack};`,
         outlookFont: f.outlook,
+        radius: RADII[isRadius(radius) ? radius : DEFAULT_RADIUS],
         page: s[1],
         card: "#ffffff",
         shade: s[0],
@@ -133,9 +135,24 @@ export function resolveTheme(base?: string, accent?: string, font?: string): The
         quote: s[6],
         quoteBorder: s[3],
         rule: s[2],
-        accent: a.link,
-        button: a.button,
-        onButton: contrast(a.button, "#ffffff") >= 4.5 ? "#ffffff" : s[9],
-        dark: { page: s[10], card: s[9], text: s[2], head: s[0], muted: s[4], rule: s[7], accent: a.dark },
+        accent: a.light,
+        onAccent: contrast(a.light, "#ffffff") >= 4.5 ? "#ffffff" : s[10],
+        dark: { page: s[10], card: s[9], text: s[2], head: s[0], muted: s[4], rule: s[7], accent: a.dark, onAccent: s[10] },
     };
 }
+
+/** A name in the branding form, and what it looks like: its colours in light mode, then the same ones in dark mode. */
+export interface Swatch {
+    label: string;
+    colors: string[];
+}
+
+/** Page background, main text and small text. Headings are one shade stronger than the main text. */
+export const BASE_SWATCHES: Swatch[] = Object.entries(BASES).map(([name, { label }]) => {
+    const { page, text, muted, dark } = resolveTheme(name);
+    return { label, colors: [page, text, muted, dark.card, dark.text, dark.muted] };
+});
+export const ACCENT_SWATCHES: Swatch[] = Object.entries(ACCENTS).map(([name, { label }]) => {
+    const { accent, dark } = resolveTheme(undefined, name);
+    return { label, colors: [accent, dark.accent] };
+});

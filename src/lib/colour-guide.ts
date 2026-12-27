@@ -2,36 +2,44 @@ import type { Block } from "@emdash-cms/blocks";
 import { ACCENT_SWATCHES, BASE_SWATCHES, type Swatch } from "./palette.js";
 
 const ROW_HEIGHT = 26;
-/** Percentages of the width. */
-const NAMES = 22;
-const GAP = 1;
+/** Percentages of the width. The wider gap separates light mode from dark mode. */
+const NAMES_WIDTH = 20;
+const GAP = 0.5;
+const MODE_GAP = 2.5;
+
+const hidden = { show: false };
+const bare = { axisLine: hidden, axisTick: hidden };
 
 /**
  * EmDash has no colour swatch, so this is a chart without any data: one row for each name, and one empty grid for each
  * column of colours. The grids' axes paint the rows from a plain list, which takes far fewer of the 2,000 values
  * EmDash allows in a page than a bar for each colour.
  */
-function swatches(rows: Swatch[]): Block {
-    const columns = rows[0].colors.map((_, index) => rows.map((row) => row.colors[index]));
-    const width = (100 - NAMES) / columns.length;
-    const hidden = { show: false };
-    const bare = { axisLine: hidden, axisTick: hidden };
+function swatches(rows: Swatch[], parts: string[], headingHeight: number): Block {
+    const headings = ["Light", "Dark"].flatMap((mode) => parts.map((part) => `${mode}\n${part}`.trim()));
+    const step = (100 - NAMES_WIDTH - MODE_GAP) / headings.length;
     return {
         type: "chart",
         config: {
             chart_type: "custom",
-            height: rows.length * ROW_HEIGHT,
+            height: rows.length * ROW_HEIGHT + headingHeight,
             options: {
-                grid: columns.map((_, index) => ({
-                    left: `${NAMES + index * width}%`,
-                    width: `${width - GAP}%`,
-                    top: 0,
+                grid: headings.map((_, index) => ({
+                    left: `${NAMES_WIDTH + index * step + (index < parts.length ? 0 : MODE_GAP)}%`,
+                    width: `${step - GAP}%`,
+                    top: headingHeight,
                     bottom: 0,
                 })),
-                xAxis: columns.map((_, gridIndex) => ({ gridIndex, show: false })),
+                xAxis: headings.map((heading, gridIndex) => ({
+                    gridIndex,
+                    type: "category",
+                    position: "top",
+                    data: [heading],
+                    ...bare,
+                })),
                 yAxis: [
-                    { type: "category", inverse: true, data: rows.map((row) => row.label), ...bare },
-                    ...columns.map((color, gridIndex) => ({
+                    { type: "category", inverse: true, data: rows.map((row) => row.label), axisLabel: { interval: 0 }, ...bare },
+                    ...headings.map((_, gridIndex) => ({
                         gridIndex,
                         inverse: true,
                         min: 0,
@@ -39,8 +47,7 @@ function swatches(rows: Swatch[]): Block {
                         interval: 1,
                         axisLabel: hidden,
                         splitLine: hidden,
-                        splitArea: { show: true, areaStyle: { color } },
-                        ...bare,
+                        splitArea: { show: true, areaStyle: { color: rows.map((row) => row.colors[gridIndex]) } },
                     })),
                 ],
             },
@@ -48,21 +55,14 @@ function swatches(rows: Swatch[]): Block {
     };
 }
 
-/** Shows what the colour names in the branding form look like. */
+/** Shows what the colour names in the branding form look like. Closed at first, as it is only needed when choosing. */
 export const colourGuide = (): Block => ({
-    type: "columns",
-    columns: [
-        [
-            { type: "section", text: "Colour guide" },
-            { type: "context", text: "Base colours, from their lighter to their darker shades." },
-            swatches(BASE_SWATCHES),
-        ],
-        [
-            {
-                type: "context",
-                text: "Accent colours. From left to right: links, buttons, and links in dark mode. Pale colours use a darker shade for links, so they stay readable.",
-            },
-            swatches(ACCENT_SWATCHES),
-        ],
+    type: "accordion",
+    label: "See what the colours look like",
+    blocks: [
+        { type: "context", text: "Base colours, for the page background and all text." },
+        swatches(BASE_SWATCHES, ["page", "text", "small\ntext"], 52),
+        { type: "context", text: "Accent colours, for buttons and the lines under links." },
+        swatches(ACCENT_SWATCHES, [""], 28),
     ],
 });

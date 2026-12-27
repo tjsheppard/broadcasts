@@ -1,6 +1,6 @@
 import type { PluginContext } from "emdash/plugin";
 import { http } from "./ctx.js";
-import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, isAccentColor, isBaseColor, isFont } from "./palette.js";
+import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, DEFAULT_RADIUS, isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
 import { createResendClient, type ResendClient } from "./resend.js";
 import type {
     AudienceLists,
@@ -26,9 +26,11 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const accentColor = stored.get("accentColor");
     const baseColor = stored.get("baseColor");
     const font = stored.get("font");
+    const radius = stored.get("radius");
     const footerText = stored.get("footerText") as string | undefined;
     const showReadOnline = stored.get("showReadOnline");
     const previewPath = stored.get("previewPath") as string | undefined;
+    const previewPageVersion = stored.get("previewPageVersion");
     const choicesResetAt = stored.get("choicesResetAt");
     return {
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
@@ -43,9 +45,11 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         accentColor: isAccentColor(accentColor) ? accentColor : DEFAULT_ACCENT,
         baseColor: isBaseColor(baseColor) ? baseColor : DEFAULT_BASE,
         font: isFont(font) ? font : DEFAULT_FONT,
+        radius: isRadius(radius) ? radius : DEFAULT_RADIUS,
         footerText: footerText ?? "",
         showReadOnline: showReadOnline !== false,
         previewPath: previewPath ?? "",
+        previewPageVersion: typeof previewPageVersion === "number" ? previewPageVersion : 0,
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };
 }
@@ -97,6 +101,23 @@ export async function saveSelection(
     await ctx.kv.set(selectionKey(collection, id), { ...selection, savedAt: Date.now() });
 }
 
+export async function deleteSelection(ctx: PluginContext, collection: string, id: string): Promise<void> {
+    await ctx.kv.delete(selectionKey(collection, id));
+}
+
+const DISMISSED = "state:dismissed";
+
+/** Scheduled entries that were cleared from "Needs attention", by record id, with the time they were scheduled for. */
+export async function getDismissed(ctx: PluginContext): Promise<Record<string, string>> {
+    return (await ctx.kv.get<Record<string, string>>(DISMISSED)) ?? {};
+}
+
+/** Lasts until the entry publishes or is given another time. */
+export async function dismiss(ctx: PluginContext, id: string, scheduledAt: string): Promise<void> {
+    const pending = Object.entries(await getDismissed(ctx)).filter(([, at]) => Date.parse(at) > Date.now());
+    await ctx.kv.set(DISMISSED, { ...Object.fromEntries(pending), [id]: scheduledAt });
+}
+
 /**
  * Forgets the choices saved on every entry, and the cached segments and topics. Deleting the choices one by
  * one would pass the sandbox's call limit on a busy site, so they are outdated with a single write instead.
@@ -104,4 +125,5 @@ export async function saveSelection(
 export async function resetChoices(ctx: PluginContext): Promise<void> {
     await ctx.settings.set("choicesResetAt", Date.now());
     await ctx.kv.delete("cache:audience");
+    await ctx.kv.delete(DISMISSED);
 }

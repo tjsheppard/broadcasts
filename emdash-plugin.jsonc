@@ -34,7 +34,7 @@
 
 	"admin": {
 		"pages": [
-			{ "path": "/overview", "label": "Broadcasts", "icon": "envelope" }
+			{ "path": "/overview", "label": "Resend Broadcasts", "icon": "envelope" }
 		],
 		// Only the API key is declared here so the host encrypts it at rest.
 		// Everything else is edited in the page's settings tabs, which can load
@@ -43,7 +43,7 @@
 			"apiKey": {
 				"type": "secret",
 				"label": "Resend API key",
-				"description": "Edit this in the Sending tab of Broadcasts."
+				"description": "Edit this in the Sending tab of Resend Broadcasts."
 			}
 		},
 		"editorPanels": [

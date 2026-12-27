@@ -1,6 +1,6 @@
 import { renderBlocks } from "./email/blocks.js";
 import { escapeHtml, safeUrl, type RenderContext } from "./email/html.js";
-import { button, exceptOutlook, LAYOUT_TABLE, outlookOnly } from "./email/parts.js";
+import { button, exceptOutlook, LAYOUT_TABLE, outlookOnly, textLink } from "./email/parts.js";
 import type { EntryFields } from "./fields.js";
 import { resolveTheme, type Theme } from "./palette.js";
 
@@ -27,10 +27,12 @@ export interface RenderInput {
     senderAddress?: string;
     /** Tailwind colour name for the greys (see palette.ts); unknown or absent means the default. */
     baseColor?: string;
-    /** Tailwind colour name for links and the button; unknown or absent means the default. */
+    /** Tailwind colour name for buttons and the lines under links; unknown or absent means the default. */
     accentColor?: string;
     /** Name of the font (see palette.ts); unknown or absent means the default. */
     font?: string;
+    /** Name of the corner radius (see palette.ts); unknown or absent means the default. */
+    radius?: string;
     /** Replaces the default footer reason line when non-empty. */
     footerText?: string;
     /** Show the "Read this on the web" link. Defaults to true. */
@@ -77,8 +79,10 @@ function darkModeCss(t: Theme): string {
 .em-shade{background:${t.dark.page}!important}
 .em-text{color:${t.dark.text}!important}
 .em-head{color:${t.dark.head}!important}
-.em-muted,.em-muted a{color:${t.dark.muted}!important}
-.em-link{color:${t.dark.accent}!important}
+.em-muted{color:${t.dark.muted}!important}
+.em-link{color:inherit!important;border-color:${t.dark.accent}!important}
+.em-button{background:${t.dark.accent}!important}
+.em-on-button{color:${t.dark.onAccent}!important}
 .em-outline{border-color:${t.dark.accent}!important}
 .em-rule{border-color:${t.dark.rule}!important}
 .em-light{display:none!important}
@@ -87,13 +91,15 @@ function darkModeCss(t: Theme): string {
 }
 
 /**
- * Classic Outlook falls back to Times New Roman when it does not know the first font of a list, and scales
- * images by the screen's zoom level unless told the resolution.
+ * Classic Outlook draws no borders around text, so links get an ordinary underline. It also falls back to Times
+ * New Roman when it does not know the first font of a list, and scales images by the screen's zoom level unless
+ * told the resolution.
  */
 const outlookHead = (t: Theme) => outlookOnly(`
 <style>
 table{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt}
 td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:${t.outlookFont}!important}
+.em-link{text-decoration:underline!important}
 .em-code,.em-code span{font-family:Consolas,'Courier New',monospace!important}
 </style>
 <xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml>
@@ -109,7 +115,7 @@ function logo(src: string, alt: string): string {
 
 export function renderEmail(input: RenderInput): RenderResult {
     const { fields, entryUrl, siteUrl } = input;
-    const theme = resolveTheme(input.baseColor, input.accentColor, input.font);
+    const theme = resolveTheme(input.baseColor, input.accentColor, input.font, input.radius);
     const showReadOnline = input.showReadOnline !== false;
     const showSubject = input.showSubject === true;
     const errors: string[] = [];
@@ -153,7 +159,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     const cta = entryUrl && body.truncated ? button("Continue reading on the web", entryUrl, theme) : "";
     const readOnline =
         entryUrl && showReadOnline && !body.truncated
-            ? `<p class="em-muted" style="margin:0 0 8px;${theme.font}font-size:13px;color:${theme.muted};"><a href="${escapeHtml(entryUrl)}" style="color:${theme.muted};">Read this on the web</a></p>`
+            ? `<p class="em-muted" style="margin:0 0 8px;${theme.font}font-size:13px;color:${theme.muted};">${textLink("Read this on the web", entryUrl, theme, theme.muted)}</p>`
             : "";
 
     const hiddenPreheader = input.preheader
@@ -191,7 +197,7 @@ export function renderEmail(input: RenderInput): RenderResult {
             .map((line) => escapeHtml(line.trim()))
             .join("<br>")
         : `You are receiving this email because you subscribed to ${siteLink
-            ? `<a href="${escapeHtml(siteLink)}" style="color:${theme.muted};">${escapeHtml(input.siteName)}</a>`
+            ? textLink(escapeHtml(input.siteName), siteLink, theme, theme.muted)
             : escapeHtml(input.siteName)
         }.`;
 
@@ -206,6 +212,7 @@ export function renderEmail(input: RenderInput): RenderResult {
 <title>${escapeHtml(input.subject)}</title>
 <style>
 ${darkModeCss(theme)}
+.em-link:hover{border-bottom-width:2px!important}
 @media (max-width:480px){
 .em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}
 }
@@ -217,7 +224,7 @@ ${hiddenPreheader}
 <table ${LAYOUT_TABLE} class="em-bg" width="100%" bgcolor="${theme.page}" style="background:${theme.page};">
 <tr><td align="center" style="padding:24px 12px;">
 ${outlookOnly(`<table ${LAYOUT_TABLE} width="600" align="center"><tr><td>`)}
-<table ${LAYOUT_TABLE} class="em-card" width="100%" bgcolor="${theme.card}" style="width:100%;max-width:600px;background:${theme.card};border-radius:8px;overflow:hidden;word-break:break-word;">
+<table ${LAYOUT_TABLE} class="em-card" width="100%" bgcolor="${theme.card}" style="width:100%;max-width:600px;background:${theme.card};border-radius:${theme.radius.card};overflow:hidden;word-break:break-word;">
 <tr><td style="padding:24px 32px 0;">
 ${header}
 </td></tr>
@@ -228,7 +235,7 @@ ${readOnline}
 </td></tr>
 <tr><td class="em-muted em-rule" style="padding:16px 32px 28px;border-top:1px solid ${theme.rule};${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
 ${addressHtml}${footerReasonHtml}<br>
-<a href="${UNSUBSCRIBE_PLACEHOLDER}" style="color:${theme.muted};">Unsubscribe</a>
+${textLink("Unsubscribe", UNSUBSCRIBE_PLACEHOLDER, theme, theme.muted)}
 </td></tr>
 </table>
 ${outlookOnly("</td></tr></table>")}

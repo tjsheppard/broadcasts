@@ -364,7 +364,7 @@ function alignStyle(block: Block): string {
 }
 
 function renderText(block: Block, c: RenderContext): Rendered {
-    const inline = renderInline(block.children, block.markDefs, c);
+    const inline = renderInline(block.children, block.markDefs, c, isHeading(block.style) ? c.theme.head : c.theme.text);
     if (inline.text.trim() === "") return NOTHING;
     const html = isHeading(block.style)
         ? heading(block.style, inline.html, c.theme, alignStyle(block))
@@ -376,7 +376,7 @@ function renderText(block: Block, c: RenderContext): Rendered {
 function renderQuote(blocks: Block[], c: RenderContext): Rendered {
     const { theme: t } = c;
     const paragraphs = blocks
-        .map((block) => ({ ...renderInline(block.children, block.markDefs, c), align: alignStyle(block) }))
+        .map((block) => ({ ...renderInline(block.children, block.markDefs, c, t.quote), align: alignStyle(block) }))
         .filter((inline) => inline.text.trim() !== "");
     if (paragraphs.length === 0) return NOTHING;
     const style = `${bodyText(t)}color:${t.quote};`;

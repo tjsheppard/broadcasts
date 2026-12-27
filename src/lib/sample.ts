@@ -42,10 +42,31 @@ const row = (...cells: unknown[]) => ({ _type: "tableRow", cells });
 const WRAPPED =
     "This text sits beside the image on a computer and below it on most phones. It is long enough to run past the bottom of the picture, so you can check that the lines carry on underneath it at the full width of the email, with a clear gap between the words and the image all the way round. If the lines never return to the full width, or run into the picture, the email app is not handling it well.";
 
-/** One of everything the editor offers, so a single preview shows how each part looks in an inbox. */
+/**
+ * One of everything the editor offers, so a single preview shows how each part looks in an inbox. It opens like a real
+ * newsletter with whatever the branding changes, so that each choice shows on the first screen.
+ */
 export const SAMPLE_BODY: Json[] = [
+    heading("Your next email starts here"),
     rich([
-        span("This sample post uses everything your emails can show. Text can be "),
+        span("This is how your subscribers will see your colours, font and corners. Links look like "),
+        span("this one", "link"),
+        span(", and buttons come in two styles."),
+    ]),
+    {
+        _type: "buttons",
+        buttons: [
+            { text: "Main button", url: LINK },
+            { text: "Outlined button", url: LINK, style: "outline" },
+        ],
+    },
+    { _type: "file", url: `${LINK}/programme.pdf`, filename: "programme.pdf" },
+    image("Full width", 1200, 400, { caption: "A full-width image with a caption" }),
+    text("The rest of this email has one of everything you can add to an entry."),
+    { _type: "break", style: "lineBreak" },
+
+    rich([
+        span("Text can be "),
         span("bold", "strong"),
         span(", "),
         span("italic", "em"),
@@ -70,7 +91,7 @@ export const SAMPLE_BODY: Json[] = [
     heading("Heading four", "h4"),
     heading("Heading five", "h5"),
     heading("Heading six, the smallest", "h6"),
-    text("Body copy uses your base colour for text and your accent colour for links."),
+    text("Body copy uses your base colour for text, and your accent colour for buttons and the lines under links."),
     text("This paragraph is centred.", { textAlign: "center" }),
     text("This paragraph is aligned right.", { textAlign: "right" }),
 
@@ -93,7 +114,6 @@ export const SAMPLE_BODY: Json[] = [
     { _type: "pullquote", text: "A pull quote stands out from the text around it.", citation: "Someone worth quoting" },
 
     heading("Images"),
-    image("Full width", 1200, 500, { caption: "A full-width image with a caption" }),
     image("Left", 480, 360, { alignment: "left", displayWidth: 160 }),
     text(WRAPPED),
     image("Right", 480, 360, { alignment: "right", displayWidth: 160 }),
@@ -125,15 +145,8 @@ export const SAMPLE_BODY: Json[] = [
     heading("Code"),
     { _type: "code", filename: "hello.js", code: 'function hello(name) {\n    return "Hello, " + name;\n}' },
 
-    heading("Buttons"),
-    { _type: "button", text: "A button", url: LINK },
-    {
-        _type: "buttons",
-        buttons: [
-            { text: "One of a pair", url: LINK },
-            { text: "Outlined", url: LINK, style: "outline" },
-        ],
-    },
+    heading("Button"),
+    { _type: "button", text: "A button on its own", url: LINK },
 
     heading("HTML"),
     {
@@ -141,13 +154,12 @@ export const SAMPLE_BODY: Json[] = [
         html: `<p>This came from an <b>HTML block</b> with <a href="${LINK}">a link</a>, and uses the email's own styles.</p><ul><li>Lists</li><li>Tables, images and the rest work too</li></ul>`,
     },
 
-    heading("Videos, embeds and files"),
+    heading("Videos and embeds"),
     text("Email cannot play these, so each one becomes a link."),
     { _type: "video", asset: { url: `${LINK}/video.mp4` }, caption: "A video" },
     { _type: "embed", url: "https://vimeo.com/76979871", caption: "An embedded video" },
     { _type: "iframe", src: `${LINK}/map`, title: "An embedded page" },
     { _type: "tweet", id: "https://x.com/example/status/1" },
-    { _type: "file", url: `${LINK}/programme.pdf`, filename: "programme.pdf" },
 
     heading("Columns and covers"),
     {
@@ -186,6 +198,7 @@ export function renderSample(ctx: PluginContext, settings: Settings): RenderResu
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,
+        radius: settings.radius,
         baseColor: settings.baseColor,
         footerText: settings.footerText,
         showReadOnline: settings.showReadOnline,

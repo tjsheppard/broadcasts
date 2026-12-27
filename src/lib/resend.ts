@@ -77,7 +77,7 @@ export function describeResendError(error: unknown): string {
                 return "The Resend API key is restricted. Use a key with Full access, or one that can read segments and topics and send broadcasts.";
             case "missing_api_key":
             case "invalid_api_key":
-                return "Resend rejected the API key. Check it in the Sending tab of Broadcasts.";
+                return "Resend rejected the API key. Check it in the Sending tab of Resend Broadcasts.";
             case "rate_limited":
                 return "Resend is rate limiting requests. Try again in a moment.";
             case "network_error":

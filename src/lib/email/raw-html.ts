@@ -16,6 +16,7 @@ import { listHtml, listItemHtml } from "./lists.js";
 import {
     bodyText,
     codeBox,
+    contentTable,
     CONTENT_WIDTH,
     divider,
     exceptOutlook,
@@ -23,9 +24,8 @@ import {
     outlookOnly,
     paragraph,
     quoteBox,
-    spaced,
     tableCell,
-    tableHtml,
+    textLink,
 } from "./parts.js";
 
 /**
@@ -41,7 +41,10 @@ interface Frame {
     text: string;
     /** Text sits directly at the end, so the block needs space after it. */
     loose: boolean;
+    /** Items of a list, cells of a row, or rows of a table so far. */
     items: number;
+    /** The first row of a table whose left column is not taken by a cell that reaches down from above. */
+    leftFree: number;
     /** What stood in a table outside its cells. It is shown above the table, as browsers do. */
     outside: Rendered;
 }
@@ -192,17 +195,30 @@ function withoutLastMargin(html: string): string {
 
 export function renderHtml(source: string, c: RenderContext): Rendered {
     const { theme: t } = c;
-    const frame = (tag: string, attributes = ""): Frame => ({ tag, attributes, html: "", text: "", loose: false, items: 0, outside: { html: "", text: "" } });
+    const frame = (tag: string, attributes = ""): Frame => ({ tag, attributes, html: "", text: "", loose: false, items: 0, leftFree: 0, outside: { html: "", text: "" } });
     const root = frame("");
     const stack = [root];
     const top = () => stack[stack.length - 1];
     const isOpen = (tag: string) => stack.some((entry) => entry.tag === tag);
 
+    const nearestTable = () => [...stack].reverse().find((entry) => entry.tag === "table");
+
+    /** The colour of the text at this point, going by the innermost element that sets one. */
+    const textColor = () => {
+        for (const { tag } of [...stack].reverse()) {
+            if (HEADINGS.includes(tag) || tag === "th") return t.head;
+            if (tag === "blockquote") return t.quote;
+            if (tag === "figcaption") return t.muted;
+            if (tag === "p" || tag === "td" || LISTS.includes(tag)) return t.text;
+        }
+        return t.text;
+    };
+
     const add = (html: string, text: string, block = false) => {
         const target = top();
         if (target.tag === "table" || target.tag === "tr" || TABLE_SECTIONS.includes(target.tag)) {
             if (!html.trim()) return;
-            const { outside } = [...stack].reverse().find((entry) => entry.tag === "table") ?? target;
+            const { outside } = nearestTable() ?? target;
             outside.html += html;
             outside.text += text;
             return;
@@ -218,22 +234,26 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
         const { tag, attributes, html, text, items, outside } = stack.pop() ?? root;
         const inner = text.trim();
         if (CELLS.includes(tag)) {
-            const spans = ["colspan", "rowspan"].map((name) => {
-                const value = numberAttribute(attributes, name) ?? 1;
-                return value > 1 ? ` ${name}="${Math.min(value, 100)}"` : "";
-            });
+            const [colspan, rowspan] = ["colspan", "rowspan"].map((name) => Math.min(Math.max(numberAttribute(attributes, name) ?? 1, 1), 100));
+            const spans = `${colspan > 1 ? ` colspan="${colspan}"` : ""}${rowspan > 1 ? ` rowspan="${rowspan}"` : ""}`;
             const row = top();
-            row.html += tableCell(withoutLastMargin(html), t, { header: tag === "th", attributes: spans.join("") });
+            const table = nearestTable() ?? root;
+            const atLeft = row.items === 0 && table.items >= table.leftFree;
+            if (atLeft) table.leftFree = table.items + rowspan;
+            row.html += tableCell(withoutLastMargin(html), t, { header: tag === "th", attributes: spans, atTop: table.items === 0, atLeft });
             row.text += `${row.items++ ? " | " : ""}${inner.replace(/\s*\n\s*/g, " ")}`;
         } else if (tag === "tr") {
-            if (html) top().html += `<tr>${html}</tr>`;
+            if (html) {
+                top().html += `<tr>${html}</tr>`;
+                (nearestTable() ?? root).items++;
+            }
             if (inner) top().text += `${text}\n`;
         } else if (TABLE_SECTIONS.includes(tag)) {
             top().html += html;
             top().text += text;
         } else if (tag === "table") {
             if (outside.html) addBlock({ html: `<div style="margin:0 0 8px;">${outside.html}</div>`, text: outside.text.trim() });
-            if (html) addBlock({ html: spaced(tableHtml(html), "0 0 16px"), text: inner });
+            if (html) addBlock({ html: contentTable(html, t), text: inner });
         } else if (tag === "caption") {
             add(html, `\n${inner}\n`);
         } else if (tag === "pre") {
@@ -242,7 +262,12 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
         } else if (tag === "a") {
             const href = linkUrl(attribute(attributes, "href"), c);
             if (href && html.trim()) {
-                add(`<a href="${escapeHtml(href)}" class="em-link" style="color:${t.accent};text-decoration:underline;">${html}</a>`, linkText(text, href));
+                // A linked picture needs no line under it.
+                const onlyImages = !html.replace(/<[^>]*>/g, "").trim();
+                add(
+                    onlyImages ? `<a href="${escapeHtml(href)}" style="text-decoration:none;">${html}</a>` : textLink(html, href, t, textColor()),
+                    linkText(text, href),
+                );
             } else {
                 add(html, text);
             }

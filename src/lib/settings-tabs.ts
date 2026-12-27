@@ -4,8 +4,9 @@ import type { PluginContext } from "emdash/plugin";
 import { colourGuide } from "./colour-guide.js";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
-import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS } from "./palette.js";
-import { previewGuideUrl, type Link } from "./preview.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
+import { pageUpdate, previewGuideUrl } from "./preview-page.js";
+import type { Link } from "./preview.js";
 import { describeResendError, type ResendClient } from "./resend.js";
 import { loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
@@ -143,9 +144,38 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap): Block {
 // Appearance
 // ---------------------------------------------------------------------------
 
-/** Explains how to turn previews on until the site has a preview page. Afterwards only the setting is left. */
+/** Something to do in the site's project: a prompt to copy for an AI assistant, or a guide to follow instead. */
+const siteTask = (title: string, description: string, prompt: string, link: string, guide: string): Block => ({
+    type: "empty",
+    size: "sm",
+    title,
+    description,
+    command_line: prompt,
+    actions: [{ type: "link", label: link, target: { kind: "external", url: guide }, appearance: "secondary" }],
+});
+
+/** Explains how to turn previews on until the site has a preview page. Afterwards it says when that page is out of date. */
 function previewPageRow(ctx: PluginContext, settings: Settings): Block {
     const guide = previewGuideUrl(ctx);
+    const update = pageUpdate(ctx, settings);
+    let task: Block | null = null;
+    if (!settings.previewPath) {
+        task = siteTask(
+            "Set it up with an AI assistant",
+            "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
+            `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
+            "Set it up yourself",
+            guide,
+        );
+    } else if (update) {
+        task = siteTask(
+            update.title,
+            `${update.text} Copy this into an AI assistant that can open your site's project. This message goes away once you open the updated page.`,
+            update.prompt,
+            "Update it yourself",
+            update.guide,
+        );
+    }
     return row(
         "Email preview page",
         settings.previewPath
@@ -160,18 +190,7 @@ function previewPageRow(ctx: PluginContext, settings: Settings): Block {
                 initial_value: settings.previewPath,
             },
         ]),
-        settings.previewPath
-            ? []
-            : [
-                  {
-                      type: "empty",
-                      size: "sm",
-                      title: "Set it up with an AI assistant",
-                      description: "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
-                      command_line: `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
-                      actions: [{ type: "link", label: "Set it up yourself", target: { kind: "external", url: guide }, appearance: "secondary" }],
-                  },
-              ],
+        task ? [task] : [],
     );
 }
 
@@ -180,7 +199,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: strin
     return [
         row(
             "Branding",
-            "Your logo sits at the top of every email. Without one, your site name is shown. The base colour is for backgrounds, text and borders. The accent colour is for links and buttons. Every choice stays readable in light and dark mode.",
+            "Your logo sits at the top of every email. Without one, your site name is shown. The base colour is for backgrounds, text and borders. The accent colour is for buttons and the lines under links. The corner radius goes from square to very round, with pill-shaped buttons. Every choice stays readable in light and dark mode.",
             form("branding", "save_branding", "Save branding", [
                 {
                     type: "text_input",
@@ -192,10 +211,10 @@ function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: strin
                 { type: "select", action_id: "base_color", label: "Base colour", options: BASE_OPTIONS, initial_value: settings.baseColor },
                 { type: "select", action_id: "accent_color", label: "Accent colour", options: ACCENT_OPTIONS, initial_value: settings.accentColor },
                 { type: "select", action_id: "font", label: "Font", options: FONT_OPTIONS, initial_value: settings.font },
+                { type: "select", action_id: "radius", label: "Corner radius", options: RADIUS_OPTIONS, initial_value: settings.radius },
             ]),
-            brandPreview.length > 0 ? [{ type: "actions", elements: brandPreview }] : [],
+            [...(brandPreview.length > 0 ? [{ type: "actions" as const, elements: brandPreview }] : []), colourGuide()],
         ),
-        colourGuide(),
         row(
             "Footer",
             "Many countries require a postal address in every marketing email. Your message replaces the line saying why someone received it.",

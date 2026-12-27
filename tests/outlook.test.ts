@@ -81,6 +81,10 @@ describe("classic Outlook", () => {
         expect(outlook).toMatch(/<td class="[^"]*em-code"/);
     });
 
+    it("underlines links, as it cannot draw the coloured line", () => {
+        expect(render(EVERYTHING).outlook).toContain(".em-link{text-decoration:underline!important}");
+    });
+
     it("gives every image a set size", () => {
         const { outlook } = render(EVERYTHING, { logoUrl: "https://example.com/l.png" });
         const images = outlook.match(/<img [^>]*>/g) ?? [];
@@ -115,7 +119,7 @@ describe("classic Outlook", () => {
 
     it("pads the cell of a button instead of its link", () => {
         const { outlook } = render([{ _type: "button", text: "Join", url: "/j" }]);
-        expect(outlook).toMatch(/<td bgcolor="#[0-9a-f]{6}" style="[^"]*mso-padding-alt:12px 22px;"><a [^>]*mso-padding-alt:0;/);
+        expect(outlook).toMatch(/<td class="em-button" bgcolor="#[0-9a-f]{6}" style="[^"]*mso-padding-alt:12px 22px;"><a [^>]*mso-padding-alt:0;/);
     });
 
     it("indents lists by margin and hides the preview text", () => {

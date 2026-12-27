@@ -2,6 +2,7 @@ import type { Block } from "@emdash-cms/blocks";
 import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { content } from "./ctx.js";
+import { getDismissed } from "./settings.js";
 import { recordId } from "./state.js";
 import type { BroadcastRecord, Settings } from "./types.js";
 import { audienceLabel, divided, fmtTime, resendBroadcastUrl } from "./ui.js";
@@ -44,6 +45,20 @@ function retryButton(record: BroadcastRecord) {
     };
 }
 
+const clearButton = (id: string) => ({
+    type: "button",
+    action_id: "clear",
+    label: "Clear",
+    style: "secondary",
+    value: id,
+    confirm: {
+        title: "Clear this entry?",
+        text: "Nothing is sent. The entry leaves this list, and the segment, subject and other broadcast choices saved for it are forgotten. The entry itself does not change, and you can still send it later.",
+        confirm: "Clear",
+        deny: "Cancel",
+    },
+});
+
 function unlinkButton(record: BroadcastRecord) {
     return {
         type: "button",
@@ -79,10 +94,12 @@ function list(title: string, help: string, table: Omit<TableBlock, "type">, more
 /** Scheduled entries that nobody has scheduled a broadcast for. */
 async function entriesWithoutBroadcast(ctx: PluginContext, settings: Settings, approved: Set<string>): Promise<Row[]> {
     const rows: Row[] = [];
+    const dismissed = await getDismissed(ctx);
     for (const slug of settings.enabledCollections) {
         const result = await content(ctx).list(slug, { where: { status: "scheduled" }, limit: 100 });
         for (const item of result.items) {
-            if (approved.has(recordId(slug, item.id))) continue;
+            const id = recordId(slug, item.id);
+            if (approved.has(id) || (item.scheduledAt && dismissed[id] === item.scheduledAt)) continue;
             const title = item.data[settings.fieldMaps[slug]?.title ?? "title"];
             rows.push({
                 name: typeof title === "string" && title ? title : (item.slug ?? item.id),
@@ -90,6 +107,7 @@ async function entriesWithoutBroadcast(ctx: PluginContext, settings: Settings, a
                 detail: "The entry is scheduled, but no email will go out with it.",
                 when: fmtTime(item.scheduledAt),
                 entry: entryLink(slug, item.id),
+                clear: clearButton(id),
             });
         }
     }
@@ -115,7 +133,8 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
         detail: record.error ?? "",
         when: fmtTime(record.sendAfter ?? record.updatedAt),
         entry: entryLink(record.collection, record.entryId),
-        ...(record.status === "failed" ? { action: retryButton(record) } : {}),
+        ...(record.status === "failed" ? { retry: retryButton(record) } : {}),
+        clear: clearButton(recordId(record.collection, record.entryId)),
     });
     const attention = [
         ...failed.items.map(({ data }) => stopped("Failed", data)),
@@ -149,7 +168,8 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
                         { key: "detail", label: "Reason" },
                         { key: "when", label: "Date" },
                         action("entry"),
-                        action("action"),
+                        action("retry"),
+                        action("clear"),
                     ],
                     rows: attention.slice(0, rows),
                     page_action_id: "latest",

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-// @ts-expect-error Vite reads this as text: the list of blocks the installed EmDash renders on the site.
 import emdashComponentsSource from "../node_modules/emdash/src/components/index.ts?raw";
 import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "../src/lib/sample";
@@ -169,6 +168,14 @@ describe("the sample post behind Send preview email", () => {
             expect(new TextEncoder().encode(html).length).toBeLessThan(80_000);
         }
     });
+
+    it("opens with everything the branding changes, so each choice shows without scrolling", () => {
+        const { html } = render(SAMPLE_BODY);
+        const start = html.slice(html.indexOf("20px 32px 16px"), html.indexOf("The rest of this email"));
+        for (const part of ['class="em-link"', 'class="em-button"', 'class="em-outline"', 'class="em-shade', "<img "]) {
+            expect(start).toContain(part);
+        }
+    });
 });
 
 describe("lists", () => {
@@ -319,6 +326,24 @@ describe("tables", () => {
         expect(html).toMatch(/align="right"[^>]*text-align:right;[^>]*>right/);
         expect(html).toContain(`href="${SITE}/x"`);
         expect(text).toContain(`H1 | H2\ntall | right\nlink (${SITE}/x)\nwide`);
+    });
+
+    it("draws each line once: the frame around the table, and the lines between its cells", () => {
+        const table = { _type: "table", rows: [row(cell("a", { rowspan: 2 }), cell("b")), row(cell("c")), row(cell("d"), cell("e"))] };
+        const edges = (html: string) =>
+            Object.fromEntries(
+                [...html.matchAll(/<td[^>]*style="([^"]*)">([a-e])<\/td>/g)].map(([, style, name]) => [
+                    name,
+                    ["top", "left"].filter((side) => style.includes(`border-${side}:`)).join(" "),
+                ]),
+            );
+        const expected = { a: "", b: "left", c: "top left", d: "top", e: "top left" };
+        const { html } = render([table]);
+        expect(edges(html)).toEqual(expected);
+        expect(modernView(html)).toMatch(/<div class="em-rule" style="border:1px solid #e4e4e7;border-radius:6px;[^"]*"><table /);
+        expect(outlookView(html)).toMatch(/<td style="border:1px solid #e4e4e7;"><table /);
+        const source = "<table><thead><tr><td rowspan=2>a</td><td>b</td></tr></thead><tr></tr><tr><td>c</td></tr><tr><td>d</td><td>e</td></tr></table>";
+        expect(edges(render([{ _type: "htmlBlock", html: source }]).html)).toEqual(expected);
     });
 
     it("reads imported tables: a header flag on the table, and plain-text cells", () => {

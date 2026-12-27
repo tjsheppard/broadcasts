@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
+import type { PluginContext } from "emdash/plugin";
 import { previewPath } from "../src/lib/preview";
-import type { BroadcastRecord } from "../src/lib/types";
+import { PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
+import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { createEnv, json, paragraph, SEGMENT_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
@@ -19,7 +21,8 @@ interface Preview {
 	description: string;
 	note: string;
 	html: { light: string; dark: string };
-	choices?: Array<{ name: string; value: string; options: Array<{ value: string }> }>;
+	choices?: Array<{ name: string; value: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
+	update?: { title: string; text: string; prompt: string; guide: string };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -123,7 +126,7 @@ describe("email preview", () => {
 });
 
 describe("brand preview", () => {
-	it("tries colours and a font on the sample without saving them", async () => {
+	it("tries colours, a font and corners on the sample without saving them", async () => {
 		host = await createEnv({ settings: { baseColor: "stone", accentColor: "red" } });
 		const admin = await user("admin");
 		const saved = await preview({}, admin);
@@ -131,11 +134,22 @@ describe("brand preview", () => {
 			["base", "stone"],
 			["accent", "red"],
 			["font", "sans"],
+			["radius", "small"],
 		]);
 
-		const tried = await preview({ base: "olive", accent: "teal", font: "serif" }, admin);
-		expect(tried.html.light).toContain("#00786f");
+		expect(saved.title).toBe("Test");
+		// What the page shows next to each name.
+		const option = (name: string, value: string) =>
+			saved.choices?.find((choice) => choice.name === name)?.options.find((item) => item.value === value);
+		expect(option("base", "zinc")?.colors).toEqual(["#52525c", "#9f9fa9"]);
+		expect(option("accent", "teal")?.colors).toEqual(["#009689", "#00d5be"]);
+		expect(option("font", "serif")?.font).toContain("Georgia");
+		expect(option("radius", "large")?.radius).toBe("999px");
+
+		const tried = await preview({ base: "olive", accent: "teal", font: "serif", radius: "none" }, admin);
+		expect(tried.html.light).toContain("#009689");
 		expect(tried.html.light).toContain("Georgia");
+		expect(tried.html.light).not.toMatch(/border-radius:[1-9]/);
 		expect(tried.html.dark).toContain("#1d1d16");
 		expect((await preview({}, admin)).html).toEqual(saved.html);
 	});
@@ -143,7 +157,7 @@ describe("brand preview", () => {
 	it("ignores names that are not on the lists", async () => {
 		host = await createEnv();
 		const admin = await user("admin");
-		const odd = await preview({ base: "red;}", accent: "__proto__", font: "Comic Sans" }, admin);
+		const odd = await preview({ base: "red;}", accent: "__proto__", font: "Comic Sans", radius: "9px;}" }, admin);
 		expect(odd.html).toEqual((await preview({}, admin)).html);
 	});
 
@@ -204,5 +218,63 @@ describe("preview page setting", () => {
 		await host.actions.content.publish("posts", id);
 		expectLink(await host.admin.loadEditorPanel(PANEL, "posts", id));
 		expect(previewLinks(await host.admin.actEditorPanel(PANEL, "posts", id, "send_now"))).toEqual([]);
+	});
+});
+
+describe("version of the preview page", () => {
+	const TITLE = "Your email preview page has an update";
+	const appearance = async () => JSON.stringify(await host.admin.loadPage("/overview"));
+
+	it("tells administrators about a newer page, on the page and in Appearance, until they open the new one", async () => {
+		host = await createEnv({ settings: { previewPath: PATH } });
+		const admin = await user("admin");
+		// Nothing is known about the page before it is opened.
+		expect(await appearance()).not.toContain(TITLE);
+
+		// The first version of the page says no number, and can only show a note.
+		const old = await preview({}, admin);
+		expect(old.update).toBeUndefined();
+		expect(old.note).toContain(`${TITLE}: see the Appearance tab`);
+		const tab = await appearance();
+		expect(tab).toContain(TITLE);
+		expect(tab).toContain(`Update the email preview page (${PATH})`);
+		expect(tab).toContain("examples/email-preview.md#update-the-page");
+
+		const current = await preview({ page: String(PAGE_VERSION) }, admin);
+		expect(current.update).toBeUndefined();
+		expect(current.note).not.toContain(TITLE);
+		expect(await appearance()).not.toContain(TITLE);
+	});
+
+	it("does not tell editors, who cannot change the site", async () => {
+		host = await createEnv({ settings: { previewPath: PATH } });
+		const id = await createEntry();
+		const email = await preview({ collection: "posts", entry: id }, await user("editor"));
+		expect(email.note).not.toContain(TITLE);
+		expect(await appearance()).toContain(TITLE);
+	});
+
+	it("starts over when the address of the page changes", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: 1 } });
+		await host.admin.submit("/overview", "save_preview_page", { preview_path: PATH });
+		expect(await appearance()).toContain(TITLE);
+		await host.admin.submit("/overview", "save_preview_page", { preview_path: "/emails" });
+		expect(await appearance()).not.toContain(TITLE);
+	});
+});
+
+describe("message about a newer page", () => {
+	const ctx = { plugin: { version: "9.9.9" } } as PluginContext;
+	const update = (previewPageVersion: number) => pageUpdate(ctx, { previewPath: PATH, previewPageVersion } as Settings);
+
+	it("only shows for older versions, and links to the guide of the installed plugin", () => {
+		expect(update(0)).toBeNull();
+		expect(update(PAGE_VERSION)).toBeNull();
+		expect(update(PAGE_VERSION + 1)).toBeNull();
+		expect(update(1)?.prompt).toContain("resend-broadcasts%409.9.9/examples/email-preview.md");
+	});
+
+	it("takes anything but a proper number for the first version", () => {
+		expect([undefined, "", "x", "-2", "1.5", "1e9", "3"].map(pageVersion)).toEqual([1, 1, 1, 1, 1, 1, 3]);
 	});
 });

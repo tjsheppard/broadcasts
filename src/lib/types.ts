@@ -21,15 +21,19 @@ export interface Settings {
     senderAddress: string;
     /** Tailwind colour name (see palette.ts) for backgrounds, text and borders. */
     baseColor: string;
-    /** Tailwind colour name (see palette.ts) for links and the button. */
+    /** Tailwind colour name (see palette.ts) for buttons and the lines under links. */
     accentColor: string;
     /** Name of the font for the whole email (see palette.ts). */
     font: string;
+    /** Name of the corner radius of buttons, boxes and images (see palette.ts). */
+    radius: string;
     /** Replaces the default "you are receiving this because" footer line when set. */
     footerText: string;
     showReadOnline: boolean;
     /** Path of the site's own email preview page; empty when it has none. */
     previewPath: string;
+    /** Version of that page when it was last opened; 0 when it has not been yet. */
+    previewPageVersion: number;
     /** When the plugin data was last reset (ms); choices saved on entries before then no longer count. */
     choicesResetAt: number;
 }

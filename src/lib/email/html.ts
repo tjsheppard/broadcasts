@@ -36,11 +36,11 @@ export function escapeHtml(value: string): string {
 
 const SAFE_PROTOCOLS = new Set(["https:", "http:", "mailto:", "tel:"]);
 
-/** Resolve to an absolute http(s), mailto or tel URL, or null. Relative URLs use the site base. */
+/** Resolve to an absolute http(s), mailto or tel URL, or null. Relative URLs use the site base, which can be empty. */
 export function safeUrl(href: unknown, base: string): string | null {
     if (typeof href !== "string" || href.trim() === "") return null;
     try {
-        const url = new URL(href.trim(), base);
+        const url = new URL(href.trim(), base || undefined);
         return SAFE_PROTOCOLS.has(url.protocol) ? url.toString() : null;
     } catch {
         return null;

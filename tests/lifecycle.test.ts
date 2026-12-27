@@ -474,6 +474,64 @@ describe("admin pages", () => {
 		expect(Overview).toContain("No broadcast");
 	});
 
+	it("clears a failed broadcast, and starts again as if the entry was never used", async () => {
+		host = await createEnv();
+		const { id } = await failedEntry();
+		expect(await loadPanel(id)).toContain("Not sent");
+		const editor = await host.fixtures.user({ email: "editor@example.com", role: "editor" });
+		const cleared = await host.admin.act("/overview", "clear", { value: `posts:${id}`, user: editor });
+		expect(cleared.toast).toMatchObject({ type: "success" });
+		expect(JSON.stringify(cleared.blocks)).not.toContain("Needs attention");
+
+		// Back to choosing a segment, with nothing filled in and nothing sent.
+		const panel = await loadPanel(id);
+		expect(panel).toContain("Save and review");
+		expect(panel).not.toContain("Not sent");
+		expect(panel).not.toContain('"initial_value":"Hello"');
+		expect(broadcastRequests()).toHaveLength(1);
+	});
+
+	it("still asks Resend about a cleared attempt before sending again", async () => {
+		host = await createEnv();
+		const { id, name } = await failedEntry();
+		await host.admin.act("/overview", "clear", { value: `posts:${id}` });
+		await respondList([{ id: "bc_9", name, status: "sent", sent_at: "2026-01-01T00:00:00Z" }]);
+		await savePanel(id);
+		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+		expect(response.toast?.message).toContain("already sent");
+		expect(broadcastRequests()).toHaveLength(1);
+		expect((await record(id))?.status).toBe("sent");
+	});
+
+	it("clears a scheduled entry until it is given another time", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await approveScheduled(id);
+		await host.actions.content.update("posts", id, { data: { title: "Changed" } });
+		await host.waitForDeferredTasks();
+		expect((await record(id))?.status).toBe("lapsed");
+		const cleared = await host.admin.act("/overview", "clear", { value: `posts:${id}` });
+		expect(cleared.toast).toMatchObject({ type: "success" });
+		expect(await record(id)).toBeNull();
+		expect(JSON.stringify(cleared.blocks)).not.toContain("Needs attention");
+		expect(tabsOf(await host.admin.loadPage("/overview")).Overview).not.toContain("Needs attention");
+
+		await host.actions.content.schedule("posts", id, new Date(Date.now() + 7_200_000).toISOString());
+		expect(tabsOf(await host.admin.loadPage("/overview")).Overview).toContain("Needs attention");
+	});
+
+	it("does not clear a broadcast that is scheduled or sent", async () => {
+		host = await createEnv();
+		await respondBroadcast();
+		const id = await createEntry();
+		const at = await approveScheduled(id);
+		expect((await host.admin.act("/overview", "clear", { value: `posts:${id}` })).toast?.type).toBe("error");
+		expect((await record(id))?.status).toBe("approved");
+		await runScheduler(at);
+		expect((await host.admin.act("/overview", "clear", { value: `posts:${id}` })).toast?.type).toBe("error");
+		expect((await record(id))?.status).toBe("sent");
+	});
+
 	it("shows editors the broadcasts without the settings", async () => {
 		host = await createEnv();
 		await seedRecords("sent", 1);
@@ -530,7 +588,7 @@ describe("admin pages", () => {
 
 	it("saves the branding and footer, and rejects an unknown colour", async () => {
 		host = await createEnv();
-		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald", font: "serif" });
+		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" });
 		expect(branding.toast?.type).toBe("success");
 		const footer = await host.admin.submit("/overview", "save_footer", {
 			footer_text: "Custom footer",
@@ -539,6 +597,7 @@ describe("admin pages", () => {
 		expect(footer.toast?.type).toBe("success");
 		expect(await host.inspect.setting("baseColor")).toBe("stone");
 		expect(await host.inspect.setting("font")).toBe("serif");
+		expect(await host.inspect.setting("radius")).toBe("large");
 		expect(await host.inspect.setting("accentColor")).toBe("emerald");
 		expect(await host.inspect.setting("footerText")).toBe("Custom footer");
 		expect(await host.inspect.setting("showReadOnline")).toBe(false);
@@ -546,6 +605,9 @@ describe("admin pages", () => {
 		const bad = await host.admin.submit("/overview", "save_branding", { accent_color: "#fff" });
 		expect(bad.toast?.type).toBe("error");
 		expect(await host.inspect.setting("accentColor")).toBe("emerald");
+		const odd = await host.admin.submit("/overview", "save_branding", { radius: "99px" });
+		expect(odd.toast?.type).toBe("error");
+		expect(await host.inspect.setting("radius")).toBe("large");
 	});
 
 	it("puts every setting under one tab", async () => {
@@ -555,7 +617,7 @@ describe("admin pages", () => {
 			Overview: [],
 			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
 			Collections: ["collections", "title", "excerpt", "body"],
-			Appearance: ["logo_url", "base_color", "accent_color", "font", "sender_address", "footer_text", "show_read_online", "preview_to"],
+			Appearance: ["logo_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "show_read_online", "preview_to"],
 			Advanced: ["reset_data"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
@@ -622,7 +684,7 @@ describe("admin pages", () => {
 	it("sends a preview email rendered from the saved appearance settings", async () => {
 		host = await createEnv();
 		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
-		await host.admin.submit("/overview", "save_branding", { base_color: "olive", accent_color: "fuchsia", font: "serif" });
+		await host.admin.submit("/overview", "save_branding", { base_color: "olive", accent_color: "fuchsia", font: "serif", radius: "large" });
 		await host.admin.submit("/overview", "save_footer", { footer_text: "Preview footer" });
 
 		const sent = await host.admin.submit("/overview", "send_preview", { preview_to: "me@example.com" });
@@ -635,6 +697,7 @@ describe("admin pages", () => {
 		expect(body.html).toContain("Preview footer");
 		expect(body.html).toContain("#c800de");
 		expect(body.html).toContain("font-family:Georgia");
+		expect(body.html).toContain("border-radius:999px");
 
 		const bad = await host.admin.submit("/overview", "send_preview", { preview_to: "nope" });
 		expect(bad.toast?.type).toBe("error");

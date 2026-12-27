@@ -38,6 +38,13 @@ export const CLEAR_FLOATS = `${outlookOnly('<br clear="all" style="font-size:1px
 
 export const bodyText = (t: Theme) => `${t.font}font-size:16px;line-height:1.6;color:${t.text};`;
 
+/**
+ * Links look like the text around them, in bold with a line in the accent colour. The line is a border, as few email
+ * apps can colour or thicken a real underline. Classic Outlook cannot draw it, so render.ts gives it an underline.
+ */
+export const textLink = (html: string, href: string, t: Theme, color = t.text) =>
+    `<a href="${escapeHtml(href)}" class="em-link" style="color:${color};font-weight:bold;text-decoration:none;border-bottom:1px solid ${t.accent};">${html}</a>`;
+
 export function paragraph(html: string, t: Theme, extra = ""): string {
     return `<p class="em-text" style="margin:0 0 16px;${bodyText(t)}${extra}">${html}</p>`;
 }
@@ -79,23 +86,43 @@ export function quoteBox(html: string, t: Theme): string {
     );
 }
 
-/** A table of content, as opposed to one that lays out the email. */
-export const tableHtml = (rows: string) =>
-    `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">${rows}</table>`;
+/**
+ * A table of content, as opposed to one that lays out the email. An element around it draws the outer border, since a
+ * table whose cells share their borders cannot have round corners.
+ */
+export function contentTable(rows: string, t: Theme): string {
+    const border = `border:1px solid ${t.rule};`;
+    const framed = wrap(
+        `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">${rows}</table>`,
+        [`<table ${LAYOUT_TABLE} width="100%"><tr><td style="${border}">`, "</td></tr></table>"],
+        [`<div class="em-rule" style="${border}border-radius:${t.radius.table};overflow:auto;">`, "</div>"],
+    );
+    return spaced(framed, "0 0 16px");
+}
 
-export function tableCell(html: string, t: Theme, { header = false, align = "left", attributes = "" }): string {
+interface CellOptions {
+    header?: boolean;
+    align?: string;
+    attributes?: string;
+    /** Whether the cell touches the top or left edge of the table, where the table's own border is. */
+    atTop: boolean;
+    atLeft: boolean;
+}
+
+export function tableCell(html: string, t: Theme, { header = false, align = "left", attributes = "", atTop, atLeft }: CellOptions): string {
     const tag = header ? "th" : "td";
     const look = header ? `background:${t.shade};font-weight:600;color:${t.head};` : `color:${t.text};`;
-    return `<${tag}${attributes}${header ? ` bgcolor="${t.shade}"` : ""} align="${align}" valign="top" class="${header ? "em-shade em-head" : "em-text"} em-rule" style="border:1px solid ${t.rule};padding:8px 12px;${t.font}font-size:15px;line-height:1.5;text-align:${align};word-break:break-word;${look}">${html || "&nbsp;"}</${tag}>`;
+    const line = `1px solid ${t.rule};`;
+    const borders = `${atTop ? "" : `border-top:${line}`}${atLeft ? "" : `border-left:${line}`}`;
+    return `<${tag}${attributes}${header ? ` bgcolor="${t.shade}"` : ""} align="${align}" valign="top" class="${header ? "em-shade em-head" : "em-text"} em-rule" style="${borders}padding:8px 12px;${t.font}font-size:15px;line-height:1.5;text-align:${align};word-break:break-word;${look}">${html || "&nbsp;"}</${tag}>`;
 }
 
 /** Classic Outlook ignores the padding of the link, so there the cell carries it instead. */
 function buttonTable(label: string, href: string, t: Theme, outline = false): string {
     const cell = outline
-        ? `class="em-outline" style="border:1px solid ${t.accent};border-radius:6px;mso-padding-alt:12px 22px;"`
-        : `bgcolor="${t.button}" style="background:${t.button};border-radius:6px;mso-padding-alt:12px 22px;"`;
-    const link = outline ? 'class="em-link" ' : "";
-    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" ${link}style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.accent : t.onButton};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
+        ? `class="em-outline" style="border:1px solid ${t.accent};border-radius:${t.radius.button};mso-padding-alt:12px 22px;"`
+        : `class="em-button" bgcolor="${t.accent}" style="background:${t.accent};border-radius:${t.radius.button};mso-padding-alt:12px 22px;"`;
+    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" class="${outline ? "em-text" : "em-on-button"}" style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.text : t.onAccent};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
 export function button(label: string, href: string, t: Theme, outline = false): string {
@@ -142,7 +169,7 @@ export interface ImageOptions {
 /** An image that fills its container, with an optional link and caption. */
 export function image({ src, darkSrc, alt, caption, width, href }: ImageOptions, t: Theme): string {
     const draw = (url: string, display: "block" | "none", className = "") =>
-        `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" width="${width}"${className && ` class="${className}"`} style="display:${display};width:100%;max-width:100%;height:auto;border:0;border-radius:4px;">`;
+        `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" width="${width}"${className && ` class="${className}"`} style="display:${display};width:100%;max-width:100%;height:auto;border:0;border-radius:${t.radius.image};">`;
     // Classic Outlook has no dark-mode styles and may show hidden images, so it only gets the light one.
     const img = darkSrc
         ? `${draw(src, "block", "em-light")}${exceptOutlook(draw(darkSrc, "none", "em-dark"))}`
@@ -156,7 +183,7 @@ export function image({ src, darkSrc, alt, caption, width, href }: ImageOptions,
 /** A shaded, bordered box. */
 function box(html: string, t: Theme, style: string, extraClass = ""): string {
     return spaced(
-        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-rule em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};border:1px solid ${t.rule};border-radius:6px;padding:14px 16px;${style}">${html}</td></tr></table>`,
+        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-rule em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};border:1px solid ${t.rule};border-radius:${t.radius.box};padding:14px 16px;${style}">${html}</td></tr></table>`,
         "0 0 16px",
     );
 }
@@ -165,7 +192,7 @@ function box(html: string, t: Theme, style: string, extraClass = ""): string {
 export function linkCard(title: string, label: string, href: string, t: Theme): string {
     const heading = title ? `<strong class="em-head" style="color:${t.head};">${escapeHtml(title)}</strong><br>` : "";
     return box(
-        `${heading}<a href="${escapeHtml(href)}" class="em-link" style="color:${t.accent};text-decoration:underline;">${escapeHtml(label)}</a>`,
+        `${heading}${textLink(escapeHtml(label), href, t)}`,
         t,
         bodyText(t),
     );

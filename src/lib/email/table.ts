@@ -1,6 +1,6 @@
 import { isRecord, positiveNumber, records, type RenderContext, type Rendered } from "./html.js";
 import { renderInline } from "./inline.js";
-import { spaced, tableCell, tableHtml } from "./parts.js";
+import { contentTable, tableCell } from "./parts.js";
 
 /** From this many columns a table gets tight on a phone. */
 const WIDE_TABLE_COLUMNS = 5;
@@ -10,12 +10,12 @@ const cellsOf = (row: Record<string, unknown>): unknown[] => (Array.isArray(row.
 
 const spanOf = (value: unknown, max: number) => Math.min(Math.max(1, positiveNumber(value) ?? 1), Math.max(1, max));
 
-function cellContent(cell: unknown, tableDefs: unknown, c: RenderContext): Rendered {
+function cellContent(cell: unknown, tableDefs: unknown, c: RenderContext, header: boolean): Rendered {
     // Older content can hold plain strings in place of cells or their text.
     const content = isRecord(cell) ? cell.content : cell;
     const children = typeof content === "string" ? [{ _type: "span", text: content }] : content;
     const defs = isRecord(cell) ? [...records(cell.markDefs), ...records(tableDefs)] : [];
-    return renderInline(children, defs, c);
+    return renderInline(children, defs, c, header ? c.theme.head : c.theme.text);
 }
 
 /** Column widths set in the editor, as percentages of the email. Null unless every column has one. */
@@ -43,6 +43,8 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
 
     let columns = 0;
     let hasText = false;
+    /** The first row whose left column is not taken by a cell that reaches down from above. */
+    let leftFree = 0;
     const html: string[] = [];
     const text: string[] = [];
     rows.forEach((row, rowIndex) => {
@@ -55,7 +57,7 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
             const rowspan = spanOf(options.rowspan, rows.length - rowIndex);
             const align =
                 typeof options.textAlign === "string" && ALIGNMENTS.has(options.textAlign) ? options.textAlign : "left";
-            const content = cellContent(cell, block.markDefs, c);
+            const content = cellContent(cell, block.markDefs, c, header);
             rowColumns += colspan;
             rowText.push(content.text.replace(/\s*\n\s*/g, " ").trim());
             if (content.text.trim()) hasText = true;
@@ -65,7 +67,9 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
                 rowspan > 1 ? ` rowspan="${rowspan}"` : "",
                 shares && rowIndex === firstRow ? ` width="${shares[cellIndex]}%"` : "",
             ].join("");
-            return tableCell(content.html, c.theme, { header, align, attributes });
+            const atLeft = cellIndex === 0 && rowIndex >= leftFree;
+            if (atLeft) leftFree = rowIndex + rowspan;
+            return tableCell(content.html, c.theme, { header, align, attributes, atTop: rowIndex === firstRow, atLeft });
         });
         columns = Math.max(columns, rowColumns);
         html.push(`<tr>${cells.join("")}</tr>`);
@@ -77,7 +81,7 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
         c.notes.add(`A table with ${columns} columns may look cramped on phones.`);
     }
     return {
-        html: spaced(tableHtml(html.join("")), "0 0 16px"),
+        html: contentTable(html.join(""), c.theme),
         text: text.join("\n"),
     };
 }

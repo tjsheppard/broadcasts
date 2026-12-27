@@ -218,18 +218,44 @@ describe("template options", () => {
 
     const cut = { title: "Hello", excerpt: "", body: [{ _type: "someWidget" }] };
 
-    it("uses the accent colour for links and the button, with readable button text", () => {
+    it("uses the accent colour for the button, with readable text on it", () => {
         const yellow = renderEmail(input({ accentColor: "yellow", fields: cut })).html;
-        expect(yellow).toContain('bgcolor="#fdc700"');
-        expect(yellow).toMatch(/font-weight:600;color:#18181b;/);
+        expect(yellow).toContain('bgcolor="#d08700"');
+        expect(yellow).toMatch(/font-weight:600;color:#09090b;/);
         const blue = renderEmail(input({ accentColor: "blue", fields: cut })).html;
         expect(blue).toContain('bgcolor="#155dfc"');
         expect(blue).toMatch(/font-weight:600;color:#ffffff;/);
-        expect(renderEmail(input({ accentColor: "rose" })).html).toContain("color:#c70036;text-decoration:underline");
+        expect(yellow).toContain(".em-button{background:#fdc700!important}");
+        expect(yellow).toContain(".em-on-button{color:#09090b!important}");
     });
 
-    it("uses a lighter accent for links in dark mode", () => {
-        expect(renderEmail(input({ accentColor: "rose" })).html).toContain(".em-link{color:#ff637e!important}");
+    it("draws links in bold, in the colour of the text around them, with a line in the accent colour", () => {
+        const markDefs = [{ _key: "l", _type: "link", href: "https://example.com/x" }];
+        const link = (style: string) => {
+            const body = [block([span("Hi", ["l"])], { markDefs, style })];
+            const { html } = renderEmail(input({ accentColor: "rose", fields: { title: "Hello", excerpt: "", body } }));
+            expect(html).toContain(".em-link{color:inherit!important;border-color:#ff637e!important}");
+            expect(html).toContain(".em-link:hover{border-bottom-width:2px!important}");
+            return /<a href="https:\/\/example\.com\/x" class="em-link" style="([^"]*)">Hi<\/a>/.exec(html)?.[1];
+        };
+        const style = (color: string) => `color:${color};font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;`;
+        expect(link("normal")).toBe(style("#27272a"));
+        expect(link("h2")).toBe(style("#18181b"));
+        expect(link("blockquote")).toBe(style("#52525c"));
+    });
+
+    it("keeps full links when the site has no address", () => {
+        const { html } = renderEmail(input({ siteUrl: "", entryUrl: null }));
+        expect(html).toContain('<a href="https://example.com/x" class="em-link"');
+    });
+
+    it("draws the links in the footer like all others, in the grey of the footer", () => {
+        const { html } = renderEmail(input({ accentColor: "rose" }));
+        for (const [href, label] of [["https://example.com/posts/hello", "Read this on the web"], ["https://example.com/", "Example"], [UNSUBSCRIBE_PLACEHOLDER, "Unsubscribe"]]) {
+            expect(html).toContain(
+                `<a href="${href}" class="em-link" style="color:#52525c;font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;">${label}</a>`,
+            );
+        }
     });
 
     it("applies the base colour to the page, text and dark-mode backgrounds", () => {
@@ -241,7 +267,7 @@ describe("template options", () => {
     it("defaults to zinc and blue, and ignores unknown colour names", () => {
         const { html } = renderEmail(input({ baseColor: "red; x", accentColor: "#fff" }));
         expect(html).toContain("background:#f4f4f5;");
-        expect(html).toContain("color:#155dfc;text-decoration:underline");
+        expect(html).toContain("border-bottom:1px solid #155dfc;");
     });
 
     it("includes dark-mode styles and the colour-scheme meta tags", () => {

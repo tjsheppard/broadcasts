@@ -1,4 +1,5 @@
 import { escapeHtml, linkText, linkUrl, records, type RenderContext, type Rendered } from "./html.js";
+import { textLink } from "./parts.js";
 
 export const MARK_TAGS: Record<string, [open: string, close: string]> = {
     strong: ["<strong>", "</strong>"],
@@ -12,8 +13,8 @@ export const MARK_TAGS: Record<string, [open: string, close: string]> = {
     superscript: ['<sup style="font-size:75%;line-height:0;">', "</sup>"],
 };
 
-/** The formatted text of a block or table cell. Links with unsafe addresses become plain text. */
-export function renderInline(children: unknown, markDefs: unknown, c: RenderContext): Rendered {
+/** The formatted text of a block or table cell, in the given colour. Links with unsafe addresses become plain text. */
+export function renderInline(children: unknown, markDefs: unknown, c: RenderContext, color = c.theme.text): Rendered {
     const defs = records(markDefs);
     let html = "";
     let text = "";
@@ -33,7 +34,7 @@ export function renderInline(children: unknown, markDefs: unknown, c: RenderCont
             }
         }
         if (href) {
-            html += `<a href="${escapeHtml(href)}" class="em-link" style="color:${c.theme.accent};text-decoration:underline;">${piece}</a>`;
+            html += textLink(piece, href, c.theme, color);
             text += linkText(span.text, href);
         } else {
             html += piece;

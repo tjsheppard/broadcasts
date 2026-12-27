@@ -10,7 +10,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 
 1. Create a Resend API key (Full access, or one that can read segments and topics and send
    broadcasts). A sending-only key will be rejected with a clear message.
-2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
+2. Open **Resend Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
    and the tabs appear once it works. Only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
    - **Sending**: the API key, a verified From address, an optional reply-to address, and the default segment
@@ -20,12 +20,13 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      be changed.
    - **Appearance**: an optional logo (a PNG or JPG; without one the header shows the site name), a base colour
      for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default
-     Zinc), an accent colour for links and buttons (Tailwind Red through Slate; default Blue), a sans-serif or serif
-     font (default sans-serif), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the
+     Zinc), an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue), a sans-serif or serif
+     font (default sans-serif), a corner radius for buttons, boxes, images and tables (None, Small, Medium, or Large with
+     pill-shaped buttons; default Small), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the
      default "you subscribed" line, and a toggle for the "Read this on the web" link. Save, then use **Send
      preview email** to receive a sample post containing one of every supported block, so you can check them all
-     in an inbox at once. Its placeholder pictures load from placehold.co. A colour guide shows what every colour name
-     looks like. **Email preview page** turns on [previews](#email-preview).
+     in an inbox at once. Its placeholder pictures load from placehold.co. **See what the colours look like** opens a
+     guide to every colour name. **Email preview page** turns on [previews](#email-preview).
    - **Advanced**: resets the plugin's data.
 
    Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
@@ -35,10 +36,12 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 ## Email preview
 
 Optional. Editors see an entry as an email in one click, on desktop and mobile, in light and dark mode, and
-administrators can try colours and fonts on a sample email. EmDash does not let a plugin show an HTML page, so your
+administrators can try colours, fonts and corners on a sample email. EmDash does not let a plugin show an HTML page, so your
 own site has to: copy [one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the
 **Appearance** tab. The [guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets
-an AI assistant do it.
+an AI assistant do it. Your copy says which version it is, so when a plugin update comes with a newer page, administrators
+see that on the page and in **Appearance**, with a prompt and steps to update it. The page is kept out of search engines,
+and the guide shows how to put it behind Cloudflare Access as well.
 
 ## Workflow
 
@@ -59,7 +62,8 @@ saved choice, and on **Edit** otherwise.
   - **Send broadcast now**, on a published entry, sends it straight away.
 - The full entry is always sent. At the first block that cannot be rendered in email (another plugin's
   custom block) the email stops and shows a **Continue reading on the web** button.
-- The **Overview** tab of **Broadcasts** lists what needs attention, what is scheduled and what was sent.
+- The **Overview** tab of **Resend Broadcasts** lists what needs attention, what is scheduled and what was sent.
+  **Clear** takes an entry off the first list without sending anything, and forgets the broadcast choices saved for it.
 
 ### Safety rules
 
@@ -81,7 +85,7 @@ is generated per recipient.
 
 The plugin keeps its own storage (sent history, approvals, saved choices, cached lists), separate
 from your entries. Deleting an entry does not remove its sent record. If something goes wrong, an
-admin can use **Reset data** in the **Advanced** tab of **Broadcasts** to start fresh.
+admin can use **Reset data** in the **Advanced** tab of **Resend Broadcasts** to start fresh.
 Settings are kept. Because sent history is forgotten, entries that were already emailed could be
 sent again if re-published.
 

@@ -5,13 +5,13 @@ import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, toEntry } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
-import { isAccentColor, isBaseColor, isFont } from "./palette.js";
+import { isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
 import { describeResendError } from "./resend.js";
 import { previewLink, previewPath } from "./preview.js";
 import { renderSample } from "./sample.js";
-import { clientFor, loadAudience, loadSettings, resetChoices } from "./settings.js";
+import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices } from "./settings.js";
 import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
-import { getCollectionInfo, sendRecord } from "./state.js";
+import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
 import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
 
@@ -58,6 +58,8 @@ export async function handleAdmin(
             toast = isAdmin ? await resetData(ctx) : fail("Only administrators can reset the plugin data.");
         } else if (input.action_id === "retry" && typeof input.value === "string") {
             toast = await retry(ctx, input.value);
+        } else if (input.action_id === "clear" && typeof input.value === "string") {
+            toast = await clear(ctx, input.value);
         } else if (input.action_id === "unlink" && typeof input.value === "string") {
             toast = isAdmin ? await unlink(ctx, input.value) : fail("Only administrators can unlink broadcasts.");
         } else if (input.action_id === "sent_page") {
@@ -92,15 +94,21 @@ interface PageOptions {
 /** Everything is a tab of one page. Editors see the broadcasts only, as the settings are for administrators. */
 async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise<Block[]> {
     const { isAdmin, forceReload, sentCursor, userEmail, routeCtx } = options;
-    const header: Block = { type: "header", text: "Broadcasts" };
+    const header: Block[] = [
+        { type: "header", text: "Resend Broadcasts" },
+        {
+            type: "context",
+            text: "Emails an entry to your Resend subscribers when it is published. This is an unofficial plugin, not made by or affiliated with Resend.",
+        },
+    ];
     const settings = await loadSettings(ctx);
     const client = clientFor(ctx, settings);
 
     if (!isAdmin) {
         const notice = client ? [] : [banner("An administrator needs to connect Resend before broadcasts can be sent.", "alert")];
-        return [header, ...notice, ...(await overviewBlocks(ctx, settings, { isAdmin, rows: 15, sentCursor }))];
+        return [...header, ...notice, ...(await overviewBlocks(ctx, settings, { isAdmin, rows: 15, sentCursor }))];
     }
-    if (!client) return [header, ...connectBlocks()];
+    if (!client) return [...header, ...connectBlocks()];
 
     const { panels, problem } = await settingsTabs(ctx, settings, client, {
         forceReload,
@@ -113,7 +121,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     // Opens on whatever is left to set up.
     const firstTab = !settings.fromAddress ? 1 : settings.enabledCollections.length === 0 ? 2 : 0;
     return [
-        header,
+        ...header,
         ...(problem ? [problem] : []),
         {
             type: "tab",
@@ -195,14 +203,17 @@ async function saveBranding(ctx: PluginContext, values: Record<string, unknown>)
     const accentColor = str(values.accent_color, 20);
     const baseColor = str(values.base_color, 20);
     const font = str(values.font, 20);
+    const radius = str(values.radius, 20);
     if (accentColor && !isAccentColor(accentColor)) return fail("Choose an accent colour from the list.");
     if (baseColor && !isBaseColor(baseColor)) return fail("Choose a base colour from the list.");
     if (font && !isFont(font)) return fail("Choose a font from the list.");
+    if (radius && !isRadius(radius)) return fail("Choose a corner radius from the list.");
 
     await ctx.settings.set("logoUrl", logoUrl);
     if (accentColor) await ctx.settings.set("accentColor", accentColor);
     if (baseColor) await ctx.settings.set("baseColor", baseColor);
     if (font) await ctx.settings.set("font", font);
+    if (radius) await ctx.settings.set("radius", radius);
     return ok("Branding saved.");
 }
 
@@ -218,6 +229,8 @@ async function saveFooter(ctx: PluginContext, values: Record<string, unknown>): 
 async function savePreviewPage(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     const path = previewPath(str(values.preview_path));
     if (path === null) return fail("Enter only the path of the page on this site, such as /email-preview.");
+    // Another address can hold another copy of the page.
+    if (path !== (await ctx.settings.get<string>("previewPath"))) await ctx.settings.set("previewPageVersion", 0);
     await ctx.settings.set("previewPath", path);
     return ok(path ? "Email preview page saved." : "Email previews are off.");
 }
@@ -271,11 +284,16 @@ async function resetData(ctx: PluginContext): Promise<Toast> {
 // Broadcasts
 // ---------------------------------------------------------------------------
 
+/** Splits what `recordId` joined. */
+function parseRecordId(id: string): { collectionSlug: string; entryId: string } | null {
+    const index = id.indexOf(":");
+    return index > 0 ? { collectionSlug: id.slice(0, index), entryId: id.slice(index + 1) } : null;
+}
+
 async function retry(ctx: PluginContext, value: string): Promise<Toast> {
-    const index = value.indexOf(":");
-    if (index <= 0) return fail("Unknown entry.");
-    const collectionSlug = value.slice(0, index);
-    const entryId = value.slice(index + 1);
+    const ref = parseRecordId(value);
+    if (!ref) return fail("Unknown entry.");
+    const { collectionSlug, entryId } = ref;
 
     const settings = await loadSettings(ctx);
     if (!settings.enabledCollections.includes(collectionSlug)) return fail("Broadcasts are not enabled for that collection.");
@@ -286,6 +304,26 @@ async function retry(ctx: PluginContext, value: string): Promise<Toast> {
 
     const result = await sendRecord(ctx, settings, collection, entry, { retry: true });
     return result.ok ? ok("Broadcast sent.") : fail(result.message);
+}
+
+/** Takes an entry off the "Needs attention" list, and leaves it as if the plugin had never been used on it. */
+async function clear(ctx: PluginContext, value: string): Promise<Toast> {
+    const ref = parseRecordId(value);
+    if (!ref) return fail("Unknown entry.");
+    const { collectionSlug, entryId } = ref;
+
+    const record = await getRecord(ctx, collectionSlug, entryId);
+    if (record?.status === "approved" || record?.status === "sending" || record?.status === "sent") {
+        return fail("This broadcast has been scheduled or sent since, so it was not cleared.");
+    }
+    // Keeps the name of an attempt that may have reached Resend, so a later broadcast still checks for it.
+    if (record && !(await revokeApproval(ctx, collectionSlug, entryId))) {
+        return fail("This broadcast changed while it was being cleared. Try again.");
+    }
+    await deleteSelection(ctx, collectionSlug, entryId);
+    const entry = toEntry(await content(ctx).get(collectionSlug, entryId));
+    if (entry?.status === "scheduled" && entry.scheduledAt) await dismiss(ctx, value, entry.scheduledAt);
+    return ok("Cleared.");
 }
 
 async function unlink(ctx: PluginContext, id: string): Promise<Toast> {

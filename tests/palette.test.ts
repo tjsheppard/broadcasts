@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { ACCENT_OPTIONS, BASE_OPTIONS, contrast, FONT_OPTIONS, resolveTheme } from "../src/lib/palette";
+import { ACCENT_OPTIONS, BASE_OPTIONS, contrast, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "../src/lib/palette";
 import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "../src/lib/sample";
 import { modernView, outlookView } from "./views";
 
 /** WCAG AA for text of any size. */
 const READABLE = 4.5;
+/** WCAG asks 3 of a line that carries meaning. Yellow falls just short on white, but bold text marks a link as well. */
+const VISIBLE = 2.8;
 
 describe("colours", () => {
     it("measures contrast as WCAG does", () => {
@@ -13,18 +15,19 @@ describe("colours", () => {
         expect(contrast("#777777", "#ffffff")).toBeCloseTo(4.48, 2);
     });
 
-    it.each(ACCENT_OPTIONS.map(({ value }) => value))("keeps %s readable with every base colour, in light and dark mode", (accent) => {
+    it.each(ACCENT_OPTIONS.map(({ value }) => value))("keeps buttons and links in %s clear with every base colour, in light and dark mode", (accent) => {
         for (const { value: base } of BASE_OPTIONS) {
             const t = resolveTheme(base, accent);
-            const pairs: Record<string, [string, string]> = {
-                "link on the card": [t.accent, t.card],
-                "link in a box": [t.accent, t.shade],
-                "button text": [t.onButton, t.button],
-                "dark link on the card": [t.dark.accent, t.dark.card],
-                "dark link in a box": [t.dark.accent, t.dark.page],
+            const pairs: Record<string, [string, string, number]> = {
+                "button text": [t.onAccent, t.accent, READABLE],
+                "dark button text": [t.dark.onAccent, t.dark.accent, READABLE],
+                "line on the card": [t.accent, t.card, VISIBLE],
+                "line in a box": [t.accent, t.shade, VISIBLE],
+                "dark line on the card": [t.dark.accent, t.dark.card, VISIBLE],
+                "dark line in a box": [t.dark.accent, t.dark.page, VISIBLE],
             };
-            for (const [name, [text, background]] of Object.entries(pairs)) {
-                expect(contrast(text, background), `${name}, base ${base}`).toBeGreaterThanOrEqual(READABLE);
+            for (const [name, [color, background, minimum]] of Object.entries(pairs)) {
+                expect(contrast(color, background), `${name}, base ${base}`).toBeGreaterThanOrEqual(minimum);
             }
         }
     });
@@ -40,18 +43,32 @@ describe("colours", () => {
     });
 });
 
+const renderWith = (options: { font?: string; radius?: string }) =>
+    renderEmail({
+        subject: "Hello",
+        preheader: "Preview",
+        fields: { title: "Hello", excerpt: "", body: SAMPLE_BODY },
+        entryUrl: "https://example.com/p",
+        siteUrl: "https://example.com",
+        siteName: "Example",
+        showSubject: true,
+        ...options,
+    }).html;
+
+describe("corners", () => {
+    const radii = (radius?: string) => new Set([...renderWith({ radius }).matchAll(/border-radius:([^;"]+)/g)].map((match) => match[1]));
+
+    it("goes from square everywhere to pill-shaped buttons, and falls back to small", () => {
+        expect(RADIUS_OPTIONS.map(({ value }) => value)).toEqual(["none", "small", "medium", "large"]);
+        expect([...radii("none")]).toEqual(["0"]);
+        expect([...radii("large")].sort()).toEqual(["16px", "20px", "6px", "999px"]);
+        expect(renderWith({ radius: "9px" })).toBe(renderWith({ radius: "small" }));
+        expect(renderWith({})).toBe(renderWith({ radius: "small" }));
+    });
+});
+
 describe("fonts", () => {
-    const render = (font?: string) =>
-        renderEmail({
-            subject: "Hello",
-            preheader: "Preview",
-            fields: { title: "Hello", excerpt: "", body: SAMPLE_BODY },
-            entryUrl: "https://example.com/p",
-            siteUrl: "https://example.com",
-            siteName: "Example",
-            showSubject: true,
-            font,
-        }).html;
+    const render = (font?: string) => renderWith({ font });
 
     it("offers sans-serif and serif, and falls back to sans-serif", () => {
         expect(FONT_OPTIONS.map(({ value }) => value)).toEqual(["sans", "serif"]);

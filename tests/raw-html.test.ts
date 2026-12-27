@@ -42,6 +42,18 @@ function expectBalanced(html: string) {
 }
 
 describe("HTML blocks", () => {
+    it("draws links like the text around them, without a line under pictures", () => {
+        const { html } = render({
+            html: '<p><a href="/p">a</a></p><h2><a href="/h">a</a></h2><blockquote><a href="/q">a</a></blockquote><table><tr><th><a href="/t">a</a></th></tr></table><a href="/i"><img src="/i.png" alt="Pic"></a>',
+        });
+        const style = (path: string) => new RegExp(`<a href="${SITE}${path}"[^>]*style="([^"]*)"`).exec(html)?.[1];
+        expect(style("/p")).toContain("color:#27272a;");
+        expect(style("/h")).toContain("color:#18181b;");
+        expect(style("/q")).toContain("color:#52525c;");
+        expect(style("/t")).toContain("color:#18181b;");
+        expect(style("/i")).toBe("text-decoration:none;");
+    });
+
     it("keeps formatting, headings, links and lists", () => {
         expect(tags('<h2>Hi</h2><p>A <b>b</b> <i>c</i> <a href="/x" onclick="y()">d</a></p>')).toBe(
             `<h2>Hi</h2><p>A <strong>b</strong> <em>c</em> <a href="${SITE}/x">d</a></p>`,

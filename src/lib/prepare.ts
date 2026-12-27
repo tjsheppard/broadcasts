@@ -115,6 +115,7 @@ export async function prepare(
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,
+        radius: settings.radius,
         baseColor: settings.baseColor,
         footerText: settings.footerText,
         showReadOnline: settings.showReadOnline,
