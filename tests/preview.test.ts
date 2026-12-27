@@ -25,6 +25,8 @@ interface Preview {
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string }>;
 	texts?: Array<{ name: string; value: string; saved: string; placeholder: string }>;
+	site?: string;
+	logo?: string;
 	icon?: string;
 	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
@@ -275,7 +277,8 @@ describe("brand preview", () => {
 			["logo", FILE, "https://cdn.example.com/old.png"],
 			["icon", "/icon.png", ""],
 		]);
-		expect(tried.icon).toBe("/icon.png");
+		// The page shows what is being tried out at its top too.
+		expect(tried).toMatchObject({ site: "Test", logo: FILE, icon: "/icon.png" });
 		expect(tried.html.light).toContain(`src="https://example.com${FILE}"`);
 		expect(tried.html.light).toContain('src="https://example.com/icon.png"');
 
@@ -287,9 +290,13 @@ describe("brand preview", () => {
 		await save({ ...PICKED, logo: "https://cdn.example.com/old.png", icon: FILE }, admin);
 		expect(await host.inspect.setting("logoUrl")).toBe("https://cdn.example.com/old.png");
 		expect((await preview({}, admin)).icon).toBe(FILE);
-		// Editors see the icon at the top of the page too.
+		// Editors see them at the top of the page too.
 		const id = await createEntry();
-		expect((await preview({ collection: "posts", entry: id }, await user("editor"))).icon).toBe(FILE);
+		expect(await preview({ collection: "posts", entry: id }, await user("editor"))).toMatchObject({
+			site: "Test",
+			logo: "https://cdn.example.com/old.png",
+			icon: FILE,
+		});
 
 		await save({ ...PICKED, logo: "", icon: "" }, admin);
 		expect((await preview({}, admin)).images?.map((image) => image.saved)).toEqual(["", ""]);

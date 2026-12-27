@@ -15,6 +15,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.14.0", change: "A button that sends the email you are looking at to your own address, so you can see it in your inbox." },
     { version: "0.15.0", change: "A field for your footer message, which is no longer in the settings, and your media folders when you choose a logo or icon." },
     { version: "0.16.0", change: "The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem." },
+    { version: "0.18.0", change: "Your logo at the top of the page, as in your emails. The buttons to save and to send yourself the email are up there too, always in sight." },
 ];
 
 /** The plugin version that last changed the page. */
