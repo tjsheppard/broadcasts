@@ -9,7 +9,7 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** The page this version number stands for. Site owners only hear about a change to the page when the number goes up. */
-const PAGE_HASH = "0684f91cdb88b7f415651824afb8e08e132968cacc0874302c248b76a53b6601";
+const PAGE_HASH = "6c633d2650bb532e9950d6cceae7ba669520cfd0433e4d140b4d505ad49ba8c9";
 
 it("gives the preview page a new version number whenever it changes", async () => {
     expect(page).toContain(`const PAGE_VERSION = ${PAGE_VERSION};`);

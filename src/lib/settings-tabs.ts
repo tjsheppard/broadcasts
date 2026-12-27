@@ -144,6 +144,25 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap): Block {
 // Appearance
 // ---------------------------------------------------------------------------
 
+const BRANDING_KEYS = ["logoUrl", "iconUrl", "baseColor", "accentColor", "font", "radius"] as const;
+export type BrandingKey = (typeof BRANDING_KEYS)[number];
+
+/**
+ * Says which choices the branding form was drawn with. They can be changed on the preview page while this form stays open,
+ * and saving the form, for example for another font, must not put the old ones back.
+ */
+const brandingFormId = (settings: Settings) => `branding:${JSON.stringify(BRANDING_KEYS.map((key) => settings[key]))}`;
+
+/** The choices that `brandingFormId` put in the id of a form, if it is one. */
+export function drawnBranding(formId: string): Partial<Record<BrandingKey, string>> {
+    try {
+        const values = JSON.parse(formId.slice("branding:".length)) as string[];
+        return Object.fromEntries(BRANDING_KEYS.map((key, index) => [key, values[index]]));
+    } catch {
+        return {};
+    }
+}
+
 /** Something to do in the site's project: a prompt to copy for an AI assistant, or a guide to follow instead. */
 const siteTask = (title: string, description: string, prompt: string, link: string, guide: string): Block => ({
     type: "empty",
@@ -199,14 +218,21 @@ function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: strin
     return [
         row(
             "Branding",
-            "Your logo sits at the top of every email. Without one, your site name is shown. The base colour is for backgrounds, text and borders. The accent colour is for buttons and the lines under links. The corner radius goes from square to very round, with pill-shaped buttons. Every choice stays readable in light and dark mode.",
-            form("branding", "save_branding", "Save branding", [
+            `Your logo sits at the top of every email, on the left. Without one, your site name is shown. On phones, your icon takes its place in the centre. ${brandPreview.length > 0 ? "To choose both from your media library, open Preview your brand." : "Once the email preview page below is set up, you can choose both from your media library there."} The base colour is for backgrounds, text and borders. The accent colour is for buttons and the lines under links. The corner radius goes from square to very round, with pill-shaped buttons. Every choice stays readable in light and dark mode.`,
+            form(brandingFormId(settings), "save_branding", "Save branding", [
                 {
                     type: "text_input",
                     action_id: "logo_url",
                     label: "Logo address (optional, PNG or JPG)",
                     placeholder: "https://example.com/logo.png or /_emdash/api/media/file/…",
                     initial_value: settings.logoUrl,
+                },
+                {
+                    type: "text_input",
+                    action_id: "icon_url",
+                    label: "Icon address (optional, square PNG or JPG)",
+                    placeholder: "https://example.com/icon.png or /_emdash/api/media/file/…",
+                    initial_value: settings.iconUrl,
                 },
                 { type: "select", action_id: "base_color", label: "Base colour", options: BASE_OPTIONS, initial_value: settings.baseColor },
                 { type: "select", action_id: "accent_color", label: "Accent colour", options: ACCENT_OPTIONS, initial_value: settings.accentColor },

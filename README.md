@@ -18,7 +18,8 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
    - **Collections**: which collections may send, and for each one which fields fill the Subject, Preview text
      (the grey snippet shown after the subject in an inbox) and Body. Fields are detected automatically and can
      be changed.
-   - **Appearance**: an optional logo (a PNG or JPG; without one the header shows the site name), a base colour
+   - **Appearance**: an optional logo (a PNG or JPG; without one the header shows the site name), an optional icon that takes its place
+     in the centre on phones, a base colour
      for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default
      Zinc), an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue), a sans-serif or serif
      font (default sans-serif), a corner radius for buttons, boxes, images and tables (None, Small, Medium, or Large with
@@ -36,7 +37,8 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 ## Email preview
 
 Optional. Editors see an entry as an email in one click, on desktop and mobile, in light and dark mode, and
-administrators can try colours, fonts and corners on a sample email. EmDash does not let a plugin show an HTML page, so your
+administrators can choose a logo and icon from the media library, try colours, fonts and corners on a sample email, and save
+the ones they like. EmDash does not let a plugin show an HTML page, so your
 own site has to: copy [one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the
 **Appearance** tab. The [guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets
 an AI assistant do it. Your copy says which version it is, so when a plugin update comes with a newer page, administrators

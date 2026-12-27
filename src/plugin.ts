@@ -2,7 +2,7 @@ import type { PluginContext, SandboxedPlugin } from "emdash/plugin";
 import { handleAdmin } from "./lib/admin.js";
 import { toEntry } from "./lib/fields.js";
 import { handlePanel } from "./lib/panel.js";
-import { handlePreview } from "./lib/preview.js";
+import { handlePreview, handleSaveBrand } from "./lib/preview.js";
 import { loadSettings } from "./lib/settings.js";
 import {
 	deactivate,
@@ -93,6 +93,8 @@ const plugin: SandboxedPlugin = {
 		"editor/panel": { permission: "content:publish_any", handler: handlePanel },
 		// What the site's own preview page shows. Called by examples/email-preview.astro.
 		preview: { permission: "content:publish_any", handler: handlePreview },
+		// The save button on that page. Re-checked for admin role inside.
+		"preview/save": { permission: "content:publish_any", methods: ["POST"], handler: handleSaveBrand },
 	},
 };
 

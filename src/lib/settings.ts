@@ -22,6 +22,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const fromAddress = stored.get("fromAddress") as string | undefined;
     const replyTo = stored.get("replyTo") as string | undefined;
     const logoUrl = stored.get("logoUrl") as string | undefined;
+    const iconUrl = stored.get("iconUrl") as string | undefined;
     const senderAddress = stored.get("senderAddress") as string | undefined;
     const accentColor = stored.get("accentColor");
     const baseColor = stored.get("baseColor");
@@ -41,6 +42,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         fromAddress: fromAddress ?? "",
         replyTo: replyTo ?? "",
         logoUrl: logoUrl ?? "",
+        iconUrl: iconUrl ?? "",
         senderAddress: senderAddress ?? "",
         accentColor: isAccentColor(accentColor) ? accentColor : DEFAULT_ACCENT,
         baseColor: isBaseColor(baseColor) ? baseColor : DEFAULT_BASE,
@@ -53,6 +55,9 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };
 }
+
+/** A path on this site, such as that of a file in the media library, and not the address of another one. */
+export const isSitePath = (value: string) => /^\/(?![/\\])/.test(value);
 
 /** The base URL used for links and images: the site URL from EmDash's general settings. */
 export function effectiveSiteUrl(ctx: PluginContext): string {

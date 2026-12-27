@@ -21,7 +21,9 @@ interface Preview {
 	description: string;
 	note: string;
 	html: { light: string; dark: string };
-	choices?: Array<{ name: string; value: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
+	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
+	images?: Array<{ name: string; value: string; saved: string }>;
+	icon?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
 }
 
@@ -47,6 +49,18 @@ async function preview(query: Record<string, string>, as: User): Promise<Preview
 	const response = await request(query, as);
 	expect(response.status).toBe(200);
 	return ((await response.json()) as { data: Preview }).data;
+}
+
+/** The status and answer. An answer that is not read keeps the plugin's worker waiting. */
+async function save(body: unknown, as?: User, headers: Record<string, string> = { "X-EmDash-Request": "1" }, method = "POST") {
+	const response = await host.actions.routes.request("preview/save", {
+		method,
+		url: "https://example.com/_emdash/api/plugins/resend-broadcasts/preview/save",
+		headers,
+		...(method === "POST" ? { body } : {}),
+		...(as ? { user: as } : {}),
+	});
+	return { status: response.status, data: ((await response.json()) as { data?: { problem?: string } }).data };
 }
 
 /** Every link in a panel or page that leads to the preview page. */
@@ -159,6 +173,97 @@ describe("brand preview", () => {
 		const admin = await user("admin");
 		const odd = await preview({ base: "red;}", accent: "__proto__", font: "Comic Sans", radius: "9px;}" }, admin);
 		expect(odd.html).toEqual((await preview({}, admin)).html);
+	});
+
+	const PICKED = { base: "olive", accent: "teal", font: "serif", radius: "none" };
+	const FILE = "/_emdash/api/media/file/01ABC.png";
+	const KEYS = ["baseColor", "accentColor", "font", "radius"];
+	const stored = () => Promise.all(KEYS.map((key) => host.inspect.setting(key)));
+
+	it("saves the choices for the emails, and says which ones are saved", async () => {
+		host = await createEnv({ settings: { baseColor: "stone", accentColor: "red" } });
+		const admin = await user("admin");
+		const saved = async (query: Record<string, string>) => (await preview(query, admin)).choices?.map((choice) => choice.saved);
+		expect(await saved(PICKED)).toEqual(["stone", "red", "sans", "small"]);
+
+		const response = await save(PICKED, admin);
+		expect(response.status).toBe(200);
+		expect(response.data).toEqual({});
+		expect(await stored()).toEqual(["olive", "teal", "serif", "none"]);
+		expect(await saved({})).toEqual(["olive", "teal", "serif", "none"]);
+		expect((await preview({}, admin)).html.light).toContain("#009689");
+	});
+
+	it("saves nothing for editors, for other sites, or with a name that is not on the lists", async () => {
+		host = await createEnv();
+		const admin = await user("admin");
+		expect((await save(PICKED, await user("editor"))).data?.problem).toContain("Only administrators");
+		expect((await save({ ...PICKED, accent: "#fff" }, admin)).data?.problem).toContain("no longer on the list");
+		expect((await save({ base: "olive" }, admin)).data?.problem).toContain("no longer on the list");
+		expect((await save(PICKED)).status).toBe(401);
+		expect((await save(PICKED, admin, {})).status).toBe(403);
+		expect((await save(null, admin, undefined, "GET")).status).toBe(405);
+		expect((await stored()).every((value) => value == null)).toBe(true);
+	});
+
+	it("says where to save on a page that has no save button yet", async () => {
+		host = await createEnv();
+		const admin = await user("admin");
+		for (const page of ["1", "2"]) expect((await preview({ page }, admin)).note).toContain("press Save branding there");
+		expect((await preview({ page: "3" }, admin)).note).not.toContain("Save branding");
+	});
+
+	it("keeps what was saved here when a settings form that is still open is saved after it", async () => {
+		host = await createEnv();
+		const formId = (page: { blocks: unknown[] }) => {
+			let id = "";
+			JSON.stringify(page, (key, value) => ((id = key === "block_id" && String(value).startsWith("branding:") ? value : id), value));
+			return id;
+		};
+		const open = formId(await host.admin.loadPage("/overview"));
+		expect(open).toContain("zinc");
+		await save({ ...PICKED, icon: FILE }, await user("admin"));
+
+		// Only the logo and the corners were changed in the open form.
+		const values = { logo_url: "/logo.png", icon_url: "", base_color: "zinc", accent_color: "blue", font: "sans", radius: "large" };
+		const after = await host.admin.submit("/overview", "save_branding", values, { blockId: open });
+		expect(after.toast?.type).toBe("success");
+		expect(await stored()).toEqual(["olive", "teal", "serif", "large"]);
+		expect(await host.inspect.setting("logoUrl")).toBe("/logo.png");
+		expect(await host.inspect.setting("iconUrl")).toBe(FILE);
+
+		// The form was drawn again, so going back to the first colour is a choice now.
+		await host.admin.submit("/overview", "save_branding", { ...values, font: "serif" }, { blockId: formId(after) });
+		expect(await stored()).toEqual(["zinc", "blue", "serif", "large"]);
+		expect(await host.inspect.setting("iconUrl")).toBe("");
+	});
+
+	it("tries and saves a logo and icon from the media library, and takes them away again", async () => {
+		host = await createEnv({ settings: { logoUrl: "https://cdn.example.com/old.png" } });
+		const admin = await user("admin");
+		const tried = await preview({ logo: FILE, icon: "/icon.png" }, admin);
+		expect(tried.images?.map(({ name, value, saved }) => [name, value, saved])).toEqual([
+			["logo", FILE, "https://cdn.example.com/old.png"],
+			["icon", "/icon.png", ""],
+		]);
+		expect(tried.icon).toBe("/icon.png");
+		expect(tried.html.light).toContain(`src="https://example.com${FILE}"`);
+		expect(tried.html.light).toContain('src="https://example.com/icon.png"');
+
+		// A link to the page cannot bring a picture from another site.
+		for (const logo of ["https://evil.example/x.png", "//evil.example/x.png", "/\\evil.example/x.png"]) {
+			expect((await preview({ logo }, admin)).images?.[0].value).toBe("https://cdn.example.com/old.png");
+		}
+
+		await save({ ...PICKED, logo: "https://cdn.example.com/old.png", icon: FILE }, admin);
+		expect(await host.inspect.setting("logoUrl")).toBe("https://cdn.example.com/old.png");
+		expect((await preview({}, admin)).icon).toBe(FILE);
+		// Editors see the icon at the top of the page too.
+		const id = await createEntry();
+		expect((await preview({ collection: "posts", entry: id }, await user("editor"))).icon).toBe(FILE);
+
+		await save({ ...PICKED, logo: "", icon: "" }, admin);
+		expect((await preview({}, admin)).images?.map((image) => image.saved)).toEqual(["", ""]);
 	});
 
 	it("is only for administrators, like the settings", async () => {

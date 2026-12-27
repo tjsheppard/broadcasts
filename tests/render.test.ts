@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EntryFields } from "../src/lib/fields";
 import { renderEmail, safeUrl, UNSUBSCRIBE_PLACEHOLDER } from "../src/lib/render";
+import { outlookView } from "./views";
 
 const span = (text: string, marks: string[] = []) => ({ _type: "span", text, marks });
 const block = (children: unknown[], extra: Record<string, unknown> = {}) => ({
@@ -172,6 +173,20 @@ describe("email header", () => {
         expect(html).not.toContain("<img");
         expect(html).toContain(">Example</span>");
         expect(text.startsWith("Example\n\nRead on the web: https://example.com/posts/hello\n\nHi")).toBe(true);
+    });
+
+    it("shows the icon in the centre on phones, and the logo or site name everywhere else", () => {
+        for (const logoUrl of ["https://example.com/logo.png", null]) {
+            const { html } = renderEmail({ ...input(logoUrl), iconUrl: "https://example.com/icon.png" });
+            expect(html).toMatch(/<img src="https:\/\/example\.com\/icon\.png" alt="Example"[^>]*class="em-icon" style="display:none;/);
+            const phone = html.slice(html.indexOf("@media (max-width:480px)"), html.indexOf("@media (max-width:360px)"));
+            expect(phone).toContain(".em-wide{display:none!important}");
+            expect(phone).toContain(".em-icon{display:block!important;margin:0 auto!important}");
+            expect(html).toMatch(logoUrl ? /<img src="[^"]*logo\.png"[^>]*class="em-logo em-wide"/ : /<span class="em-head em-wide"/);
+            // Classic Outlook has no phones, and may show hidden pictures.
+            expect(outlookView(html)).not.toContain("icon.png");
+        }
+        expect(renderEmail(input()).html).not.toMatch(/em-icon|\.em-wide/);
     });
 
     it("puts the sender address in the footer, escaped, in both versions", () => {

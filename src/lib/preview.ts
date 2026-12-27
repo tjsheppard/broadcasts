@@ -7,7 +7,7 @@ import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, i
 import { prepare } from "./prepare.js";
 import { pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
-import { loadSettings } from "./settings.js";
+import { isSitePath, loadSettings } from "./settings.js";
 import { getCollectionInfo, getRecord } from "./state.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { isAdmin } from "./ui.js";
@@ -18,6 +18,8 @@ interface Choice {
     name: string;
     label: string;
     value: string;
+    /** What the emails use now. The page offers to save when `value` is something else. */
+    saved: string;
     options: Array<{
         label: string;
         value: string;
@@ -28,10 +30,19 @@ interface Choice {
     }>;
 }
 
+/** A picture the page can choose from the media library, using the reader's own login. */
+interface Picture {
+    name: string;
+    label: string;
+    help: string;
+    value: string;
+    saved: string;
+}
+
 /**
  * What examples/email-preview.astro shows. Site owners keep their own copy of that page, and an old copy has to keep
  * working, so only ever add to this. `problem` is shown in place of the email. The page asks again with the picked value
- * of each of the `choices` in its query string. An `update` is shown above the email.
+ * of each of the `choices` and `images` in its query string. An `update` is shown above the email.
  */
 interface Email {
     title: string;
@@ -40,6 +51,9 @@ interface Email {
     from?: string;
     html: { light: string; dark: string };
     choices?: Choice[];
+    images?: Picture[];
+    /** Stands for the site at the top of the page and in its browser tab. */
+    icon?: string;
     update?: PageUpdate;
 }
 type Preview = { problem: string } | Email;
@@ -86,11 +100,13 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     const admin = isAdmin(routeCtx.user);
     let preview: Preview;
     if (collection && id) preview = await previewEntry(ctx, settings, collection, id);
-    else preview = admin ? previewBrand(ctx, settings, query) : { problem: "Only administrators can preview the brand." };
+    else preview = admin ? previewBrand(ctx, settings, query, version) : { problem: "Only administrators can preview the brand." };
 
     // Editors cannot change the site, so they are not told.
     const update = admin ? pageUpdate(ctx, settings) : null;
-    if (!update || "problem" in preview) return preview;
+    if ("problem" in preview) return preview;
+    preview.icon ??= settings.iconUrl;
+    if (!update) return preview;
     // The first version of the page only knows how to show a note.
     if (version === 1) return { ...preview, note: `${update.title}: see the Appearance tab of Resend Broadcasts. ${preview.note}` };
     return { ...preview, update };
@@ -130,7 +146,7 @@ function approvedNote(record: BroadcastRecord, entry: EntryLike): string | null 
     return null;
 }
 
-const CHOICES: Array<Omit<Choice, "value">> = [
+const CHOICES: Array<Omit<Choice, "value" | "saved">> = [
     {
         name: "base",
         label: "Base colour",
@@ -156,20 +172,57 @@ const CHOICES: Array<Omit<Choice, "value">> = [
     },
 ];
 
-/** The sample email in the colours, font and corners that are being tried out. Nothing is saved. */
-function previewBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>): Preview {
+/** Only files of this site can be tried out, so that a link to the page cannot bring a picture of its own. */
+const pickedImage = (value: unknown, saved: string): string =>
+    typeof value === "string" && value.length <= 500 && (value === "" || isSitePath(value)) ? value : saved;
+
+/** The first version of the page with a save button. */
+const SAVING_PAGE = 3;
+
+/** The sample email with the pictures, colours, font and corners that are being tried out. Nothing is saved. */
+function previewBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: number): Preview {
     const baseColor = isBaseColor(query.base) ? query.base : settings.baseColor;
     const accentColor = isAccentColor(query.accent) ? query.accent : settings.accentColor;
     const font = isFont(query.font) ? query.font : settings.font;
     const radius = isRadius(query.radius) ? query.radius : settings.radius;
+    const logoUrl = pickedImage(query.logo, settings.logoUrl);
+    const iconUrl = pickedImage(query.icon, settings.iconUrl);
     const values: Record<string, string> = { base: baseColor, accent: accentColor, font, radius };
+    const saved: Record<string, string> = { base: settings.baseColor, accent: settings.accentColor, font: settings.font, radius: settings.radius };
     return {
         title: ctx.site.name || "Your brand",
-        description: "A sample email with your saved logo and footer.",
-        note: "Nothing you choose here is saved. When you like a combination, choose the same names in the Appearance tab of Resend Broadcasts. Links do not open here.",
-        html: bothModes(renderSample(ctx, { ...settings, baseColor, accentColor, font, radius }).html),
-        choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name] })),
+        description: "A sample email with your footer.",
+        note:
+            version >= SAVING_PAGE
+                ? "Links do not open here."
+                : "Your choices here are not saved. To use them in your emails, choose the same names in the Appearance tab of Resend Broadcasts and press Save branding there. Links do not open here.",
+        html: bothModes(renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius }).html),
+        icon: iconUrl,
+        images: [
+            { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your site name is shown.", value: logoUrl, saved: settings.logoUrl },
+            { name: "icon", label: "Icon", help: "Replaces the logo on phones, in the centre. A square picture works best.", value: iconUrl, saved: settings.iconUrl },
+        ],
+        choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
     };
+}
+
+/** Saves what an administrator picked on the preview page. It sends every choice, by the names in `previewBrand`. */
+export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
+    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the branding." };
+    const { base, accent, font, radius, logo, icon } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    if (!isBaseColor(base) || !isAccentColor(accent) || !isFont(font) || !isRadius(radius)) {
+        return { problem: "One of these choices is no longer on the list. Reload the page and choose again." };
+    }
+    const ctx = frugal(rawCtx);
+    const { settings } = ctx;
+    const saved = await loadSettings(ctx);
+    await settings.set("logoUrl", pickedImage(logo, saved.logoUrl));
+    await settings.set("iconUrl", pickedImage(icon, saved.iconUrl));
+    await settings.set("baseColor", base);
+    await settings.set("accentColor", accent);
+    await settings.set("font", font);
+    await settings.set("radius", radius);
+    return {};
 }
 
 /** An email follows the reader's device. The preview needs it fixed to one mode, whatever device it is opened on. */

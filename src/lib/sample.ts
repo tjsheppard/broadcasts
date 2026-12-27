@@ -195,6 +195,7 @@ export function renderSample(ctx: PluginContext, settings: Settings): RenderResu
         // The sample is written in English whatever the site's language.
         locale: "en",
         logoUrl: safeUrl(settings.logoUrl, siteUrl),
+        iconUrl: safeUrl(settings.iconUrl, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,

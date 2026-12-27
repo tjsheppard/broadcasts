@@ -112,6 +112,7 @@ export async function prepare(
         siteName: ctx.site.name || "this site",
         locale: entry.locale || ctx.site.locale,
         logoUrl: safeUrl(settings.logoUrl, siteUrl),
+        iconUrl: safeUrl(settings.iconUrl, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,

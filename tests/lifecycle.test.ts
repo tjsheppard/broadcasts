@@ -617,7 +617,7 @@ describe("admin pages", () => {
 			Overview: [],
 			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
 			Collections: ["collections", "title", "excerpt", "body"],
-			Appearance: ["logo_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "show_read_online", "preview_to"],
+			Appearance: ["logo_url", "icon_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "show_read_online", "preview_to"],
 			Advanced: ["clear_broadcasts", "reset_settings"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
@@ -741,7 +741,7 @@ describe("admin pages", () => {
 			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" }],
 			["save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID }],
 			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content" }],
-			["save_branding", { logo_url: "/logo.png", base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" }],
+			["save_branding", { logo_url: "/logo.png", icon_url: "/icon.png", base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" }],
 			["save_footer", { sender_address: "1 Example Street", footer_text: "Hello", show_read_online: false }],
 			["save_preview_page", { preview_path: "/email-preview" }],
 		];
@@ -758,7 +758,7 @@ describe("admin pages", () => {
 			expect(JSON.stringify(page)).toContain('"has_value":false');
 		}
 		const keys = [
-			"apiKey", "fromAddress", "replyTo", "defaultSegmentId", "defaultTopicId", "enabledCollections", "fieldMaps", "logoUrl", "baseColor",
+			"apiKey", "fromAddress", "replyTo", "defaultSegmentId", "defaultTopicId", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
 			"accentColor", "font", "radius", "senderAddress", "footerText", "showReadOnline", "previewPath", "previewPageVersion",
 		];
 		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();

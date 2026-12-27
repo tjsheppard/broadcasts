@@ -13,6 +13,7 @@ export const fail = (message: string): Toast => ({ message, type: "error" });
 export interface FormInput {
     type?: string;
     action_id?: string;
+    block_id?: string;
     value?: unknown;
     values?: Record<string, unknown>;
 }

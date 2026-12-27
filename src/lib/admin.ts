@@ -9,13 +9,13 @@ import { isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
 import { describeResendError } from "./resend.js";
 import { previewLink, previewPath } from "./preview.js";
 import { renderSample } from "./sample.js";
-import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
-import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
+import { clientFor, deleteSelection, dismiss, loadAudience, isSitePath, loadSettings, resetChoices, resetSettings } from "./settings.js";
+import { type BrandingKey, connectBlocks, drawnBranding, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
 import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
 
-type Save = (ctx: PluginContext, values: Record<string, unknown>) => Promise<Toast>;
+type Save = (ctx: PluginContext, values: Record<string, unknown>, formId: string) => Promise<Toast>;
 
 /** Each section of the settings tabs saves only its own fields. */
 const SAVES = new Map<string, Save>([
@@ -47,7 +47,7 @@ export async function handleAdmin(
     let sentCursor: string | undefined;
 
     if (input.type === "form_submit" && save) {
-        toast = isAdmin ? await save(ctx, input.values ?? {}) : fail("Only administrators can change these settings.");
+        toast = isAdmin ? await save(ctx, input.values ?? {}, input.block_id ?? "") : fail("Only administrators can change these settings.");
     } else if (input.type === "form_submit" && input.action_id === "send_preview") {
         toast = isAdmin
             ? await sendPreview(ctx, routeCtx.user?.email, input.values ?? {})
@@ -198,10 +198,11 @@ async function saveCollections(ctx: PluginContext, values: Record<string, unknow
     return ok("Collections saved.");
 }
 
-async function saveBranding(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
+async function saveBranding(ctx: PluginContext, values: Record<string, unknown>, formId: string): Promise<Toast> {
     const logoUrl = str(values.logo_url, 500);
-    if (logoUrl && !/^https:\/\//i.test(logoUrl) && !/^\/(?!\/)/.test(logoUrl)) {
-        return fail("The logo must be an https URL, or a path starting with a single /.");
+    const iconUrl = str(values.icon_url, 500);
+    for (const [name, url] of [["logo", logoUrl], ["icon", iconUrl]]) {
+        if (url && !/^https:\/\//i.test(url) && !isSitePath(url)) return fail(`The ${name} must be an https URL, or a path starting with a single /.`);
     }
     const accentColor = str(values.accent_color, 20);
     const baseColor = str(values.base_color, 20);
@@ -212,11 +213,18 @@ async function saveBranding(ctx: PluginContext, values: Record<string, unknown>)
     if (font && !isFont(font)) return fail("Choose a font from the list.");
     if (radius && !isRadius(radius)) return fail("Choose a corner radius from the list.");
 
-    await ctx.settings.set("logoUrl", logoUrl);
-    if (accentColor) await ctx.settings.set("accentColor", accentColor);
-    if (baseColor) await ctx.settings.set("baseColor", baseColor);
-    if (font) await ctx.settings.set("font", font);
-    if (radius) await ctx.settings.set("radius", radius);
+    const current = await loadSettings(ctx);
+    const drawn = drawnBranding(formId);
+    const save = async (key: BrandingKey, value: string) => {
+        const changedElsewhere = value === drawn[key] && value !== current[key];
+        if (!changedElsewhere) await ctx.settings.set(key, value);
+    };
+    await save("logoUrl", logoUrl);
+    await save("iconUrl", iconUrl);
+    if (baseColor) await save("baseColor", baseColor);
+    if (accentColor) await save("accentColor", accentColor);
+    if (font) await save("font", font);
+    if (radius) await save("radius", radius);
     return ok("Branding saved.");
 }
 
