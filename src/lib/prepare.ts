@@ -2,7 +2,7 @@ import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { contentHash, readEntry, resolveFieldMap, type EntryFields } from "./fields.js";
 import { firstSentence, renderEmail, safeUrl, type RenderResult } from "./render.js";
-import { effectiveSiteUrl, getSelection } from "./settings.js";
+import { effectiveSiteUrl, getSelection, hasWebPage } from "./settings.js";
 import type {
     AudienceLists,
     EntryLike,
@@ -95,7 +95,8 @@ export async function prepare(
     const fields = readEntry(entry, fieldMap);
     const hash = await contentHash(entry, fieldMap);
     const siteUrl = effectiveSiteUrl(ctx);
-    const entryUrl = await resolveEntryUrl(ctx, collection, entry, siteUrl);
+    const webPage = hasWebPage(settings, collection);
+    const entryUrl = webPage ? await resolveEntryUrl(ctx, collection, entry, siteUrl) : null;
     const selection = await getSelection(ctx, settings, collection.slug, entry.id);
 
     const defaultSubject = fields.title.trim();
@@ -119,7 +120,7 @@ export async function prepare(
         radius: settings.radius,
         baseColor: settings.baseColor,
         footerText: settings.footerText,
-        showReadOnline: settings.showReadOnline,
+        showReadOnline: webPage,
         showSubject: selection.showSubject === true,
     });
 

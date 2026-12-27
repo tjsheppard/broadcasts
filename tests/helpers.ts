@@ -16,7 +16,7 @@ export interface Env {
 
 /** Host with Resend configured and one published-ready collection of entries. */
 export async function createEnv(
-	options: { settings?: Record<string, unknown>; urlPattern?: string | null } = {},
+	options: { settings?: Record<string, unknown>; urlPattern?: string | null; routable?: boolean } = {},
 ): Promise<PluginRuntimeTestHost> {
 	process.env.EMDASH_ENCRYPTION_KEY ??= "emdash_enc_v1_QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU";
 	const host = await createPluginRuntimeTestHost({ site: { name: "Test", url: "https://example.com" } });
@@ -24,7 +24,7 @@ export async function createEnv(
 		slug: "posts",
 		label: "Posts",
 		supports: ["drafts"],
-		routable: true,
+		routable: options.routable ?? true,
 		...(options.urlPattern === null ? {} : { urlPattern: options.urlPattern ?? "/posts/{slug}" }),
 		fields: [
 			{ slug: "title", label: "Title", type: "string" },

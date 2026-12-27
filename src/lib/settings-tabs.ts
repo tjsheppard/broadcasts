@@ -8,7 +8,7 @@ import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./pa
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeResendError, type ResendClient } from "./resend.js";
-import { loadAudience } from "./settings.js";
+import { hasWebPage, loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { banner, countValues, divided, NONE_VALUE } from "./ui.js";
 
@@ -119,8 +119,8 @@ function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings)
     );
 }
 
-function mappingRow(collection: CollectionSchemaInfo, map: FieldMap): Block {
-    const fields = FIELD_ROLES.map((role) => {
+function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: boolean): Block {
+    const selects = FIELD_ROLES.map((role) => {
         const allowed = typesForRole(role);
         const options = collection.fields
             .filter((f) => allowed.has(f.type) || f.slug === map[role])
@@ -135,8 +135,15 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap): Block {
     });
     return row(
         collection.label,
-        "Which field fills each part of the email.",
-        form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} fields`, fields),
+        collection.routable
+            ? "Which field fills each part of the email, and whether it links to the entry on your site, at the top and the end."
+            : "Which field fills each part of the email. It has no link to the entry, because this collection is not routable in EmDash.",
+        form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} settings`, [
+            ...selects,
+            ...(collection.routable
+                ? [{ type: "toggle" as const, action_id: "web_page", label: "Entries have a web page", initial_value: webPage }]
+                : []),
+        ]),
     );
 }
 
@@ -261,12 +268,6 @@ function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: strin
                     multiline: true,
                     initial_value: settings.footerText,
                 },
-                {
-                    type: "toggle",
-                    action_id: "show_read_online",
-                    label: "Link to the web version at the top and the end",
-                    initial_value: settings.showReadOnline,
-                },
             ]),
         ),
         row(
@@ -361,7 +362,7 @@ export async function settingsTabs(
     for (const slug of settings.enabledCollections) {
         const collection = collections.find((c) => c.slug === slug);
         if (!collection) continue;
-        const mapping = mappingRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]));
+        const mapping = mappingRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]), hasWebPage(settings, collection));
         const size = countValues([mapping, { type: "divider" }]);
         if (size > room) {
             noRoom.push(collection.label);
@@ -373,7 +374,7 @@ export async function settingsTabs(
     if (noRoom.length > 0) {
         collectionRows.push({
             type: "context",
-            text: `There is no room to show the fields of: ${noRoom.join(", ")}. They still work with the fields they have. To change those, turn off some other collections first.`,
+            text: `There is no room to show the settings of: ${noRoom.join(", ")}. They still work with the settings they have. To change those, turn off some other collections first.`,
         });
     }
 

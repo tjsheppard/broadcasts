@@ -202,6 +202,5 @@ export function renderSample(ctx: PluginContext, settings: Settings): RenderResu
         radius: settings.radius,
         baseColor: settings.baseColor,
         footerText: settings.footerText,
-        showReadOnline: settings.showReadOnline,
     });
 }

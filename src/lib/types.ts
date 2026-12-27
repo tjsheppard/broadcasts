@@ -31,6 +31,9 @@ export interface Settings {
     radius: string;
     /** Replaces the default "you are receiving this because" footer line when set. */
     footerText: string;
+    /** Whether the entries of a collection have a web page, by collection slug. See `hasWebPage`. */
+    webPages: Record<string, boolean>;
+    /** The one switch for every collection that came before `webPages`. Still counts where that says nothing. */
     showReadOnline: boolean;
     /** Path of the site's own email preview page; empty when it has none. */
     previewPath: string;

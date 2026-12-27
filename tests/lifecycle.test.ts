@@ -586,13 +586,61 @@ describe("admin pages", () => {
 		});
 	});
 
+	const webPageToggle = async () =>
+		/"action_id":"web_page"[^}]*"initial_value":(true|false)/.exec(tabsOf(await host.admin.loadPage("/overview")).Collections)?.[1];
+
+	/** The HTML of a test email for an entry whose body ends in a block that cannot be emailed. */
+	async function testEmail(id: string): Promise<string> {
+		await savePanel(id);
+		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "someone@example.com" });
+		const sent = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
+		return JSON.parse(new TextDecoder().decode(sent[sent.length - 1].body)).html;
+	}
+
+	it("links to the entry only from collections whose entries have a web page", async () => {
+		host = await createEnv();
+		const id = await createEntry({ content: [paragraph("Body text"), { _type: "someWidget", _key: "w" }] });
+		expect(await webPageToggle()).toBe("true");
+		const linked = await testEmail(id);
+		expect(linked).toContain(">Read on the web</a>");
+		expect(linked).toContain("Continue reading on the web");
+
+		const saved = await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false });
+		expect(saved.toast).toMatchObject({ type: "success", message: "Posts settings saved." });
+		expect(await host.inspect.setting("webPages")).toEqual({ posts: false });
+		expect(await webPageToggle()).toBe("false");
+		const plain = await testEmail(id);
+		expect(plain).toContain("Body text");
+		expect(plain).not.toContain("on the web");
+		expect(plain).not.toContain("https://example.com/posts/");
+	});
+
+	it("sends from a collection that is not routable, without asking for a web page", async () => {
+		host = await createEnv({ routable: false });
+		expect(await webPageToggle()).toBeUndefined();
+		await respondBroadcast();
+		const id = await createEntry();
+		await runScheduler(await approveScheduled(id));
+		expect((await record(id))?.status).toBe("sent");
+		const { html } = JSON.parse(new TextDecoder().decode(broadcastRequests()[0].body));
+		expect(html).toContain("Body text");
+		expect(html).not.toContain("on the web");
+	});
+
+	it("follows the old switch for every collection until a collection has its own", async () => {
+		host = await createEnv({ settings: { showReadOnline: false } });
+		expect(await webPageToggle()).toBe("false");
+		await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: true });
+		expect(await webPageToggle()).toBe("true");
+	});
+
 	it("saves the branding and footer, and rejects an unknown colour", async () => {
 		host = await createEnv();
 		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" });
 		expect(branding.toast?.type).toBe("success");
 		const footer = await host.admin.submit("/overview", "save_footer", {
 			footer_text: "Custom footer",
-			show_read_online: false,
 		});
 		expect(footer.toast?.type).toBe("success");
 		expect(await host.inspect.setting("baseColor")).toBe("stone");
@@ -600,7 +648,6 @@ describe("admin pages", () => {
 		expect(await host.inspect.setting("radius")).toBe("large");
 		expect(await host.inspect.setting("accentColor")).toBe("emerald");
 		expect(await host.inspect.setting("footerText")).toBe("Custom footer");
-		expect(await host.inspect.setting("showReadOnline")).toBe(false);
 
 		const bad = await host.admin.submit("/overview", "save_branding", { accent_color: "#fff" });
 		expect(bad.toast?.type).toBe("error");
@@ -616,8 +663,8 @@ describe("admin pages", () => {
 		const expected = {
 			Overview: [],
 			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
-			Collections: ["collections", "title", "excerpt", "body"],
-			Appearance: ["logo_url", "icon_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "show_read_online", "preview_to"],
+			Collections: ["collections", "title", "excerpt", "body", "web_page"],
+			Appearance: ["logo_url", "icon_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "preview_to"],
 			Advanced: ["clear_broadcasts", "reset_settings"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
@@ -740,15 +787,16 @@ describe("admin pages", () => {
 		const saves: Array<[string, Record<string, unknown>]> = [
 			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" }],
 			["save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID }],
-			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content" }],
+			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content", web_page: false }],
 			["save_branding", { logo_url: "/logo.png", icon_url: "/icon.png", base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" }],
-			["save_footer", { sender_address: "1 Example Street", footer_text: "Hello", show_read_online: false }],
+			["save_footer", { sender_address: "1 Example Street", footer_text: "Hello" }],
 			["save_preview_page", { preview_path: "/email-preview" }],
 		];
 		for (const [action, values] of saves) {
 			expect((await host.admin.submit("/overview", action, values)).toast?.type, action).toBe("success");
 		}
 		await host.fixtures.plugin.setting("previewPageVersion", 1);
+		await host.fixtures.plugin.setting("showReadOnline", false);
 
 		const response = await host.admin.act("/overview", "reset_settings");
 		expect(response.toast).toMatchObject({ type: "success", message: "Settings reset. Your broadcasts were kept." });
@@ -759,7 +807,7 @@ describe("admin pages", () => {
 		}
 		const keys = [
 			"apiKey", "fromAddress", "replyTo", "defaultSegmentId", "defaultTopicId", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
-			"accentColor", "font", "radius", "senderAddress", "footerText", "showReadOnline", "previewPath", "previewPageVersion",
+			"accentColor", "font", "radius", "senderAddress", "footerText", "webPages", "showReadOnline", "previewPath", "previewPageVersion",
 		];
 		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();
 		expect((await record(id))?.status).toBe("approved");
@@ -812,7 +860,7 @@ describe("admin pages", () => {
 		await Promise.all([seedRecords("sent", 5), seedRecords("failed", 5), seedRecords("approved", 5)]);
 		const { Collections } = tabsOf(await host.admin.loadPage("/overview"));
 		expect(Collections).toContain('"block_id":"mapping:posts"');
-		expect(Collections).toMatch(/There is no room to show the fields of: .*many7/);
+		expect(Collections).toMatch(/There is no room to show the settings of: .*many7/);
 	});
 
 	it("unlinks a sent entry so it can be scheduled again", async () => {

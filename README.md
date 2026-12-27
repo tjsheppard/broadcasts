@@ -17,14 +17,16 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      and topic.
    - **Collections**: which collections may send, and for each one which fields fill the Subject, Preview text
      (the grey snippet shown after the subject in an inbox) and Body. Fields are detected automatically and can
-     be changed.
+     be changed. **Entries have a web page** adds a link to the entry at the top and the end of its email. Turn it
+     off for a collection whose entries only go out as email. A collection that is not **Routable** in EmDash never
+     links to its entries, so it has no such switch.
    - **Appearance**: an optional logo (a PNG or JPG; without one the header shows the site name), an optional icon that takes its place
      in the centre on phones, a base colour
      for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default
      Zinc), an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue), a sans-serif or serif
      font (default sans-serif), a corner radius for buttons, boxes, images and tables (None, Small, Medium, or Large with
      pill-shaped buttons; default Small), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the
-     default "you subscribed" line, and a toggle for the links to the web version at the top and the end. Save, then use **Send
+     default "you subscribed" line. Save, then use **Send
      preview email** to receive a sample post containing one of every supported block, so you can check them all
      in an inbox at once. Its placeholder pictures load from placehold.co. **See what the colours look like** opens a
      guide to every colour name. **Email preview page** turns on [previews](#email-preview).
@@ -63,7 +65,8 @@ saved choice, and on **Edit** otherwise.
     it off again.
   - **Send broadcast now**, on a published entry, sends it straight away.
 - The full entry is always sent. At the first block that cannot be rendered in email (another plugin's
-  custom block) the email stops and shows a **Continue reading on the web** button.
+  custom block) the email stops and shows a **Continue reading on the web** button. If the collection's entries have
+  no web page, such a block is left out instead and the rest is sent. The panel says so either way.
 - The **Overview** tab of **Resend Broadcasts** lists what needs attention, what is scheduled and what was sent.
   **Clear** takes an entry off the first list without sending anything, and forgets the broadcast choices saved for it.
 
@@ -106,7 +109,7 @@ To remove everything, clear the broadcasts first, because the tabs are hidden un
 - HTML blocks keep their text, links, lists, tables and images, but take on the email's own styles. An isolated
   HTML block runs its own styles and scripts, which no email app allows, so it becomes a link to the entry.
 - Custom blocks from other plugins end the email with the **Continue reading on the web** button, or are left
-  out when the entry has no public URL.
+  out when the entry has no web page.
 - Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
   and layout with square corners, Arial, and no dark-mode colours of our own.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them.

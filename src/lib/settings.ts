@@ -1,3 +1,4 @@
+import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { http } from "./ctx.js";
 import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, DEFAULT_RADIUS, isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
@@ -29,6 +30,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const font = stored.get("font");
     const radius = stored.get("radius");
     const footerText = stored.get("footerText") as string | undefined;
+    const webPages = stored.get("webPages") as Record<string, boolean> | undefined;
     const showReadOnline = stored.get("showReadOnline");
     const previewPath = stored.get("previewPath") as string | undefined;
     const previewPageVersion = stored.get("previewPageVersion");
@@ -49,6 +51,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         font: isFont(font) ? font : DEFAULT_FONT,
         radius: isRadius(radius) ? radius : DEFAULT_RADIUS,
         footerText: footerText ?? "",
+        webPages: webPages && typeof webPages === "object" ? webPages : {},
         showReadOnline: showReadOnline !== false,
         previewPath: previewPath ?? "",
         previewPageVersion: typeof previewPageVersion === "number" ? previewPageVersion : 0,
@@ -58,6 +61,11 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
 
 /** A path on this site, such as that of a file in the media library, and not the address of another one. */
 export const isSitePath = (value: string) => /^\/(?![/\\])/.test(value);
+
+/** Whether emails link to the entry on the site. EmDash gives entries of a collection that is not routable no address. */
+export function hasWebPage(settings: Settings, collection: CollectionSchemaInfo): boolean {
+    return collection.routable && (settings.webPages[collection.slug] ?? settings.showReadOnline);
+}
 
 /** The base URL used for links and images: the site URL from EmDash's general settings. */
 export function effectiveSiteUrl(ctx: PluginContext): string {

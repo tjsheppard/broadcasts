@@ -231,9 +231,6 @@ async function saveBranding(ctx: PluginContext, values: Record<string, unknown>,
 async function saveFooter(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     await ctx.settings.set("senderAddress", str(values.sender_address, 500));
     await ctx.settings.set("footerText", str(values.footer_text, 500));
-    if (typeof values.show_read_online === "boolean") {
-        await ctx.settings.set("showReadOnline", values.show_read_online);
-    }
     return ok("Footer saved.");
 }
 
@@ -276,7 +273,10 @@ async function saveMapping(ctx: PluginContext, slug: string, values: Record<stri
 
     const current = await loadSettings(ctx);
     await ctx.settings.set("fieldMaps", { ...current.fieldMaps, [slug]: map });
-    return ok(`${collection.label} fields saved.`);
+    if (typeof values.web_page === "boolean") {
+        await ctx.settings.set("webPages", { ...current.webPages, [slug]: values.web_page });
+    }
+    return ok(`${collection.label} settings saved.`);
 }
 
 async function clearBroadcasts(ctx: PluginContext): Promise<Toast> {
