@@ -21,9 +21,9 @@ export interface RenderInput {
     siteName: string;
     /** Language of the entry, so screen readers and translation tools treat the email correctly. */
     locale?: string;
-    /** Absolute logo image URL for the email header; without one the icon is shown, or the site name as text when both are absent. */
+    /** Absolute logo image URL for the email header; without one the icon is shown there, or the site name as text when both are absent. */
     logoUrl?: string | null;
-    /** Absolute image URL that takes the place of the logo on phones, in the centre. Without a logo it is shown everywhere. */
+    /** Absolute image URL that signs off the email in the footer. Without a logo it is in the header instead. */
     iconUrl?: string | null;
     /** Postal address of the sender, shown in the footer. May span several lines. */
     senderAddress?: string;
@@ -114,25 +114,17 @@ td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:${t.outlookFont}!important}
 <xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml>
 `);
 
-const LOGO_HEIGHT = 48;
-
-/** Phones show the icon in the centre, with the link to the web version under it. Apps that ignore this keep the header of a computer. */
-const ICON_CSS = `
-.em-wide{display:none!important}
-.em-icon{display:block!important;margin:0 auto!important}
-.em-top{display:block!important;text-align:center!important}
-.em-top-link{padding:10px 0 0!important}`;
+const LOGO_HEIGHT = 40;
+const FOOTER_ICON_HEIGHT = 32;
 
 /** Classic Outlook ignores maximum sizes, so there the logo gets a set height. */
 function logo(src: string, alt: string): string {
     const source = `src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"`;
-    return `${exceptOutlook(`<img ${source} class="em-logo em-wide" style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:200px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
+    return `${exceptOutlook(`<img ${source} class="em-logo" style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:160px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
 }
 
-/** Beside a logo the icon is only for phones. Classic Outlook has none, and may show hidden pictures, so it does not get that one. */
-function icon(src: string, alt: string, radius: string, onlyPhones: boolean): string {
-    const source = `src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" height="${LOGO_HEIGHT}"`;
-    return `${exceptOutlook(`<img ${source} class="em-icon" style="display:${onlyPhones ? "none" : "block"};border:0;height:${LOGO_HEIGHT}px;width:auto;max-width:200px;border-radius:${radius};">`)}${onlyPhones ? "" : outlookOnly(`<img ${source} border="0">`)}`;
+function icon(src: string, alt: string, height: number, t: Theme): string {
+    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" height="${height}" border="0" style="display:block;border:0;height:${height}px;width:auto;max-width:160px;border-radius:${t.radius.icon};">`;
 }
 
 export function renderEmail(input: RenderInput): RenderResult {
@@ -188,20 +180,18 @@ export function renderEmail(input: RenderInput): RenderResult {
         : "";
 
     const siteLink = safeUrl(siteUrl, siteUrl);
-    const pictures = [
-        input.logoUrl ? logo(input.logoUrl, input.siteName) : "",
-        input.iconUrl ? icon(input.iconUrl, input.siteName, theme.radius.image, Boolean(input.logoUrl)) : "",
-    ].join("");
-    const brand =
-        pictures ||
-        `<span class="em-head" style="${theme.font}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`;
-    const home = siteLink
-        ? `<a href="${escapeHtml(siteLink)}" style="text-decoration:none;">${brand}</a>`
-        : brand;
+    const toSite = (html: string) => (siteLink ? `<a href="${escapeHtml(siteLink)}" style="text-decoration:none;">${html}</a>` : html);
+    const home = toSite(
+        input.logoUrl
+            ? logo(input.logoUrl, input.siteName)
+            : input.iconUrl
+                ? icon(input.iconUrl, input.siteName, LOGO_HEIGHT, theme)
+                : `<span class="em-head" style="${theme.font}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`,
+    );
     // Beside a wide logo on a phone, the link needs the room to break onto a second line.
     const header =
         entryUrl && showReadOnline
-            ? `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-top" valign="middle">${home}</td><td class="em-top em-top-link em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}</td></tr></table>`
+            ? `<table ${LAYOUT_TABLE} width="100%"><tr><td valign="middle">${home}</td><td class="em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}</td></tr></table>`
             : home;
 
     const subjectRow = showSubject
@@ -213,6 +203,11 @@ export function renderEmail(input: RenderInput): RenderResult {
 </td></tr>
 `
         : "";
+
+    // A second mark only says something when it is not the one at the top. It has a row of its own, as classic Outlook ignores margins on images.
+    const signOff = input.logoUrl && input.iconUrl ? toSite(icon(input.iconUrl, input.siteName, FOOTER_ICON_HEIGHT, theme)) : "";
+    const footerLine = `border-top:1px solid ${theme.rule};`;
+    const signOffRow = signOff ? `<tr><td class="em-rule" style="padding:24px 32px 0;${footerLine}">${signOff}</td></tr>\n` : "";
 
     const addressLines = (input.senderAddress ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     const addressHtml = addressLines.length
@@ -244,7 +239,7 @@ export function renderEmail(input: RenderInput): RenderResult {
 ${darkModeCss(theme)}
 .em-link:hover{border-bottom-width:2px!important}
 @media (max-width:480px){
-.em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}${input.iconUrl ? ICON_CSS : ""}
+.em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}
 }
 @media (max-width:360px){
 .em-logo{max-width:120px!important}
@@ -266,7 +261,7 @@ ${body.html}
 ${cta}
 ${readOnline}
 </td></tr>
-<tr><td class="em-muted em-rule" style="padding:16px 32px 28px;border-top:1px solid ${theme.rule};${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
+${signOffRow}<tr><td class="em-muted em-rule" style="padding:${signOff ? "12px" : "16px"} 32px 28px;${signOff ? "" : footerLine}${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
 ${addressHtml}${footerReasonHtml}<br>
 ${textLink("Unsubscribe", UNSUBSCRIBE_PLACEHOLDER, theme)}
 </td></tr>

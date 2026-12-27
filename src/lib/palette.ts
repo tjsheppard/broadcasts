@@ -55,11 +55,11 @@ const FONTS: Record<string, { label: string; stack: string; outlook: string }> =
  * How round the corners are. A button at 999px has fully round ends, whatever its height. Tables are only ever slightly
  * round, as more would cut into the text in their corners. Classic Outlook draws everything square.
  */
-const RADII: Record<string, { label: string; button: string; box: string; image: string; table: string; card: string }> = {
-    none: { label: "None", button: "0", box: "0", image: "0", table: "0", card: "0" },
-    small: { label: "Small", button: "6px", box: "6px", image: "4px", table: "6px", card: "8px" },
-    medium: { label: "Medium", button: "10px", box: "10px", image: "10px", table: "6px", card: "14px" },
-    large: { label: "Large", button: "999px", box: "16px", image: "16px", table: "6px", card: "20px" },
+const RADII: Record<string, { label: string; button: string; box: string; image: string; icon: string; table: string; card: string }> = {
+    none: { label: "None", button: "0", box: "0", image: "0", icon: "0", table: "0", card: "0" },
+    small: { label: "Small", button: "6px", box: "6px", image: "4px", icon: "4px", table: "6px", card: "8px" },
+    medium: { label: "Medium", button: "10px", box: "10px", image: "10px", icon: "7px", table: "6px", card: "14px" },
+    large: { label: "Large", button: "999px", box: "16px", image: "16px", icon: "10px", table: "6px", card: "20px" },
 };
 
 export const DEFAULT_BASE = "zinc";
@@ -84,8 +84,8 @@ export interface Theme {
     /** Style declaration for the chosen font. */
     font: string;
     outlookFont: string;
-    /** Corner radius of each part. */
-    radius: { button: string; box: string; image: string; table: string; card: string };
+    /** Corner radius of each part. An icon is small, so the radius of other images would turn it into a circle. */
+    radius: { button: string; box: string; image: string; icon: string; table: string; card: string };
     page: string;
     card: string;
     /** Background of boxes and table headers inside the card. */

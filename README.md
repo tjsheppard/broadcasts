@@ -37,8 +37,8 @@ the page, emails still go out, in the default look.
 
 Administrators open the page with **Open appearance**. Next to a sample email with one of every supported block, they set:
 
-- a logo and an icon from the media library (PNG or JPG). The icon takes the place of the logo in the centre on phones.
-  Without a logo the icon is shown everywhere, and without either the site name is.
+- a logo and an icon from the media library (PNG or JPG). The logo is at the top of the email and the icon in
+  the footer. Without a logo the icon is at the top instead, and without either the site name is.
 - a base colour for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default Zinc)
 - an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue)
 - a sans-serif or serif font (default sans-serif)

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EntryFields } from "../src/lib/fields";
 import { renderEmail, safeUrl, UNSUBSCRIBE_PLACEHOLDER } from "../src/lib/render";
-import { outlookView } from "./views";
+import { modernView, outlookView } from "./views";
 
 const span = (text: string, marks: string[] = []) => ({ _type: "span", text, marks });
 const block = (children: unknown[], extra: Record<string, unknown> = {}) => ({
@@ -177,29 +177,29 @@ describe("email header", () => {
 
     const LOGO = "https://example.com/logo.png";
     const ICON = "https://example.com/icon.png";
-    const phoneCss = (html: string) => html.slice(html.indexOf("@media (max-width:480px)"), html.indexOf("@media (max-width:360px)"));
+    const images = (html: string) => [...html.matchAll(/<img src="[^"]*\/(\w+)\.png"[^>]*height[^>]*>/g)].map((match) => match[1]);
 
-    it("shows the icon in the centre on phones, and the logo everywhere else", () => {
+    it("shows the logo at the top and the icon in the footer, on every screen and in classic Outlook", () => {
         const { html } = renderEmail({ ...input(LOGO), iconUrl: ICON });
-        expect(html).toMatch(/<img src="https:\/\/example\.com\/icon\.png" alt="Example"[^>]*class="em-icon" style="display:none;/);
-        expect(html).toMatch(/<img src="[^"]*logo\.png"[^>]*class="em-logo em-wide"/);
-        expect(phoneCss(html)).toContain(".em-wide{display:none!important}");
-        expect(phoneCss(html)).toContain(".em-icon{display:block!important;margin:0 auto!important}");
-        // Classic Outlook has no phones, and may show hidden pictures.
-        expect(outlookView(html)).toContain("logo.png");
-        expect(outlookView(html)).not.toContain("icon.png");
+        for (const view of [modernView(html), outlookView(html)]) {
+            expect(images(view)).toEqual(["logo", "icon"]);
+            expect(view.indexOf("logo.png")).toBeLessThan(view.indexOf(">Hi<"));
+            expect(view.indexOf("icon.png")).toBeGreaterThan(view.indexOf(">Hi<"));
+            expect(view.indexOf("icon.png")).toBeLessThan(view.indexOf("You are receiving"));
+        }
+        // One line above the footer, with or without the icon.
+        for (const iconUrl of [ICON, null]) {
+            expect(renderEmail({ ...input(LOGO), iconUrl }).html.match(/<td class="[^"]*em-rule" style="[^"]*border-top/g)).toHaveLength(1);
+        }
     });
 
-    it("shows the icon everywhere when there is no logo, in the centre on phones", () => {
+    it("shows the icon once, at the top, when there is no logo", () => {
         const { html } = renderEmail({ ...input(), iconUrl: ICON });
-        expect(html).toMatch(/<img src="https:\/\/example\.com\/icon\.png" alt="Example"[^>]*class="em-icon" style="display:block;/);
+        for (const view of [modernView(html), outlookView(html)]) {
+            expect(images(view)).toEqual(["icon"]);
+            expect(view.indexOf("icon.png")).toBeLessThan(view.indexOf(">Hi<"));
+        }
         expect(html).not.toContain(">Example</span>");
-        expect(phoneCss(html)).toContain(".em-icon{display:block!important;margin:0 auto!important}");
-        expect(outlookView(html).match(/<img [^>]*icon\.png[^>]*>/g)).toEqual([expect.stringContaining('height="48"')]);
-    });
-
-    it("keeps the logo or the site name on phones when there is no icon", () => {
-        for (const logoUrl of [LOGO, null]) expect(renderEmail(input(logoUrl)).html).not.toMatch(/em-icon|\.em-wide/);
     });
 
     it("puts the sender address in the footer, escaped, in both versions", () => {

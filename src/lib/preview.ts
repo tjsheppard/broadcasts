@@ -264,7 +264,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
         icon: iconUrl,
         images: [
             { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither.", value: logoUrl, saved: settings.logoUrl },
-            { name: "icon", label: "Icon", help: "Replaces the logo on phones, in the centre. Without a logo, it is used on computers too. A square picture works best.", value: iconUrl, saved: settings.iconUrl },
+            { name: "icon", label: "Icon", help: "In the footer of your emails, as a small sign-off. Without a logo, it is at the top instead. A square picture works best.", value: iconUrl, saved: settings.iconUrl },
         ],
         texts: [
             {

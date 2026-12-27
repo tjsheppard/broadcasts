@@ -57,7 +57,7 @@ function unbalanced(html: string): string | null {
 
 describe("classic Outlook", () => {
     it("gets well-formed markup for every block, as do other clients", () => {
-        for (const extra of [{}, { iconUrl: "https://example.com/i.png" }, { logoUrl: "https://example.com/l.png", showSubject: true, senderAddress: "1 High St" }]) {
+        for (const extra of [{}, { iconUrl: "https://example.com/i.png" }, { logoUrl: "https://example.com/l.png", iconUrl: "https://example.com/i.png", showSubject: true, senderAddress: "1 High St" }]) {
             const { outlook, modern } = render(EVERYTHING, extra);
             expect(unbalanced(outlook)).toBeNull();
             expect(unbalanced(modern)).toBeNull();
