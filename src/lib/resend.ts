@@ -50,7 +50,9 @@ export interface CreateBroadcastInput {
 
 export interface FoundBroadcast {
     id: string;
-    status?: string;
+    /** Created but never sent, so it waits in Resend until someone sends or deletes it. */
+    isDraft: boolean;
+    sentAt?: string;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -187,12 +189,18 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
 
         /** Look for a broadcast created by an earlier attempt, matched on its unique name. */
         async findBroadcastByName(name: string): Promise<FoundBroadcast | null> {
-            const broadcasts = await listAll<{ id: string; name?: string; status?: string }>(
+            const broadcasts = await listAll<{ id: string; name?: string; status?: string; sent_at?: string | null }>(
                 "/broadcasts",
                 3,
             );
             const match = broadcasts.find((b) => b.name === name);
-            return match ? { id: match.id, status: match.status } : null;
+            if (!match) return null;
+            const sentAt = new Date(match.sent_at ?? "");
+            return {
+                id: match.id,
+                isDraft: match.status === "draft",
+                ...(Number.isNaN(sentAt.getTime()) ? {} : { sentAt: sentAt.toISOString() }),
+            };
         },
 
         async sendEmail(input: {

@@ -31,29 +31,35 @@ reviewed and approved the exact email. Unofficial; not affiliated with Resend.
 
 ## Workflow
 
-- Choose segment, optional topic, subject and preview text (leave either empty to use the default shown
-  in grey) and press **Save subject and preview text**. They appear in the inbox list only; switch on
-  **Show subject and preview text at the top of the email** (saves immediately) to also put them at
-  the top of the body (the subject as a heading, the preview text beneath it). The full entry is
-  always sent; at the first block that cannot be rendered in email (raw HTML, custom components) the
-  email stops and shows a **Continue reading on the web** button.
-- Step 1: **Send test email** (uses your saved choices) to see the real email in your inbox. Its unsubscribe
-  link is replaced with a note, because Resend only creates those links for broadcasts.
-- Step 2, scheduled entry: **Schedule broadcast**. The email sends when the scheduler publishes the entry.
-- Step 2, published entry: **Send broadcast now** (with a confirmation) sends in one step.
+The **Send as broadcast** panel has two views. It opens on **Review** when there is a default segment or a
+saved choice, and on **Edit** otherwise.
+
+- **Edit**: choose the segment, an optional topic, the subject and the preview text (leave either text empty to
+  use the default shown in grey), then press **Save and review**. The subject and preview text appear in the
+  inbox list only; switch on **Also show these in the email** to put them at the top of the body as well.
+- **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
+  email.
+  - **Send test** sends the real email to one address. Its unsubscribe link is replaced with a note, because
+    Resend only creates those links for broadcasts.
+  - **Schedule broadcast**, on a scheduled entry, sends the email when the entry publishes. **Unschedule** takes
+    it off again.
+  - **Send broadcast now**, on a published entry, sends it straight away.
+- The full entry is always sent. At the first block that cannot be rendered in email (raw HTML, custom
+  components) the email stops and shows a **Continue reading on the web** button.
 - The **Overview** tab of **Broadcasts** lists what needs attention, what is scheduled and what was sent.
 
 ### Safety rules
 
-| Situation                                           | Result                                                                                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Entry published without an approval                 | Nothing is sent.                                                                                                          |
-| Entry edited after approval                         | Approval `lapsed`; nothing is sent until re-approved.                                                                     |
-| Unschedule, unpublish, delete                       | Approval becomes `inactive` (deleted entries lose their approval). Re-scheduling an unchanged entry revives it.           |
-| Publish fires twice, or the button is clicked twice | One broadcast: the approval is claimed with compare-and-set first.                                                        |
-| Resend returns an error                             | The broadcast is `failed`; nothing retries automatically. A manual **Retry** is offered.                                  |
-| Ambiguous failure (5xx or network)                  | The plugin looks the broadcast up by its unique name before declaring failure, and warns to check Resend if still unsure. |
-| Sent                                                | The stored snapshot is what was sent, never the live fields. An entry is never sent twice.                                |
+| Situation                                           | Result                                                                                                                   |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Entry published without an approval                 | Nothing is sent.                                                                                                         |
+| Entry edited after approval                         | Approval `lapsed`; nothing is sent until re-approved.                                                                    |
+| Unschedule, unpublish, delete                       | Approval becomes `inactive` (deleted entries lose their approval). Re-scheduling an unchanged entry revives it.          |
+| Publish fires twice, or the button is clicked twice | One broadcast: the approval is claimed with compare-and-set first.                                                       |
+| Resend returns an error                             | The broadcast is `failed`; nothing retries automatically. A manual **Retry** is offered.                                 |
+| Retry, or sending again after a failure             | Resend is checked for the earlier attempt first. If it went out it is marked as sent; if it is a draft, nothing is sent. |
+| Ambiguous failure (5xx or network)                  | The plugin looks the broadcast up by its unique name before declaring failure, and **Retry** looks again.                |
+| Sent                                                | The stored snapshot is what was sent, never the live fields. An entry is never sent twice.                               |
 
 Every broadcast contains Resend's `{{{RESEND_UNSUBSCRIBE_URL}}}` placeholder, so the unsubscribe link
 is generated per recipient.
@@ -75,8 +81,7 @@ sent again if re-published.
 - Raw HTML and custom blocks end the email with the **Continue reading on the web** button, or are left
   out when the entry has no public URL.
 - Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
-  and layout with square corners, Arial, and no dark-mode colours of our own. This has not been checked in
-  the real app yet, so the panel still tells editors it is not supported.
+  and layout with square corners, Arial, and no dark-mode colours of our own.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
 - The panel is a Block Kit form, so it cannot render the HTML email; send a test email to see it.

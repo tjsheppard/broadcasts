@@ -9,13 +9,14 @@ export const NO_FROM_ADDRESS = "There is no From address. An administrator can a
 /** The plugin's one admin page, as declared in emdash-plugin.jsonc. */
 const BROADCASTS_PAGE = "/overview";
 
-const DATE_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
+const DATE = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
+const TIME = new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: "UTC" });
 
 export function fmtTime(iso: string | null | undefined): string {
     if (!iso) return "";
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
-    return `${DATE_TIME.format(date)} UTC`;
+    return `${DATE.format(date)} at ${TIME.format(date)} UTC`;
 }
 
 export function audienceLabel(record: Pick<BroadcastRecord, "segmentName" | "topicName">): string {

@@ -3,7 +3,7 @@ import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { contentHash, resolveFieldMap } from "./fields.js";
 import type { Prepared } from "./prepare.js";
-import { describeResendError, ResendError } from "./resend.js";
+import { describeResendError, ResendError, type FoundBroadcast } from "./resend.js";
 import { clientFor } from "./settings.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
@@ -58,6 +58,46 @@ async function mutate(
     return null;
 }
 
+const HELD_AS_DRAFT =
+    "Resend has this broadcast as a draft and has not sent it. Send or delete the draft in Resend, then try again here.";
+
+const asSent = (record: BroadcastRecord, found: FoundBroadcast): BroadcastRecord => ({
+    ...record,
+    status: "sent",
+    prevStatus: undefined,
+    broadcastId: found.id,
+    sentAt: found.sentAt ?? new Date().toISOString(),
+    error: undefined,
+    html: "",
+    text: "",
+});
+
+/**
+ * A send that seemed to fail may still have reached Resend. Looks for it before anything is sent again.
+ * Returns why nothing may be sent, or null when it is safe to go ahead.
+ */
+async function blockedByEarlierAttempt(
+    ctx: PluginContext,
+    settings: Settings,
+    record: BroadcastRecord,
+): Promise<string | null> {
+    const client = clientFor(ctx, settings);
+    if (!record.broadcastName || !client) return null;
+    let found: FoundBroadcast | null;
+    try {
+        found = await client.findBroadcastByName(record.broadcastName);
+    } catch (error) {
+        return `Nothing was sent, because the earlier attempt could not be checked. ${describeResendError(error)}`;
+    }
+    if (!found) return null;
+    if (found.isDraft) return HELD_AS_DRAFT;
+    const earlier = found;
+    await mutate(ctx, recordId(record.collection, record.entryId), (r) =>
+        r.broadcastName === record.broadcastName && r.status !== "sending" && r.status !== "sent" ? asSent(r, earlier) : null,
+    );
+    return "Resend had already sent this broadcast, so it was not sent again.";
+}
+
 export type ApproveResult =
     | { ok: true; record: BroadcastRecord }
     | { ok: false; errors: string[] };
@@ -84,6 +124,8 @@ export async function approveEntry(
     if (existing?.value.status === "sent") {
         return { ok: false, errors: ["A broadcast has already been sent for this entry."] };
     }
+    const blocked = existing ? await blockedByEarlierAttempt(ctx, settings, existing.value) : null;
+    if (blocked) return { ok: false, errors: [blocked] };
 
     const now = new Date().toISOString();
     const record: BroadcastRecord = {
@@ -114,16 +156,25 @@ export async function approveEntry(
     return { ok: true, record };
 }
 
-/** Remove an approval (or a lapsed/failed/inactive record). Sent and sending records stay. */
+/**
+ * Remove an approval (or a lapsed/failed/inactive record). Sent and sending records stay, and so does one that
+ * was attempted before, as an inactive record: its name is needed to check that attempt before the next send.
+ */
 export async function revokeApproval(
     ctx: PluginContext,
     collection: string,
     entryId: string,
+    permanent = false,
 ): Promise<boolean> {
     const id = recordId(collection, entryId);
     const current = await store(ctx).getVersioned(id);
     if (!current) return false;
     if (current.value.status === "sent" || current.value.status === "sending") return false;
+    if (current.value.broadcastName && !permanent) {
+        return (await mutate(ctx, id, (r) =>
+            r.status === "sent" || r.status === "sending" ? null : { ...r, status: "inactive", prevStatus: undefined },
+        )) !== null;
+    }
     return (await store(ctx).compareAndDelete(id, current.revision)).applied;
 }
 
@@ -161,7 +212,7 @@ export async function deactivate(
     });
     if (permanent) {
         const record = await store(ctx).get(id);
-        if (record && record.status !== "sent") await revokeApproval(ctx, collection, entryId);
+        if (record && record.status !== "sent") await revokeApproval(ctx, collection, entryId, true);
     }
 }
 
@@ -225,6 +276,10 @@ export async function sendRecord(
     if (!canSend) {
         return { ok: false, reason: "not-sendable", message: `Nothing to send (status: ${existing.status}).` };
     }
+    if (options.retry) {
+        const blocked = await blockedByEarlierAttempt(ctx, settings, existing);
+        if (blocked) return { ok: false, reason: "not-sendable", message: blocked };
+    }
 
     const hash = await contentHash(entry, resolveFieldMap(collection, settings.fieldMaps[collection.slug]));
     if (hash !== existing.contentHash) {
@@ -265,15 +320,7 @@ export async function sendRecord(
     const succeed = async (broadcastId: string): Promise<SendOutcome> => {
         const sent = await mutate(ctx, id, (r) =>
             r.attemptId === attemptId
-                ? {
-                    ...r,
-                    status: "sent",
-                    broadcastId,
-                    sentAt: new Date().toISOString(),
-                    error: undefined,
-                    html: "",
-                    text: "",
-                }
+                ? asSent(r, { id: broadcastId, isDraft: false })
                 : null,
         );
         ctx.log.info("Broadcast sent", { collection: collection.slug, entryId: entry.id, broadcastId });
@@ -300,12 +347,13 @@ export async function sendRecord(
         if (error instanceof ResendError && error.uncertain && claimed.broadcastName) {
             try {
                 const found = await client.findBroadcastByName(claimed.broadcastName);
+                if (found?.isDraft) return fail(HELD_AS_DRAFT);
                 if (found) return await succeed(found.id);
             } catch {
                 // fall through to the uncertain failure below
             }
             return fail(
-                `${describeResendError(error)} Resend may or may not have created the broadcast. Check the Resend dashboard before retrying.`,
+                `${describeResendError(error)} Resend may still have sent the broadcast. Retry checks that before sending it again.`,
             );
         }
         return fail(describeResendError(error));
@@ -330,14 +378,7 @@ export async function reconcileStale(
         try {
             const found = await client.findBroadcastByName(record.broadcastName);
             if (found) {
-                return outcome((r) => ({
-                    ...r,
-                    status: "sent",
-                    broadcastId: found.id,
-                    sentAt: new Date().toISOString(),
-                    html: "",
-                    text: "",
-                }));
+                return outcome((r) => (found.isDraft ? { ...r, status: "failed", error: HELD_AS_DRAFT } : asSent(r, found)));
             }
         } catch {
             // leave as failed-uncertain below
@@ -346,6 +387,6 @@ export async function reconcileStale(
     return outcome((r) => ({
         ...r,
         status: "failed",
-        error: "The send was interrupted and Resend has no matching broadcast. Check the Resend dashboard before retrying.",
+        error: "The send was interrupted. Retry checks whether Resend sent it before sending it again.",
     }));
 }

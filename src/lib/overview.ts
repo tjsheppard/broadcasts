@@ -36,7 +36,7 @@ function retryButton(record: BroadcastRecord) {
         value: recordId(record.collection, record.entryId),
         confirm: {
             title: "Retry sending?",
-            text: "Check the Resend dashboard first to be sure the earlier attempt did not go out.",
+            text: "This sends the approved email, unless Resend already sent it the first time.",
             confirm: "Retry",
             deny: "Cancel",
             style: "danger",

@@ -9,7 +9,7 @@ afterEach(async () => {
 });
 
 const PANEL = "send-broadcast";
-const SAVE = { subject: "Hello", preheader: "" };
+const SAVE = { segment: SEGMENT_ID, topic: "__none__", subject: "Hello", preheader: "", show_subject: false };
 const FUTURE = () => new Date(Date.now() + 3_600_000).toISOString();
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -24,9 +24,23 @@ const record = (id: string) => host.inspect.storage.get<BroadcastRecord>("broadc
 const broadcastRequests = () =>
 	host.http.requests().filter((r) => r.method === "POST" && r.url === "https://api.resend.com/broadcasts");
 
-async function savePanel(id: string) {
-	await host.admin.actEditorPanel(PANEL, "posts", id, "segment", { value: SEGMENT_ID });
-	await host.admin.submitEditorPanel(PANEL, "posts", id, "save", SAVE);
+const loadPanel = async (id: string) => JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id));
+
+const savePanel = (id: string, values: Record<string, unknown> = {}) =>
+	host.admin.submitEditorPanel(PANEL, "posts", id, "save", { ...SAVE, ...values });
+
+/** What Resend answers when asked for its broadcasts. */
+const respondList = (data: Array<Record<string, unknown>>) =>
+	host.http.respond("https://api.resend.com/broadcasts?limit=100", json({ data, has_more: false }));
+
+/** An entry whose broadcast Resend answered with an error, and the name that attempt was given. */
+async function failedEntry(): Promise<{ id: string; name: string }> {
+	await respondBroadcast(json({ name: "validation_error", message: "bad from" }, 422));
+	const id = await createEntry();
+	await runScheduler(await approveScheduled(id));
+	const failed = await record(id);
+	expect(failed?.status).toBe("failed");
+	return { id, name: failed?.broadcastName ?? "" };
 }
 
 async function respondBroadcast(response = json({ id: "bc_1" })) {
@@ -192,9 +206,61 @@ describe("approval and sending", () => {
 		expect(failed?.error).toContain("bad from");
 		expect(broadcastRequests().length).toBe(1);
 
+		expect(await loadPanel(id)).toContain("Retry broadcast");
+		await respondList([]);
 		await respondBroadcast();
 		await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
 		expect((await record(id))?.status).toBe("sent");
+		expect(broadcastRequests().length).toBe(2);
+	});
+
+	it("does not send again when Resend already sent the attempt that seemed to fail", async () => {
+		host = await createEnv();
+		const { id, name } = await failedEntry();
+		await respondList([{ id: "bc_first", name, status: "sent", sent_at: "2026-12-01T09:00:00.000Z" }]);
+		await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
+		expect(await record(id)).toMatchObject({ status: "sent", broadcastId: "bc_first", sentAt: "2026-12-01T09:00:00.000Z" });
+		expect(broadcastRequests().length).toBe(1);
+	});
+
+	it("still finds the first attempt after the broadcast is edited or the entry is republished", async () => {
+		host = await createEnv();
+		const { id, name } = await failedEntry();
+		await savePanel(id, { subject: "Second try" });
+		await host.actions.content.unpublish("posts", id);
+		await host.actions.content.publish("posts", id);
+		await host.waitForDeferredTasks();
+		expect(await loadPanel(id)).toContain("Send broadcast now");
+
+		await respondList([{ id: "bc_first", name, status: "sent" }]);
+		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+		expect(response.toast?.message).toContain("already sent");
+		expect((await record(id))?.broadcastId).toBe("bc_first");
+		expect(broadcastRequests().length).toBe(1);
+	});
+
+	it("sends nothing while Resend holds the first attempt as a draft, or cannot be asked", async () => {
+		host = await createEnv();
+		const { id, name } = await failedEntry();
+		await respondList([{ id: "bc_first", name, status: "draft" }]);
+		const draft = await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
+		expect(draft.toast?.message).toContain("as a draft");
+
+		await host.http.respond("https://api.resend.com/broadcasts?limit=100", json({ message: "down" }, 500));
+		const unknown = await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
+		expect(unknown.toast?.message).toContain("could not be checked");
+		expect((await record(id))?.status).toBe("failed");
+		expect(broadcastRequests().length).toBe(1);
+	});
+
+	it("sends an edited broadcast once the first attempt is known not to have gone out", async () => {
+		host = await createEnv();
+		const { id } = await failedEntry();
+		await savePanel(id, { subject: "Second try" });
+		await respondList([]);
+		await respondBroadcast();
+		await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+		expect(await record(id)).toMatchObject({ status: "sent", subject: "Second try" });
 		expect(broadcastRequests().length).toBe(2);
 	});
 
@@ -208,19 +274,54 @@ describe("approval and sending", () => {
 		expect(await record(id)).toBeNull();
 	});
 
-	it("offers Schedule broadcast on a scheduled entry, or says what is missing", async () => {
+	it("opens on Edit until a segment is chosen, then on Review, where it can be sent", async () => {
 		host = await createEnv();
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, FUTURE());
 
-		const missing = JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id));
-		expect(missing).toContain("choose a segment above");
-		expect(missing).not.toContain("Schedule broadcast\",\"style");
+		const first = await loadPanel(id);
+		expect(first).toContain('"action_id":"save"');
+		expect(first).not.toContain('"action_id":"cancel_edit"');
+		expect(first).not.toContain('"action_id":"approve"');
 
-		await savePanel(id);
-		const ready = JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id));
-		expect(ready).toContain('"action_id":"approve"');
-		expect(ready).toContain("Schedule broadcast");
+		const unsaved = await savePanel(id, { segment: "__none__" });
+		expect(unsaved.toast).toMatchObject({ type: "error", message: "Choose a segment." });
+		expect(JSON.stringify(unsaved.blocks)).toContain('"action_id":"save"');
+
+		const review = JSON.stringify((await savePanel(id, { topic: TOPIC_ID })).blocks);
+		expect(review).toContain("To Subscribers (topic: Weekly)");
+		expect(review).toContain('"action_id":"approve"');
+		expect(review).not.toContain('"action_id":"save"');
+
+		const edit = JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "edit")).blocks);
+		expect(edit).toContain(`"initial_value":"${TOPIC_ID}"`);
+		expect(edit).not.toContain('"action_id":"approve"');
+		const cancelled = JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "cancel_edit")).blocks);
+		expect(cancelled).toContain('"action_id":"approve"');
+	});
+
+	it("opens on Review with the default audience, and back on Edit when it is deleted in Resend", async () => {
+		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		const id = await createEntry();
+		const panel = await loadPanel(id);
+		expect(panel).toContain("To Subscribers");
+		expect(panel).toContain("Publish or schedule this entry");
+		await host.fixtures.plugin.setting("defaultSegmentId", "seg_deleted");
+		const gone = await loadPanel(id);
+		expect(gone).toContain("no longer exists in Resend");
+		expect(gone).toContain('"action_id":"save"');
+	});
+
+	it("unschedules a scheduled broadcast, which can then be edited", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await approveScheduled(id);
+		const scheduled = await loadPanel(id);
+		expect(scheduled).toContain('"action_id":"revoke"');
+		expect(scheduled).not.toContain('"action_id":"edit"');
+		const after = await host.admin.actEditorPanel(PANEL, "posts", id, "revoke");
+		expect(await record(id)).toBeNull();
+		expect(JSON.stringify(after.blocks)).toContain('"action_id":"edit"');
 	});
 
 	it("links to EmDash's default /{collection}/{slug} when the collection has no URL pattern", async () => {
@@ -237,12 +338,12 @@ describe("approval and sending", () => {
 		expect(JSON.parse(new TextDecoder().decode(sent[0].body)).html).toContain("https://example.com/posts/");
 	});
 
-	it("sends a test email for a draft with no segment chosen", async () => {
+	it("sends a test email for a draft", async () => {
 		host = await createEnv();
 		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
 		const id = await createEntry();
-		const panel = await host.admin.loadEditorPanel(PANEL, "posts", id);
-		expect(JSON.stringify(panel)).toContain("test_email");
+		await savePanel(id);
+		expect(await loadPanel(id)).toContain("test_email");
 
 		const response = await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", {
 			test_to: "someone@example.com",
@@ -270,15 +371,10 @@ describe("approval and sending", () => {
 
 		expect(await sentHtml()).not.toContain("<h1");
 
-		await host.admin.submitEditorPanel(PANEL, "posts", id, "save", { subject: "Custom subject", preheader: "" });
-		await host.admin.actEditorPanel(PANEL, "posts", id, "show_subject", { value: true });
-		expect(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id))).toContain("show_subject");
+		await savePanel(id, { subject: "Custom subject", show_subject: true });
 		expect(await sentHtml()).toMatch(/<h1[^>]*>Custom subject<\/h1>/);
 
-		await host.admin.submitEditorPanel(PANEL, "posts", id, "save", { subject: "Custom subject", preheader: "" });
-		expect(await sentHtml()).toMatch(/<h1[^>]*>Custom subject<\/h1>/);
-
-		await host.admin.actEditorPanel(PANEL, "posts", id, "show_subject", { value: false });
+		await savePanel(id, { subject: "Custom subject", show_subject: false });
 		expect(await sentHtml()).not.toContain("<h1");
 	});
 });
@@ -561,14 +657,14 @@ describe("admin pages", () => {
 		host = await createEnv();
 		const id = await createEntry();
 		const subject = async () =>
-			/"action_id":"subject"[^}]*"initial_value":"([^"]*)"/.exec(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id)))?.[1];
-		await host.admin.submitEditorPanel(PANEL, "posts", id, "save", { subject: "Before", preheader: "" });
+			/"action_id":"subject"[^}]*"initial_value":"([^"]*)"/.exec(JSON.stringify(await host.admin.actEditorPanel(PANEL, "posts", id, "edit")))?.[1];
+		await savePanel(id, { subject: "Before" });
 		expect(await subject()).toBe("Before");
 
 		await respondAudience();
 		await host.admin.act("/overview", "reset_data");
 		expect(await subject()).toBe("");
-		await host.admin.submitEditorPanel(PANEL, "posts", id, "save", { subject: "After", preheader: "" });
+		await savePanel(id, { subject: "After" });
 		expect(await subject()).toBe("After");
 	});
 
