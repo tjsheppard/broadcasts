@@ -281,6 +281,13 @@ export async function sendRecord(
         if (blocked) return { ok: false, reason: "not-sendable", message: blocked };
     }
 
+    // Recorded, so that an email that did not go out with its entry shows under "Needs attention".
+    if (!settings.enabledCollections.includes(collection.slug)) {
+        const message = "Broadcasts were turned off for this collection when the entry was published, so nothing was sent.";
+        await mutate(ctx, id, (r) => (isSendable(r) ? { ...r, status: "failed", prevStatus: undefined, error: message } : null));
+        return { ok: false, reason: "not-sendable", message };
+    }
+
     const hash = await contentHash(entry, resolveFieldMap(collection, settings.fieldMaps[collection.slug]));
     if (hash !== existing.contentHash) {
         await mutate(ctx, id, (r) =>

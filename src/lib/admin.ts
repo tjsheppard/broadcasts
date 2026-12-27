@@ -9,7 +9,7 @@ import { isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
 import { describeResendError } from "./resend.js";
 import { previewLink, previewPath } from "./preview.js";
 import { renderSample } from "./sample.js";
-import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices } from "./settings.js";
+import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
@@ -54,8 +54,11 @@ export async function handleAdmin(
             : fail("Only administrators can send a preview email.");
     } else if (input.type === "block_action") {
         if (input.action_id === "reload") forceReload = true;
-        else if (input.action_id === "reset_data") {
-            toast = isAdmin ? await resetData(ctx) : fail("Only administrators can reset the plugin data.");
+        else if (input.action_id === "clear_broadcasts") {
+            toast = isAdmin ? await clearBroadcasts(ctx) : fail("Only administrators can clear all broadcasts.");
+        } else if (input.action_id === "reset_settings") {
+            if (isAdmin) await resetSettings(ctx);
+            toast = isAdmin ? ok("Settings reset. Your broadcasts were kept.") : fail("Only administrators can reset the settings.");
         } else if (input.action_id === "retry" && typeof input.value === "string") {
             toast = await retry(ctx, input.value);
         } else if (input.action_id === "clear" && typeof input.value === "string") {
@@ -268,7 +271,7 @@ async function saveMapping(ctx: PluginContext, slug: string, values: Record<stri
     return ok(`${collection.label} fields saved.`);
 }
 
-async function resetData(ctx: PluginContext): Promise<Toast> {
+async function clearBroadcasts(ctx: PluginContext): Promise<Toast> {
     const store = ctx.storage.broadcasts as StorageCollection<BroadcastRecord>;
     let removed = 0;
     for (; ;) {
@@ -277,7 +280,7 @@ async function resetData(ctx: PluginContext): Promise<Toast> {
         if (!page.hasMore) break;
     }
     await resetChoices(ctx);
-    return ok(`Plugin data reset. ${removed} broadcast ${removed === 1 ? "record" : "records"} removed.`);
+    return ok(`${removed} ${removed === 1 ? "broadcast" : "broadcasts"} cleared. Your settings were kept.`);
 }
 
 // ---------------------------------------------------------------------------

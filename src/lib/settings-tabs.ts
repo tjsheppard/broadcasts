@@ -258,29 +258,38 @@ function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: strin
 // Advanced
 // ---------------------------------------------------------------------------
 
-const RESET: Block[] = [
+/** Something that cannot be undone. The help says what goes and what stays, and the button asks first. */
+const danger = (actionId: string, label: string, help: string, question: string, warning: string): Block[] => [
     {
         type: "section",
-        text: "Reset plugin data",
+        text: label,
         accessory: {
             type: "button",
-            action_id: "reset_data",
-            label: "Reset data",
+            action_id: actionId,
+            label,
             style: "danger",
-            confirm: {
-                title: "Reset all plugin data?",
-                text: "This forgets which entries have already been emailed, so an entry that was sent could be sent again. Scheduled broadcasts are cancelled. Broadcasts already in Resend are not affected.",
-                confirm: "Reset data",
-                deny: "Cancel",
-                style: "danger",
-            },
+            confirm: { title: question, text: warning, confirm: label, deny: "Cancel", style: "danger" },
         },
     },
-    {
-        type: "context",
-        text: "Forgets every sent, scheduled and failed broadcast, along with the choices saved on each entry. Your settings and entries stay as they are.",
-    },
+    { type: "context", text: help },
 ];
+
+const RESETS: Block[] = divided([
+    danger(
+        "clear_broadcasts",
+        "Clear broadcasts",
+        "Unlinks every entry from its broadcast and empties the Overview tab. The choices saved on each entry go too. Your settings stay: the API key, sender, audience, collections and appearance.",
+        "Clear all broadcasts?",
+        "Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. Your settings stay, and nothing changes in Resend.",
+    ),
+    danger(
+        "reset_settings",
+        "Reset settings",
+        "Removes the API key and puts everything in Sending, Collections and Appearance back to how it was when you installed the plugin. Your broadcasts stay. To remove those as well, clear them first.",
+        "Reset all settings?",
+        "This removes your API key, sender, audience, collections and appearance. Nothing can be sent until you set the plugin up again, and that includes scheduled broadcasts. The list of broadcasts stays, and nothing changes in Resend.",
+    ),
+]);
 
 // ---------------------------------------------------------------------------
 
@@ -318,7 +327,7 @@ export async function settingsTabs(
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
     const sending = panel("Sending", [accountRow(true), senderRow(settings), audienceRow(settings, lists)]);
     const appearance = panel("Appearance", appearanceRows(ctx, settings, userEmail, brandPreview));
-    const advanced: TabPanel = { label: "Advanced", blocks: RESET };
+    const advanced: TabPanel = { label: "Advanced", blocks: RESETS };
 
     const collectionRows = [collectionsRow(collections, settings)];
     const noRoom: string[] = [];

@@ -127,3 +127,16 @@ export async function resetChoices(ctx: PluginContext): Promise<void> {
     await ctx.kv.delete("cache:audience");
     await ctx.kv.delete(DISMISSED);
 }
+
+/** Puts every setting back to how it was on the first day. Broadcasts and the choices saved on entries stay. */
+export async function resetSettings(ctx: PluginContext): Promise<void> {
+    // Read first, as a secret may be missing from the list and `frugal` skips what it believes is not there.
+    await ctx.settings.get("apiKey");
+    for (const { key } of await ctx.settings.list()) {
+        // Without the time of the last clear, the choices forgotten then would come back.
+        if (key !== "apiKey" && key !== "choicesResetAt") await ctx.settings.delete(key);
+    }
+    await ctx.kv.delete("cache:audience");
+    // Last, so that the page still offers the reset if something above fails.
+    await ctx.settings.delete("apiKey");
+}

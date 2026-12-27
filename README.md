@@ -27,7 +27,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      preview email** to receive a sample post containing one of every supported block, so you can check them all
      in an inbox at once. Its placeholder pictures load from placehold.co. **See what the colours look like** opens a
      guide to every colour name. **Email preview page** turns on [previews](#email-preview).
-   - **Advanced**: resets the plugin's data.
+   - **Advanced**: [clears the broadcasts or resets the settings](#starting-again).
 
    Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
    include dark-mode styles and an Outlook-safe button.
@@ -72,6 +72,7 @@ saved choice, and on **Edit** otherwise.
 | Entry published without an approval                 | Nothing is sent.                                                                                                         |
 | Entry edited after approval                         | Approval `lapsed`; nothing is sent until re-approved.                                                                    |
 | Unschedule, unpublish, delete                       | Approval becomes `inactive` (deleted entries lose their approval). Re-scheduling an unchanged entry revives it.          |
+| Entry published while its collection is turned off  | The broadcast is `failed`; nothing is sent. **Retry** works once the collection is on again.                             |
 | Publish fires twice, or the button is clicked twice | One broadcast: the approval is claimed with compare-and-set first.                                                       |
 | Resend returns an error                             | The broadcast is `failed`; nothing retries automatically. A manual **Retry** is offered.                                 |
 | Retry, or sending again after a failure             | Resend is checked for the earlier attempt first. If it went out it is marked as sent; if it is a draft, nothing is sent. |
@@ -81,13 +82,17 @@ saved choice, and on **Edit** otherwise.
 Every broadcast contains Resend's `{{{RESEND_UNSUBSCRIBE_URL}}}` placeholder, so the unsubscribe link
 is generated per recipient.
 
-### Resetting plugin data
+### Starting again
 
-The plugin keeps its own storage (sent history, approvals, saved choices, cached lists), separate
-from your entries. Deleting an entry does not remove its sent record. If something goes wrong, an
-admin can use **Reset data** in the **Advanced** tab of **Resend Broadcasts** to start fresh.
-Settings are kept. Because sent history is forgotten, entries that were already emailed could be
-sent again if re-published.
+The **Advanced** tab of **Resend Broadcasts** has two separate options for administrators. Neither one changes your
+entries or anything in Resend.
+
+- **Clear broadcasts** removes every sent, scheduled and failed broadcast, and the choices saved on each entry. Your
+  settings stay. Because the sent history is forgotten, entries that were already emailed could be sent again.
+- **Reset settings** removes the API key and puts the sender, audience, collections and appearance back to how they were
+  when you installed the plugin. Your broadcasts stay, but scheduled ones cannot send until you set the plugin up again.
+
+To remove everything, clear the broadcasts first, because the tabs are hidden until an API key is connected again.
 
 ## Limits
 

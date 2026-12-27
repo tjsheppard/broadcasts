@@ -38,7 +38,6 @@ const plugin: SandboxedPlugin = {
 				const record = await getRecord(ctx, event.collection, entry.id);
 				if (!record || !isSendable(record)) return;
 				const settings = await loadSettings(ctx);
-				if (!settings.enabledCollections.includes(event.collection)) return;
 				const collection = await getCollectionInfo(ctx, event.collection);
 				if (!collection) return;
 				await sendRecord(ctx, settings, collection, entry);

@@ -618,7 +618,7 @@ describe("admin pages", () => {
 			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
 			Collections: ["collections", "title", "excerpt", "body"],
 			Appearance: ["logo_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "show_read_online", "preview_to"],
-			Advanced: ["reset_data"],
+			Advanced: ["clear_broadcasts", "reset_settings"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
 		for (const [label, ids] of Object.entries(expected)) {
@@ -704,7 +704,7 @@ describe("admin pages", () => {
 		expect(host.http.requests().filter((r) => r.url === "https://api.resend.com/emails").length).toBe(1);
 	});
 
-	it("resets broadcast history and saved choices but keeps settings", async () => {
+	it("clears broadcasts and saved choices but keeps settings", async () => {
 		host = await createEnv();
 		await respondBroadcast();
 		const id = await createEntry();
@@ -712,13 +712,13 @@ describe("admin pages", () => {
 		expect(await record(id)).not.toBeNull();
 
 		await respondAudience();
-		const response = await host.admin.act("/overview", "reset_data");
+		const response = await host.admin.act("/overview", "clear_broadcasts");
 		expect(response.toast?.type).toBe("success");
 		expect(await record(id)).toBeNull();
 		expect(await host.inspect.setting("fromAddress")).toBe("News <news@example.com>");
 	});
 
-	it("forgets the choices saved on an entry when the data is reset, and accepts new ones", async () => {
+	it("forgets the choices saved on an entry when the broadcasts are cleared, and accepts new ones", async () => {
 		host = await createEnv();
 		const id = await createEntry();
 		const subject = async () =>
@@ -727,10 +727,75 @@ describe("admin pages", () => {
 		expect(await subject()).toBe("Before");
 
 		await respondAudience();
-		await host.admin.act("/overview", "reset_data");
+		await host.admin.act("/overview", "clear_broadcasts");
 		expect(await subject()).toBe("");
 		await savePanel(id, { subject: "After" });
 		expect(await subject()).toBe("After");
+	});
+
+	it("resets every setting but keeps the broadcasts", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await approveScheduled(id);
+		const saves: Array<[string, Record<string, unknown>]> = [
+			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" }],
+			["save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID }],
+			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content" }],
+			["save_branding", { logo_url: "/logo.png", base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" }],
+			["save_footer", { sender_address: "1 Example Street", footer_text: "Hello", show_read_online: false }],
+			["save_preview_page", { preview_path: "/email-preview" }],
+		];
+		for (const [action, values] of saves) {
+			expect((await host.admin.submit("/overview", action, values)).toast?.type, action).toBe("success");
+		}
+		await host.fixtures.plugin.setting("previewPageVersion", 1);
+
+		const response = await host.admin.act("/overview", "reset_settings");
+		expect(response.toast).toMatchObject({ type: "success", message: "Settings reset. Your broadcasts were kept." });
+		// A second load, so that nothing is answered from the memory of the first.
+		for (const page of [response, await host.admin.loadPage("/overview")]) {
+			expect(tabsOf(page)).toEqual({});
+			expect(JSON.stringify(page)).toContain('"has_value":false');
+		}
+		const keys = [
+			"apiKey", "fromAddress", "replyTo", "defaultSegmentId", "defaultTopicId", "enabledCollections", "fieldMaps", "logoUrl", "baseColor",
+			"accentColor", "font", "radius", "senderAddress", "footerText", "showReadOnline", "previewPath", "previewPageVersion",
+		];
+		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();
+		expect((await record(id))?.status).toBe("approved");
+	});
+
+	it("does not bring back cleared choices when the settings are reset", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await savePanel(id, { subject: "Before" });
+		await respondAudience();
+		await host.admin.act("/overview", "clear_broadcasts");
+		await host.admin.act("/overview", "reset_settings");
+
+		await respondAudience();
+		await host.admin.submit("/overview", "save_key", { api_key: API_KEY });
+		await host.admin.submit("/overview", "save_collections", { collections: ["posts"] });
+		expect(JSON.stringify(await host.admin.actEditorPanel(PANEL, "posts", id, "edit"))).not.toContain("Before");
+	});
+
+	it("says so when an entry publishes after the settings were reset, and can still send it later", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		const at = await approveScheduled(id);
+		await host.admin.act("/overview", "reset_settings");
+		await runScheduler(at);
+		expect(broadcastRequests().length).toBe(0);
+		expect(await record(id)).toMatchObject({ status: "failed", error: expect.stringContaining("turned off for this collection") });
+
+		await respondAudience();
+		await host.admin.submit("/overview", "save_key", { api_key: API_KEY });
+		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>" });
+		await host.admin.submit("/overview", "save_collections", { collections: ["posts"] });
+		await respondBroadcast();
+		const retried = await host.admin.act("/overview", "retry", { value: `posts:${id}` });
+		expect(retried.toast?.message).toBe("Broadcast sent.");
+		expect((await record(id))?.status).toBe("sent");
 	});
 
 	it("still loads when the enabled collections have too many fields to show", async () => {
