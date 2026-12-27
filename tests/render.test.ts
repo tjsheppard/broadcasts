@@ -269,4 +269,9 @@ describe("template options", () => {
         const result = renderEmail(input({ showReadOnline: false, entryUrl: null }));
         expect(result.sendErrors).toEqual([]);
     });
+
+    it("uses the entry's language, and English without one", () => {
+        expect(renderEmail(input({ locale: "fr" })).html).toContain('<html lang="fr"');
+        expect(renderEmail(input()).html).toContain('<html lang="en"');
+    });
 });

@@ -249,7 +249,12 @@ describe("approval and sending", () => {
 		});
 		expect(response.toast?.type).toBe("success");
 		const sent = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
-		expect(JSON.parse(new TextDecoder().decode(sent[0].body))).toMatchObject({ to: ["someone@example.com"] });
+		const body = JSON.parse(new TextDecoder().decode(sent[0].body));
+		expect(body).toMatchObject({ to: ["someone@example.com"] });
+		for (const part of [body.html, body.text]) {
+			expect(part).not.toContain("RESEND_UNSUBSCRIBE_URL");
+			expect(part).toContain("Unsubscribe (this link works in the real broadcast)");
+		}
 		expect(broadcastRequests().length).toBe(0);
 	});
 
@@ -305,6 +310,52 @@ describe("settings and gating", () => {
 	});
 });
 
+type Page = Awaited<ReturnType<PluginRuntimeTestHost["admin"]["loadPage"]>>;
+
+/** Each tab of the page as JSON, by label. */
+function tabsOf(page: Page): Record<string, string> {
+	const tab = page.blocks.find((b) => b.type === "tab");
+	return Object.fromEntries((tab?.type === "tab" ? tab.panels : []).map((p) => [p.label, JSON.stringify(p.blocks)]));
+}
+
+async function respondAudience() {
+	await host.http.respond(
+		"https://api.resend.com/segments?limit=100",
+		json({ data: [{ id: SEGMENT_ID, name: "Subscribers" }], has_more: false }),
+	);
+	await host.http.respond(
+		"https://api.resend.com/topics?limit=100",
+		json({ data: [{ id: TOPIC_ID, name: "Weekly" }], has_more: false }),
+	);
+}
+
+async function seedRecords(status: BroadcastRecord["status"], count: number) {
+	for (let i = 0; i < count; i++) {
+		const at = new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
+		const data: BroadcastRecord = {
+			collection: "posts",
+			entryId: `${status}-${i}`,
+			slug: null,
+			title: `${status} ${i}`,
+			status,
+			segmentId: SEGMENT_ID,
+			segmentName: "Subscribers",
+			subject: "Hello",
+			preheader: "",
+			html: "",
+			text: "",
+			contentHash: "x",
+			approvedBy: "me@example.com",
+			approvedAt: at,
+			sendAfter: null,
+			broadcastId: `bc_${i}`,
+			sentAt: at,
+			updatedAt: at,
+		};
+		await host.fixtures.plugin.storage("broadcasts", `posts:${data.entryId}`, data);
+	}
+}
+
 describe("admin pages", () => {
 	it("renders the overview with approved entries", async () => {
 		host = await createEnv();
@@ -312,29 +363,65 @@ describe("admin pages", () => {
 		const id = await createEntry();
 		await approveScheduled(id);
 		const page = await host.admin.loadPage("/overview");
-		expect(page.blocks.length).toBeGreaterThan(0);
-		expect(JSON.stringify(page)).toContain("Hello");
+		const { Overview } = tabsOf(page);
+		expect(Overview).toContain("Hello");
+		expect(Overview).toContain('"text":"Scheduled"');
+		expect(Overview).not.toContain("Needs attention");
+	});
+
+	it("lists a scheduled entry without a broadcast as needing attention", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await host.actions.content.schedule("posts", id, FUTURE());
+		const { Overview } = tabsOf(await host.admin.loadPage("/overview"));
+		expect(Overview).toContain("Needs attention");
+		expect(Overview).toContain("No broadcast");
+	});
+
+	it("shows editors the broadcasts without the settings", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 1);
+		const editor = await host.fixtures.user({ email: "editor@example.com", role: "editor" });
+		const page = await host.admin.loadPage("/overview", { user: editor });
+		expect(tabsOf(page)).toEqual({});
+		const text = JSON.stringify(page);
+		expect(text).toContain("sent 0");
+		expect(text).not.toContain("api_key");
+		expect(text).not.toContain('"action_id":"unlink"');
+	});
+
+	it("loads older sent broadcasts, and stays within EmDash's page limits when every list is full", async () => {
+		host = await createEnv();
+		await Promise.all([seedRecords("sent", 40), seedRecords("failed", 40), seedRecords("approved", 40)]);
+		const sentIn = (page: Page) => [...tabsOf(page).Overview.matchAll(/"name":"(sent \d+)"/g)].map((match) => match[1]);
+		const first = await host.admin.loadPage("/overview");
+		const cursor = /"next_cursor":"([^"]+)"/.exec(tabsOf(first).Overview)?.[1];
+		expect(sentIn(first).length).toBeGreaterThan(5);
+
+		const older = await host.admin.act("/overview", "sent_page", { value: { cursor, sort: null } });
+		expect(sentIn(older).length).toBeGreaterThan(5);
+		expect(sentIn(older).filter((name) => sentIn(first).includes(name))).toEqual([]);
+		expect(tabsOf(older).Overview).toContain("Back to latest");
 	});
 
 	it("renders settings with a non-empty option list for every select", async () => {
 		host = await createEnv();
-		const page = await host.admin.loadPage("/settings");
+		const page = await host.admin.loadPage("/overview");
 		const text = JSON.stringify(page);
 		expect(text).toContain("posts");
 		const selects = [...text.matchAll(/"type":"select"[^}]*?"options":(\[.*?\])/g)];
 		for (const match of selects) expect(JSON.parse(match[1]).length).toBeGreaterThan(0);
 	});
 
-	it("shows a mapping card per enabled collection and saves it", async () => {
+	it("shows a field mapping per enabled collection and saves it", async () => {
 		host = await createEnv();
-		const page = await host.admin.loadPage("/settings");
-		const card = page.blocks.find((b) => b.type === "accordion");
-		expect(card).toMatchObject({ type: "accordion", label: "Posts" });
-		const text = JSON.stringify(card);
+		const page = await host.admin.loadPage("/overview");
+		const text = tabsOf(page).Collections;
+		expect(text).toContain('"block_id":"mapping:posts"');
 		for (const label of ["Subject", "Preview text", "Body"]) expect(text).toContain(`"label":"${label}"`);
 		expect(text).not.toContain("Image");
 
-		const saved = await host.admin.submit("/settings", "save_mapping:posts", {
+		const saved = await host.admin.submit("/overview", "save_mapping:posts", {
 			title: "title",
 			excerpt: "excerpt",
 			body: "content",
@@ -345,47 +432,103 @@ describe("admin pages", () => {
 		});
 	});
 
-	it("saves the email appearance settings and rejects an unknown colour", async () => {
+	it("saves the branding and footer, and rejects an unknown colour", async () => {
 		host = await createEnv();
-		const saved = await host.admin.submit("/settings", "save_appearance", {
-			base_color: "stone",
-			accent_color: "emerald",
+		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald" });
+		expect(branding.toast?.type).toBe("success");
+		const footer = await host.admin.submit("/overview", "save_footer", {
 			footer_text: "Custom footer",
 			show_read_online: false,
 		});
-		expect(saved.toast?.type).toBe("success");
+		expect(footer.toast?.type).toBe("success");
 		expect(await host.inspect.setting("baseColor")).toBe("stone");
 		expect(await host.inspect.setting("accentColor")).toBe("emerald");
 		expect(await host.inspect.setting("footerText")).toBe("Custom footer");
 		expect(await host.inspect.setting("showReadOnline")).toBe(false);
 
-		const bad = await host.admin.submit("/settings", "save_appearance", { accent_color: "#fff" });
+		const bad = await host.admin.submit("/overview", "save_branding", { accent_color: "#fff" });
 		expect(bad.toast?.type).toBe("error");
 		expect(await host.inspect.setting("accentColor")).toBe("emerald");
 	});
 
-	it("groups the appearance fields under their own heading and form", async () => {
+	it("puts every setting under one tab", async () => {
 		host = await createEnv();
-		const page = await host.admin.loadPage("/settings");
-		const forms = page.blocks.filter((b) => b.type === "form");
-		const appearance = JSON.stringify(forms.find((b) => b.block_id === "appearance"));
-		for (const id of ["base_color", "accent_color", "logo_url", "sender_address", "footer_text", "show_read_online"]) {
-			expect(appearance).toContain(`"action_id":"${id}"`);
+		const tabs = tabsOf(await host.admin.loadPage("/overview"));
+		const expected = {
+			Overview: [],
+			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
+			Collections: ["collections", "title", "excerpt", "body"],
+			Appearance: ["logo_url", "base_color", "accent_color", "sender_address", "footer_text", "show_read_online", "preview_to"],
+			Advanced: ["reset_data"],
+		};
+		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
+		for (const [label, ids] of Object.entries(expected)) {
+			for (const id of ids) {
+				const found = Object.keys(tabs).filter((tab) => tabs[tab].includes(`"action_id":"${id}"`));
+				expect(found, id).toEqual([label]);
+			}
 		}
-		expect(JSON.stringify(forms.find((b) => b.block_id === "settings"))).not.toContain("base_color");
-		expect(JSON.stringify(page.blocks)).toContain("Email appearance");
+	});
+
+	it("saves one section without touching the others", async () => {
+		host = await createEnv();
+		const keys = ["fromAddress", "replyTo", "enabledCollections", "defaultSegmentId", "senderAddress", "footerText", "logoUrl"];
+		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" });
+		await host.admin.submit("/overview", "save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID });
+		await host.admin.submit("/overview", "save_footer", { sender_address: "1 Example Street", footer_text: "Hello" });
+		await host.admin.submit("/overview", "save_branding", { logo_url: "/logo.png" });
+		const read = async () => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await host.inspect.setting(key)])));
+		const before = await read();
+		expect(before).toMatchObject({
+			replyTo: "hi@example.com",
+			enabledCollections: ["posts"],
+			defaultSegmentId: SEGMENT_ID,
+			senderAddress: "1 Example Street",
+			logoUrl: "/logo.png",
+		});
+
+		await host.admin.submit("/overview", "save_branding", { logo_url: "/new.png" });
+		expect(await read()).toEqual({ ...before, logoUrl: "/new.png" });
+		await host.admin.submit("/overview", "save_collections", { collections: [] });
+		expect(await read()).toEqual({ ...before, logoUrl: "/new.png", enabledCollections: [] });
+	});
+
+	it("shows only the API key until Resend accepts one", async () => {
+		host = await createEnv();
+		await host.actions.plugin.updateSettings({ apiKey: "" });
+		const first = await host.admin.loadPage("/overview");
+		expect(tabsOf(first)).toEqual({});
+		expect(JSON.stringify(first)).toContain('"action_id":"api_key"');
+
+		await respondAudience();
+		const connected = await host.admin.submit("/overview", "save_key", { api_key: "re_new" });
+		expect(connected.toast?.message).toBe("Connected to Resend.");
+		expect(Object.keys(tabsOf(connected))).toContain("Sending");
+	});
+
+	it("keeps the working API key when Resend rejects a new one", async () => {
+		host = await createEnv();
+		await host.admin.loadPage("/overview");
+		await host.http.respond(
+			"https://api.resend.com/segments?limit=100",
+			json({ name: "invalid_api_key", message: "API key is invalid" }, 401),
+		);
+		const rejected = await host.admin.submit("/overview", "save_key", { api_key: "re_wrong" });
+		expect(rejected.toast?.type).toBe("error");
+
+		await respondAudience();
+		await host.admin.act("/overview", "reload");
+		const last = host.http.requests().at(-1);
+		expect(last?.headers.authorization ?? last?.headers.Authorization).toBe(`Bearer ${API_KEY}`);
 	});
 
 	it("sends a preview email rendered from the saved appearance settings", async () => {
 		host = await createEnv();
 		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
-		await host.admin.submit("/settings", "save_appearance", {
-			base_color: "olive",
-			accent_color: "fuchsia",
-			footer_text: "Preview footer",
-		});
+		await host.admin.submit("/overview", "save_branding", { base_color: "olive", accent_color: "fuchsia" });
+		await host.admin.submit("/overview", "save_footer", { footer_text: "Preview footer" });
 
-		const sent = await host.admin.submit("/settings", "send_preview", { preview_to: "me@example.com" });
+		const sent = await host.admin.submit("/overview", "send_preview", { preview_to: "me@example.com" });
 		expect(sent.toast?.type).toBe("success");
 		const requests = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
 		expect(requests.length).toBe(1);
@@ -395,7 +538,7 @@ describe("admin pages", () => {
 		expect(body.html).toContain("Preview footer");
 		expect(body.html).toContain("#c800de");
 
-		const bad = await host.admin.submit("/settings", "send_preview", { preview_to: "nope" });
+		const bad = await host.admin.submit("/overview", "send_preview", { preview_to: "nope" });
 		expect(bad.toast?.type).toBe("error");
 		expect(host.http.requests().filter((r) => r.url === "https://api.resend.com/emails").length).toBe(1);
 	});
@@ -407,18 +550,43 @@ describe("admin pages", () => {
 		await approveScheduled(id);
 		expect(await record(id)).not.toBeNull();
 
-		await host.http.respond(
-			"https://api.resend.com/segments?limit=100",
-			json({ data: [{ id: SEGMENT_ID, name: "Subscribers" }], has_more: false }),
-		);
-		await host.http.respond(
-			"https://api.resend.com/topics?limit=100",
-			json({ data: [{ id: TOPIC_ID, name: "Weekly" }], has_more: false }),
-		);
-		const response = await host.admin.act("/settings", "reset_data");
+		await respondAudience();
+		const response = await host.admin.act("/overview", "reset_data");
 		expect(response.toast?.type).toBe("success");
 		expect(await record(id)).toBeNull();
 		expect(await host.inspect.setting("fromAddress")).toBe("News <news@example.com>");
+	});
+
+	it("forgets the choices saved on an entry when the data is reset, and accepts new ones", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		const subject = async () =>
+			/"action_id":"subject"[^}]*"initial_value":"([^"]*)"/.exec(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id)))?.[1];
+		await host.admin.submitEditorPanel(PANEL, "posts", id, "save", { subject: "Before", preheader: "" });
+		expect(await subject()).toBe("Before");
+
+		await respondAudience();
+		await host.admin.act("/overview", "reset_data");
+		expect(await subject()).toBe("");
+		await host.admin.submitEditorPanel(PANEL, "posts", id, "save", { subject: "After", preheader: "" });
+		expect(await subject()).toBe("After");
+	});
+
+	it("still loads when the enabled collections have too many fields to show", async () => {
+		host = await createEnv();
+		const slugs = Array.from({ length: 8 }, (_, i) => `many${i}`);
+		for (const slug of slugs) {
+			await host.fixtures.collection({
+				slug,
+				label: slug,
+				fields: Array.from({ length: 25 }, (_, i) => ({ slug: `f${i}`, label: `F${i}`, type: "string" as const })),
+			});
+		}
+		await host.fixtures.plugin.setting("enabledCollections", ["posts", ...slugs]);
+		await Promise.all([seedRecords("sent", 5), seedRecords("failed", 5), seedRecords("approved", 5)]);
+		const { Collections } = tabsOf(await host.admin.loadPage("/overview"));
+		expect(Collections).toContain('"block_id":"mapping:posts"');
+		expect(Collections).toMatch(/There is no room to show the fields of: .*many7/);
 	});
 
 	it("unlinks a sent entry so it can be scheduled again", async () => {
@@ -431,6 +599,6 @@ describe("admin pages", () => {
 		const response = await host.admin.act("/overview", "unlink", { value: `posts:${id}` });
 		expect(response.toast?.type).toBe("success");
 		expect(await record(id)).toBeNull();
-		expect(JSON.stringify(response.blocks)).toContain("No broadcasts have been sent yet.");
+		expect(tabsOf(response).Overview).toContain("No broadcasts yet");
 	});
 });

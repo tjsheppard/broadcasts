@@ -6,6 +6,7 @@ import type { Prepared } from "./prepare.js";
 import { describeResendError, ResendError } from "./resend.js";
 import { clientFor } from "./settings.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
+import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
 
 /** A send stuck in `sending` for longer than this is reconciled against Resend. */
 export const STALE_SENDING_MS = 5 * 60 * 1000;
@@ -70,8 +71,8 @@ export async function approveEntry(
     sendAfter: string | null,
 ): Promise<ApproveResult> {
     const errors = [...prep.render.errors, ...prep.render.sendErrors];
-    if (!settings.apiKey) errors.push("Add a Resend API key in settings.");
-    if (!settings.fromAddress) errors.push("Set the From address in settings.");
+    if (!settings.apiKey) errors.push(NO_API_KEY);
+    if (!settings.fromAddress) errors.push(NO_FROM_ADDRESS);
     if (!prep.audience) errors.push("Choose a segment.");
     if (errors.length > 0 || !prep.audience) return { ok: false, errors };
 

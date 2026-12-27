@@ -26,6 +26,8 @@ export interface Settings {
     /** Replaces the default "you are receiving this because" footer line when set. */
     footerText: string;
     showReadOnline: boolean;
+    /** When the plugin data was last reset (ms); choices saved on entries before then no longer count. */
+    choicesResetAt: number;
 }
 
 /** Per-entry choices saved from the editor panel (KV, not an approval). */
@@ -36,6 +38,8 @@ export interface Selection {
     preheader?: string;
     /** Show the subject and preview text at the top of the email body. */
     showSubject?: boolean;
+    /** When it was saved (ms). */
+    savedAt?: number;
 }
 
 export interface ResendSegment {

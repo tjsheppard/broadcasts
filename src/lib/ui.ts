@@ -3,14 +3,19 @@ import type { BroadcastRecord } from "./types.js";
 
 export const NONE_VALUE = "__none__";
 
-export const SETTINGS_PAGE = "/settings";
-export const OVERVIEW_PAGE = "/overview";
+export const NO_API_KEY = "Resend is not connected. An administrator can add an API key in Broadcasts.";
+export const NO_FROM_ADDRESS = "There is no From address. An administrator can add one in the Sending tab of Broadcasts.";
+
+/** The plugin's one admin page, as declared in emdash-plugin.jsonc. */
+const BROADCASTS_PAGE = "/overview";
+
+const DATE_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" });
 
 export function fmtTime(iso: string | null | undefined): string {
     if (!iso) return "";
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) return iso;
-    return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+    return `${DATE_TIME.format(date)} UTC`;
 }
 
 export function audienceLabel(record: Pick<BroadcastRecord, "segmentName" | "topicName">): string {
@@ -27,14 +32,22 @@ export function banner(
     return { type: "banner", description, variant, ...(title ? { title } : {}) };
 }
 
-export function settingsLink(label = "Open broadcast settings"): Block {
+/** Counts the way EmDash does for its limit of 2,000 values in a page. */
+export const countValues = (value: unknown): number =>
+    value && typeof value === "object" ? Object.values(value).reduce<number>((sum, item) => sum + countValues(item), 1) : 1;
+
+/** Joins groups of blocks with a line between each. */
+export const divided = (groups: Block[][]): Block[] =>
+    groups.flatMap((group, index): Block[] => (index === 0 ? group : [{ type: "divider" }, ...group]));
+
+export function broadcastsLink(): Block {
     return {
         type: "actions",
         elements: [
             {
                 type: "link",
-                label,
-                target: { kind: "plugin-page", path: SETTINGS_PAGE },
+                label: "Open Broadcasts",
+                target: { kind: "plugin-page", path: BROADCASTS_PAGE },
                 appearance: "secondary",
             },
         ],

@@ -1,0 +1,286 @@
+import type { Block } from "@emdash-cms/blocks";
+import type { CollectionSchemaInfo } from "emdash";
+import type { PluginContext } from "emdash/plugin";
+import { schema } from "./ctx.js";
+import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS } from "./palette.js";
+import { describeResendError, type ResendClient } from "./resend.js";
+import { loadAudience } from "./settings.js";
+import type { AudienceLists, FieldMap, Settings } from "./types.js";
+import { banner, countValues, divided, NONE_VALUE } from "./ui.js";
+
+export const MAPPING_ACTION = "save_mapping:";
+
+export type TabPanel = Extract<Block, { type: "tab" }>["panels"][number];
+type FormBlock = Extract<Block, { type: "form" }>;
+type LinkAppearance = "inline" | "secondary";
+
+function form(id: string, actionId: string, label: string, fields: FormBlock["fields"]): Block {
+    return { type: "form", block_id: id, fields, submit: { label, action_id: actionId } };
+}
+
+/** One setting group: what it is for on the left, its form on the right. */
+function row(title: string, help: string, right: Block, below: Block[] = []): Block {
+    return {
+        type: "columns",
+        columns: [[{ type: "section", text: title }, { type: "context", text: help }, ...below], [right]],
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Sending
+// ---------------------------------------------------------------------------
+
+function accountRow(connected: boolean): Block {
+    const link = (label: string, appearance: LinkAppearance): Block => ({
+        type: "actions",
+        elements: [{ type: "link", label, target: { kind: "external", url: "https://resend.com/api-keys" }, appearance }],
+    });
+    return row(
+        "Resend account",
+        connected
+            ? "The API key this site uses to send. It needs full access. It is encrypted and never shown again."
+            : "Create a key with full access in Resend, then paste it here. It is encrypted and never shown again.",
+        form("account", "save_key", connected ? "Save key" : "Connect", [
+            { type: "secret_input", action_id: "api_key", label: "API key", placeholder: "re_...", has_value: connected },
+        ]),
+        [connected ? link("Manage API keys", "inline") : link("Create an API key", "secondary")],
+    );
+}
+
+function senderRow(settings: Settings): Block {
+    return row(
+        "Sender",
+        "Who your emails come from. The domain must be verified in Resend.",
+        form("sender", "save_sender", "Save sender", [
+            {
+                type: "text_input",
+                action_id: "from_address",
+                label: "From",
+                placeholder: "Site Name <news@example.com>",
+                initial_value: settings.fromAddress,
+            },
+            { type: "text_input", action_id: "reply_to", label: "Reply-to (optional)", initial_value: settings.replyTo },
+        ]),
+    );
+}
+
+function audienceRow(settings: Settings, lists: AudienceLists | null): Block {
+    const select = (actionId: string, label: string, items: Array<{ id: string; name: string }>, saved: string | null) => ({
+        type: "select" as const,
+        action_id: actionId,
+        label,
+        options: [{ label: "No default", value: NONE_VALUE }, ...items.map((item) => ({ label: item.name, value: item.id }))],
+        initial_value: saved && items.some((item) => item.id === saved) ? saved : NONE_VALUE,
+    });
+    return row(
+        "Default audience",
+        "Chosen for you on each new broadcast. Editors can change it before sending.",
+        lists
+            ? form("audience", "save_audience", "Save audience", [
+                  select("segment", "Segment", lists.segments, settings.defaultSegmentId),
+                  select("topic", "Topic", lists.topics, settings.defaultTopicId),
+              ])
+            : { type: "context", text: "Your segments and topics appear here once they load from Resend." },
+        [
+            {
+                type: "actions",
+                elements: [{ type: "button", action_id: "reload", label: "Reload from Resend", style: "secondary" }],
+            },
+        ],
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Collections
+// ---------------------------------------------------------------------------
+
+function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings): Block {
+    if (collections.length === 0) {
+        return { type: "context", text: "This site has no collections yet. Create one in EmDash, then come back to enable it." };
+    }
+    return row(
+        "Enabled collections",
+        "Entries in these collections can be emailed when they publish. Once one is enabled, you can choose which of its fields to use.",
+        // EmDash redraws saved ticks after every save but still submits unsaved ones. A new id each time
+        // resets the form, so what it submits always matches what it shows.
+        form(`collections:${Date.now()}`, "save_collections", "Save collections", [
+            {
+                type: "checkbox",
+                action_id: "collections",
+                label: "Collections",
+                options: collections.map((c) => ({ label: c.label, value: c.slug })),
+                initial_value: settings.enabledCollections.filter((slug) => collections.some((c) => c.slug === slug)),
+            },
+        ]),
+    );
+}
+
+function mappingRow(collection: CollectionSchemaInfo, map: FieldMap): Block {
+    const fields = FIELD_ROLES.map((role) => {
+        const allowed = typesForRole(role);
+        const options = collection.fields
+            .filter((f) => allowed.has(f.type) || f.slug === map[role])
+            .map((f) => ({ label: `${f.label} (${f.slug})`, value: f.slug }));
+        return {
+            type: "select" as const,
+            action_id: role,
+            label: ROLE_LABELS[role],
+            options: [{ label: "None", value: NONE_VALUE }, ...options],
+            initial_value: map[role] ?? NONE_VALUE,
+        };
+    });
+    return row(
+        collection.label,
+        "Which field fills each part of the email.",
+        form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} fields`, fields),
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Appearance
+// ---------------------------------------------------------------------------
+
+function appearanceRows(settings: Settings, siteName: string, userEmail: string | undefined): Block[] {
+    return [
+        row(
+            "Branding",
+            "Your logo sits at the top of every email. Without one, your site name is shown. The base colour is for backgrounds, text and borders. The accent colour is for links and buttons.",
+            form("branding", "save_branding", "Save branding", [
+                {
+                    type: "text_input",
+                    action_id: "logo_url",
+                    label: "Logo address (optional, PNG or JPG)",
+                    placeholder: "https://example.com/logo.png or /_emdash/api/media/file/…",
+                    initial_value: settings.logoUrl,
+                },
+                { type: "select", action_id: "base_color", label: "Base colour", options: BASE_OPTIONS, initial_value: settings.baseColor },
+                { type: "select", action_id: "accent_color", label: "Accent colour", options: ACCENT_OPTIONS, initial_value: settings.accentColor },
+            ]),
+        ),
+        row(
+            "Footer",
+            "Many countries require a postal address in every marketing email. Your message replaces the line saying why someone received it.",
+            form("footer", "save_footer", "Save footer", [
+                {
+                    type: "text_input",
+                    action_id: "sender_address",
+                    label: "Postal address",
+                    placeholder: "Company name\nStreet, City, Postcode, Country",
+                    multiline: true,
+                    initial_value: settings.senderAddress,
+                },
+                {
+                    type: "text_input",
+                    action_id: "footer_text",
+                    label: "Message (optional)",
+                    placeholder: `You are receiving this email because you subscribed to ${siteName}.`,
+                    multiline: true,
+                    initial_value: settings.footerText,
+                },
+                {
+                    type: "toggle",
+                    action_id: "show_read_online",
+                    label: "Show a \"Read this on the web\" link",
+                    initial_value: settings.showReadOnline,
+                },
+            ]),
+        ),
+        row(
+            "Preview",
+            "Sends a sample post using the branding and footer you have saved.",
+            form("preview", "send_preview", "Send preview email", [
+                { type: "text_input", action_id: "preview_to", label: "Send to", placeholder: userEmail ?? "name@example.com" },
+            ]),
+        ),
+    ];
+}
+
+// ---------------------------------------------------------------------------
+// Advanced
+// ---------------------------------------------------------------------------
+
+const RESET: Block[] = [
+    {
+        type: "section",
+        text: "Reset plugin data",
+        accessory: {
+            type: "button",
+            action_id: "reset_data",
+            label: "Reset data",
+            style: "danger",
+            confirm: {
+                title: "Reset all plugin data?",
+                text: "This forgets which entries have already been emailed, so an entry that was sent could be sent again. Scheduled broadcasts are cancelled. Broadcasts already in Resend are not affected.",
+                confirm: "Reset data",
+                deny: "Cancel",
+                style: "danger",
+            },
+        },
+    },
+    {
+        type: "context",
+        text: "Forgets every sent, scheduled and failed broadcast, along with the choices saved on each entry. Your settings and entries stay as they are.",
+    },
+];
+
+// ---------------------------------------------------------------------------
+
+/** Shown on its own until Resend accepts an API key. */
+export const connectBlocks = (): Block[] => [
+    { type: "context", text: "Connect your Resend account to get started. Everything else appears once the key works." },
+    { type: "divider" },
+    accountRow(false),
+];
+
+interface TabOptions {
+    forceReload: boolean;
+    userEmail: string | undefined;
+    /** The most values the tabs may use between them, as EmDash refuses to show a page with too many. */
+    maxValues: number;
+}
+
+export async function settingsTabs(
+    ctx: PluginContext,
+    settings: Settings,
+    client: ResendClient,
+    { forceReload, userEmail, maxValues }: TabOptions,
+): Promise<{ panels: TabPanel[]; problem: Block | null }> {
+    const collections = (await schema(ctx).listCollections()).filter((c) => !c.hidden);
+    let lists: AudienceLists | null = null;
+    let problem: Block | null = null;
+    try {
+        lists = await loadAudience(ctx, client, forceReload);
+    } catch (error) {
+        problem = banner(describeResendError(error), "error", "Could not load segments and topics");
+    }
+
+    const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
+    const sending = panel("Sending", [accountRow(true), senderRow(settings), audienceRow(settings, lists)]);
+    const appearance = panel("Appearance", appearanceRows(settings, ctx.site.name || "this site", userEmail));
+    const advanced: TabPanel = { label: "Advanced", blocks: RESET };
+
+    const collectionRows = [collectionsRow(collections, settings)];
+    const noRoom: string[] = [];
+    let room = maxValues - countValues([sending, appearance, advanced, collectionRows]);
+    for (const slug of settings.enabledCollections) {
+        const collection = collections.find((c) => c.slug === slug);
+        if (!collection) continue;
+        const mapping = mappingRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]));
+        const size = countValues([mapping, { type: "divider" }]);
+        if (size > room) {
+            noRoom.push(collection.label);
+            continue;
+        }
+        room -= size;
+        collectionRows.push(mapping);
+    }
+    if (noRoom.length > 0) {
+        collectionRows.push({
+            type: "context",
+            text: `There is no room to show the fields of: ${noRoom.join(", ")}. They still work with the fields they have. To change those, turn off some other collections first.`,
+        });
+    }
+
+    return { problem, panels: [sending, panel("Collections", collectionRows), appearance, advanced] };
+}

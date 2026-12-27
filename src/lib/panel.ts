@@ -3,6 +3,7 @@ import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal } from "./ctx.js";
 import { toEntry } from "./fields.js";
 import { prepare, resolveAudience, type Prepared } from "./prepare.js";
+import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { describeResendError, type ResendClient } from "./resend.js";
 import { clientFor, effectiveSiteUrl, getSelection, loadAudience, loadSettings, saveSelection } from "./settings.js";
 import {
@@ -20,11 +21,10 @@ import {
     fmtTime,
     NONE_VALUE,
     resendBroadcastUrl,
-    settingsLink,
+    broadcastsLink,
+    NO_API_KEY,
 } from "./ui.js";
 import type { CollectionSchemaInfo } from "emdash";
-
-type Toast = NonNullable<BlockResponse["toast"]>;
 
 interface PanelEnv {
     ctx: PluginContext;
@@ -35,20 +35,6 @@ interface PanelEnv {
     user: SandboxedRouteContext["user"];
     lists: AudienceLists | null;
     listError: string | null;
-}
-
-interface PanelInput {
-    type?: string;
-    action_id?: string;
-    value?: unknown;
-    values?: Record<string, unknown>;
-}
-
-const ok = (message: string): Toast => ({ message, type: "success" });
-const fail = (message: string): Toast => ({ message, type: "error" });
-
-function asInput(value: unknown): PanelInput {
-    return value && typeof value === "object" ? (value as PanelInput) : {};
 }
 
 async function fetchLists(
@@ -76,8 +62,8 @@ export async function handlePanel(
     if (!settings.enabledCollections.includes(ref.collection)) {
         return {
             blocks: [
-                banner("Broadcasts are not enabled for this collection.", "default"),
-                settingsLink("Enable it in settings"),
+                banner("Broadcasts are not enabled for this collection. An administrator can enable it in the Collections tab of Broadcasts.", "default"),
+                broadcastsLink(),
             ],
         };
     }
@@ -92,7 +78,7 @@ export async function handlePanel(
     }
 
     const client = clientFor(ctx, settings);
-    const input = asInput(routeCtx.input);
+    const input = readInput(routeCtx.input);
     const isAction = input.type === "block_action" || input.type === "form_submit";
 
     const { lists, error: listError } = await fetchLists(ctx, client, input.action_id === "reload");
@@ -141,7 +127,7 @@ async function runAction(
 
         case "approve":
         case "send_now": {
-            if (!env.client) return fail("Add a Resend API key in settings.");
+            if (!env.client) return fail(NO_API_KEY);
             if (env.listError) return fail(env.listError);
             const now = action === "send_now";
             if (now && status !== "published") return fail("The entry is not published.");
@@ -170,38 +156,20 @@ async function runAction(
         }
 
         case "test_email": {
-            if (!env.client) return fail("Add a Resend API key in settings.");
-            if (!settings.fromAddress) return fail("Set the From address in settings.");
-            const typed = str(values.test_to, 254);
-            const to = typed || env.user?.email;
-            if (!to) return fail("Your account has no email address. Enter one to send the test to.");
-            if (!EMAIL_PATTERN.test(to)) return fail("Enter a valid email address.");
             const prep = await prepare(ctx, settings, collection, entry, env.lists);
-            if (prep.render.errors.length > 0) return fail(prep.render.errors.join(" "));
-            try {
-                await env.client.sendEmail({
-                    from: settings.fromAddress,
-                    to,
-                    subject: `[Test] ${prep.subject}`,
-                    html: prep.render.html,
-                    text: prep.render.text,
-                });
-                return ok(`Test email sent to ${to}.`);
-            } catch (error) {
-                return fail(describeResendError(error));
-            }
+            return sendTestEmail(env.client, settings, {
+                kind: "Test",
+                to: values.test_to,
+                userEmail: env.user?.email,
+                subject: prep.subject,
+                render: prep.render,
+            });
         }
 
         default:
             return fail("Unknown action.");
     }
 }
-
-function str(value: unknown, max: number): string {
-    return typeof value === "string" ? value.trim().slice(0, max) : "";
-}
-
-const EMAIL_PATTERN = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 
 async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Promise<Toast> {
     const { ctx, collection, entry, lists } = env;
@@ -232,7 +200,7 @@ async function saveAudience(env: PanelEnv, field: "segment" | "topic", value: un
     if (chosen !== NONE_VALUE && !known.some((item) => item.id === chosen)) {
         return fail(`That ${field} no longer exists.`);
     }
-    const current = await getSelection(ctx, collection.slug, entry.id);
+    const current = await getSelection(ctx, env.settings, collection.slug, entry.id);
     const stored = chosen === NONE_VALUE ? "" : chosen;
     await saveSelection(ctx, collection.slug, entry.id, {
         ...current,
@@ -244,7 +212,7 @@ async function saveAudience(env: PanelEnv, field: "segment" | "topic", value: un
 
 async function saveShowSubject(env: PanelEnv, show: boolean): Promise<Toast> {
     const { ctx, collection, entry } = env;
-    const { showSubject: _previous, ...rest } = await getSelection(ctx, collection.slug, entry.id);
+    const { showSubject: _previous, ...rest } = await getSelection(ctx, env.settings, collection.slug, entry.id);
     await saveSelection(ctx, collection.slug, entry.id, { ...rest, ...(show ? { showSubject: true } : {}) });
     await revokeApproval(ctx, collection.slug, entry.id);
     return ok(show ? "The subject and preview text now head the email." : "The subject and preview text only show in the inbox list.");
@@ -275,7 +243,7 @@ async function renderPanel(env: PanelEnv): Promise<Block[]> {
     const blocks: Block[] = [];
 
     if (!env.client) {
-        return [banner("Add a Resend API key to send broadcasts.", "alert"), settingsLink()];
+        return [banner(NO_API_KEY, "alert"), broadcastsLink()];
     }
 
     let record = await getRecord(ctx, collection.slug, entry.id);
@@ -416,7 +384,7 @@ function audienceBlocks(env: PanelEnv, prep: Prepared, lists: AudienceLists): Bl
                     options: topicOptions,
                     initial_value: topicValue,
                 },
-                { type: "button", action_id: "reload", label: "↻ Reload segments and topics", style: "secondary" },
+                { type: "button", action_id: "reload", label: "Reload segments and topics", style: "secondary" },
             ],
         },
     ];
@@ -439,7 +407,7 @@ function testBlocks(env: PanelEnv): Block[] {
                     placeholder: env.user?.email ?? "name@example.com",
                 },
             ],
-            submit: { label: "✉ Send test email", action_id: "test_email" },
+            submit: { label: "Send test email", action_id: "test_email" },
         },
     ];
 }
@@ -480,7 +448,7 @@ function contentForm(prep: Prepared): Block {
                 initial_value: prep.selection.preheader ?? "",
             },
         ],
-        submit: { label: "✓ Save subject and preview text", action_id: "save" },
+        submit: { label: "Save subject and preview text", action_id: "save" },
     };
 }
 
@@ -578,7 +546,7 @@ function actionButtons(env: PanelEnv, prep: Prepared, record: BroadcastRecord | 
     if ((status === "published" || status === "scheduled") && elements.length === 0) {
         const missing: string[] = [];
         if (!audience) missing.push("choose a segment above");
-        if (!env.settings.fromAddress) missing.push("set the From address in settings");
+        if (!env.settings.fromAddress) missing.push("ask an administrator to add a From address in the Sending tab of Broadcasts");
         if (missing.length > 0) {
             blocks.push(
                 banner(

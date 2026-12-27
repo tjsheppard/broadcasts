@@ -19,6 +19,8 @@ export interface RenderInput {
     entryUrl: string | null;
     siteUrl: string;
     siteName: string;
+    /** Language of the entry, so screen readers and translation tools treat the email correctly. */
+    locale?: string;
     /** Absolute logo image URL for the email header; the site name is shown as text when absent. */
     logoUrl?: string | null;
     /** Postal address of the sender, shown in the footer. May span several lines. */
@@ -189,7 +191,7 @@ export function renderEmail(input: RenderInput): RenderResult {
         }.`;
 
     const html = `<!doctype html>
-<html lang="en" xmlns:o="urn:schemas-microsoft-com:office:office">
+<html lang="${escapeHtml(input.locale || "en")}" xmlns:o="urn:schemas-microsoft-com:office:office">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -252,4 +254,14 @@ ${outlookOnly("</td></tr></table>")}
     }
 
     return { html, text, errors, sendErrors, warnings };
+}
+
+const TEST_UNSUBSCRIBE = "Unsubscribe (this link works in the real broadcast)";
+
+/** Resend only fills in the unsubscribe link for broadcasts, so a test says that instead of showing a dead link. */
+export function testCopy(email: Pick<RenderResult, "html" | "text">): { html: string; text: string } {
+    return {
+        html: email.html.replace(/<a href="\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}"[^>]*>Unsubscribe<\/a>/, TEST_UNSUBSCRIBE),
+        text: email.text.replace(`Unsubscribe: ${UNSUBSCRIBE_PLACEHOLDER}`, TEST_UNSUBSCRIBE),
+    };
 }

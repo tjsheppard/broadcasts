@@ -96,7 +96,7 @@ export async function prepare(
     const hash = await contentHash(entry, fieldMap);
     const siteUrl = effectiveSiteUrl(ctx);
     const entryUrl = await resolveEntryUrl(ctx, collection, entry, siteUrl);
-    const selection = await getSelection(ctx, collection.slug, entry.id);
+    const selection = await getSelection(ctx, settings, collection.slug, entry.id);
 
     const defaultSubject = fields.title.trim();
     const defaultPreheader = firstSentence(fields.excerpt, 150).trim();
@@ -110,6 +110,7 @@ export async function prepare(
         entryUrl,
         siteUrl,
         siteName: ctx.site.name || "this site",
+        locale: entry.locale || ctx.site.locale,
         logoUrl: safeUrl(settings.logoUrl, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,

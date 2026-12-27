@@ -3,7 +3,7 @@ import type { EntryLike, FieldMap, FieldRole } from "./types.js";
 
 export const FIELD_ROLES: FieldRole[] = ["title", "excerpt", "body"];
 
-/** Shown in settings: title feeds the subject, excerpt feeds the inbox preview text and excerpt mode. */
+/** Shown in the Collections tab: title feeds the subject, excerpt feeds the inbox preview text. */
 export const ROLE_LABELS: Record<FieldRole, string> = {
     title: "Subject",
     excerpt: "Preview text",
@@ -28,7 +28,7 @@ export function typesForRole(role: FieldRole): Set<string> {
     return TEXT_TYPES;
 }
 
-/** Best-guess mapping from the collection's schema. Editors can override it in settings. */
+/** Best-guess mapping from the collection's schema. Administrators can override it in the Collections tab. */
 export function detectFieldMap(collection: CollectionSchemaInfo): FieldMap {
     const fields = collection.fields;
     const titleField =

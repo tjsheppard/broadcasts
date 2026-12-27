@@ -31,17 +31,16 @@
 
 	"admin": {
 		"pages": [
-			{ "path": "/overview", "label": "Broadcasts", "icon": "envelope" },
-			{ "path": "/settings", "label": "Broadcast settings", "icon": "gear" }
+			{ "path": "/overview", "label": "Broadcasts", "icon": "envelope" }
 		],
 		// Only the API key is declared here so the host encrypts it at rest.
-		// Everything else is edited on the /settings page, which can load
+		// Everything else is edited in the page's settings tabs, which can load
 		// segments, topics and collection fields dynamically.
 		"settingsSchema": {
 			"apiKey": {
 				"type": "secret",
 				"label": "Resend API key",
-				"description": "Edit this on the Broadcast settings page."
+				"description": "Edit this in the Sending tab of Broadcasts."
 			}
 		},
 		"editorPanels": [

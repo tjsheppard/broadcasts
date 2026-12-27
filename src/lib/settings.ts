@@ -27,6 +27,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const baseColor = stored.get("baseColor");
     const footerText = stored.get("footerText") as string | undefined;
     const showReadOnline = stored.get("showReadOnline");
+    const choicesResetAt = stored.get("choicesResetAt");
     return {
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
         enabledCollections: Array.isArray(enabledCollections) ? enabledCollections : [],
@@ -41,6 +42,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         baseColor: isBaseColor(baseColor) ? baseColor : DEFAULT_BASE,
         footerText: footerText ?? "",
         showReadOnline: showReadOnline !== false,
+        choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };
 }
 
@@ -74,10 +76,12 @@ const selectionKey = (collection: string, id: string) => `state:selection:${coll
 
 export async function getSelection(
     ctx: PluginContext,
+    settings: Settings,
     collection: string,
     id: string,
 ): Promise<Selection> {
-    return (await ctx.kv.get<Selection>(selectionKey(collection, id))) ?? {};
+    const { savedAt = 0, ...selection } = (await ctx.kv.get<Selection>(selectionKey(collection, id))) ?? {};
+    return settings.choicesResetAt > 0 && savedAt <= settings.choicesResetAt ? {} : selection;
 }
 
 export async function saveSelection(
@@ -86,5 +90,14 @@ export async function saveSelection(
     id: string,
     selection: Selection,
 ): Promise<void> {
-    await ctx.kv.set(selectionKey(collection, id), selection);
+    await ctx.kv.set(selectionKey(collection, id), { ...selection, savedAt: Date.now() });
+}
+
+/**
+ * Forgets the choices saved on every entry, and the cached segments and topics. Deleting the choices one by
+ * one would pass the sandbox's call limit on a busy site, so they are outdated with a single write instead.
+ */
+export async function resetChoices(ctx: PluginContext): Promise<void> {
+    await ctx.settings.set("choicesResetAt", Date.now());
+    await ctx.kv.delete("cache:audience");
 }

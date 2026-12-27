@@ -166,6 +166,8 @@ export function renderSample(ctx: PluginContext, settings: Settings): RenderResu
         entryUrl: siteUrl ? safeUrl("/", siteUrl) : null,
         siteUrl,
         siteName: ctx.site.name || "this site",
+        // The sample is written in English whatever the site's language.
+        locale: "en",
         logoUrl: safeUrl(settings.logoUrl, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
