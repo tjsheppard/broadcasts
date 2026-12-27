@@ -14,6 +14,8 @@ function render(block: Record<string, unknown>, entryUrl: string | null = ENTRY)
         entryUrl,
         siteUrl: SITE,
         siteName: "Example",
+        // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
+        showReadOnline: false,
     });
 }
 

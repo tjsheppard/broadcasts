@@ -1,6 +1,6 @@
 import { renderBlocks } from "./email/blocks.js";
 import { escapeHtml, safeUrl, type RenderContext } from "./email/html.js";
-import { button, exceptOutlook, LAYOUT_TABLE, outlookOnly, textLink } from "./email/parts.js";
+import { button, exceptOutlook, LAYOUT_TABLE, linkCard, outlookOnly, textLink } from "./email/parts.js";
 import type { EntryFields } from "./fields.js";
 import { resolveTheme, type Theme } from "./palette.js";
 
@@ -35,7 +35,7 @@ export interface RenderInput {
     radius?: string;
     /** Replaces the default footer reason line when non-empty. */
     footerText?: string;
-    /** Show the "Read this on the web" link. Defaults to true. */
+    /** Link to the entry at the top and at the end of the email. Defaults to true. */
     showReadOnline?: boolean;
     /** Put the subject as a heading, and the preview text under it, at the top of the body. Defaults to false. */
     showSubject?: boolean;
@@ -110,7 +110,7 @@ const LOGO_HEIGHT = 48;
 /** Classic Outlook ignores maximum sizes, so there the logo gets a set height. */
 function logo(src: string, alt: string): string {
     const source = `src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"`;
-    return `${exceptOutlook(`<img ${source} style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:200px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
+    return `${exceptOutlook(`<img ${source} class="em-logo" style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:200px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
 }
 
 export function renderEmail(input: RenderInput): RenderResult {
@@ -157,10 +157,9 @@ export function renderEmail(input: RenderInput): RenderResult {
     warnings.push(...context.notes);
 
     const cta = entryUrl && body.truncated ? button("Continue reading on the web", entryUrl, theme) : "";
-    const readOnline =
-        entryUrl && showReadOnline && !body.truncated
-            ? `<p class="em-muted" style="margin:0 0 8px;${theme.font}font-size:13px;color:${theme.muted};">${textLink("Read this on the web", entryUrl, theme, theme.muted)}</p>`
-            : "";
+    // Names the entry, so it is clear that the link is to all of it and not to the last thing in the email.
+    const readLabel = `Read “${fields.title}” on the web`;
+    const readOnline = entryUrl && showReadOnline && !body.truncated ? linkCard("", readLabel, entryUrl, theme) : "";
 
     const hiddenPreheader = input.preheader
         ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(input.preheader)}${"&zwnj;&nbsp;".repeat(30)}</div>`
@@ -170,9 +169,14 @@ export function renderEmail(input: RenderInput): RenderResult {
     const brand = input.logoUrl
         ? logo(input.logoUrl, input.siteName)
         : `<span class="em-head" style="${theme.font}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`;
-    const header = siteLink
+    const home = siteLink
         ? `<a href="${escapeHtml(siteLink)}" style="text-decoration:none;">${brand}</a>`
         : brand;
+    // Beside a wide logo on a phone, the link needs the room to break onto a second line.
+    const header =
+        entryUrl && showReadOnline
+            ? `<table ${LAYOUT_TABLE} width="100%"><tr><td valign="middle">${home}</td><td class="em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme, theme.muted)}</td></tr></table>`
+            : home;
 
     const subjectRow = showSubject
         ? `<tr><td style="padding:20px 32px 8px;">
@@ -216,6 +220,9 @@ ${darkModeCss(theme)}
 @media (max-width:480px){
 .em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}
 }
+@media (max-width:360px){
+.em-logo{max-width:120px!important}
+}
 </style>
 ${outlookHead(theme)}
 </head>
@@ -246,11 +253,12 @@ ${outlookOnly("</td></tr></table>")}
 
     const textParts = [
         input.siteName,
+        ...(entryUrl && showReadOnline ? [`Read on the web: ${entryUrl}`] : []),
         ...(showSubject ? [input.subject, input.preheader] : []),
         body.text,
     ].filter(Boolean);
     if (entryUrl && (showReadOnline || body.truncated)) {
-        textParts.push(`${body.truncated ? "Continue reading on the web" : "Read this on the web"}: ${entryUrl}`);
+        textParts.push(`${body.truncated ? "Continue reading on the web" : readLabel}: ${entryUrl}`);
     }
     textParts.push(`--\n${addressLines.length ? `${addressLines.join("\n")}\n\n` : ""}${footerReason}\nUnsubscribe: ${UNSUBSCRIBE_PLACEHOLDER}`);
     const text = textParts.join("\n\n");

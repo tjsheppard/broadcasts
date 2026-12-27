@@ -84,7 +84,7 @@ describe("approval and sending", () => {
 		const body = JSON.parse(new TextDecoder().decode(requests[0].body));
 		expect(body).toMatchObject({ segment_id: SEGMENT_ID, subject: "Hello", send: true });
 		expect(body.html).toContain("Body text");
-		expect(body.html).toContain("Read this on the web");
+		expect(body.html).toContain("Read “Hello” on the web");
 		expect(body.html).toMatch(/href="https:\/\/example\.com\/posts\/[^"]+"/);
 		expect(body.html).toContain("{{{RESEND_UNSUBSCRIBE_URL}}}");
 		expect(requests[0].headers.authorization ?? requests[0].headers.Authorization).toBe(`Bearer ${API_KEY}`);

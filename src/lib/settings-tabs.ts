@@ -238,7 +238,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: strin
                 {
                     type: "toggle",
                     action_id: "show_read_online",
-                    label: "Show a \"Read this on the web\" link",
+                    label: "Link to the web version at the top and the end",
                     initial_value: settings.showReadOnline,
                 },
             ]),

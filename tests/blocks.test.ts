@@ -24,6 +24,8 @@ function render(body: unknown[], entryUrl: string | null = ENTRY) {
         entryUrl,
         siteUrl: SITE,
         siteName: "Example",
+        // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
+        showReadOnline: false,
     });
 }
 
@@ -31,7 +33,7 @@ function render(body: unknown[], entryUrl: string | null = ENTRY) {
 function structure(html: string): string {
     const body = modernView(html).slice(modernView(html).indexOf("20px 32px 16px"));
     return body
-        .slice(body.indexOf(">") + 1, body.indexOf('<p class="em-muted" style="margin:0 0 8px;'))
+        .slice(body.indexOf(">") + 1, body.indexOf('</td></tr>\n<tr><td class="em-muted em-rule"'))
         .replace(/ (style|class)="[^"]*"/g, "")
         .trim();
 }

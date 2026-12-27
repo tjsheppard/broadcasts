@@ -134,10 +134,19 @@ describe("renderEmail", () => {
         expect(result.sendErrors.join(" ")).toContain("no public URL");
     });
 
-    it("adds a read-on-the-web link when the whole body fits", () => {
-        const result = render([block([span("all of it")])]);
-        expect(result.html).toContain("Read this on the web");
+    it("links to the web version before and after the body, and names the entry at the end", () => {
+        const result = render([block([span("all of it")])], { title: "Tips & <tricks>" });
+        const [before, after] = result.html.split("all of it");
+        expect(before).toMatch(/<a href="https:\/\/example\.com\/posts\/hello"[^>]*>Read on the web<\/a>/);
+        expect(after).toMatch(/<a href="https:\/\/example\.com\/posts\/hello"[^>]*>Read “Tips &amp; &lt;tricks&gt;” on the web<\/a>/);
         expect(result.html).not.toContain("Continue reading");
+        expect(result.text).toMatch(/Read on the web: https:\/\/example\.com\/posts\/hello\n\nall of it\n\nRead “Tips & <tricks>” on the web: https/);
+    });
+
+    it("keeps the link at the top when the email is cut short, as the button replaces only the one at the end", () => {
+        const { html } = render([block([span("before")]), { _type: "someWidget" }]);
+        expect(html).toContain(">Read on the web</a>");
+        expect(html).not.toContain("Read “Hello”");
     });
 });
 
@@ -162,7 +171,7 @@ describe("email header", () => {
         const { html, text } = renderEmail(input());
         expect(html).not.toContain("<img");
         expect(html).toContain(">Example</span>");
-        expect(text.startsWith("Example\n\nHi")).toBe(true);
+        expect(text.startsWith("Example\n\nRead on the web: https://example.com/posts/hello\n\nHi")).toBe(true);
     });
 
     it("puts the sender address in the footer, escaped, in both versions", () => {
@@ -201,7 +210,7 @@ describe("subject and preview text in the body", () => {
         const { html, text } = renderEmail(input({ showSubject: true }));
         expect(html).toMatch(/<h1[^>]*>The subject<\/h1>/);
         expect(html).toMatch(/<p[^>]*>The preview &lt;text&gt;<\/p>/);
-        expect(text).toContain("Example\n\nThe subject\n\nThe preview <text>\n\nHi");
+        expect(text).toContain("\n\nThe subject\n\nThe preview <text>\n\nHi");
     });
 });
 
@@ -249,9 +258,9 @@ describe("template options", () => {
         expect(html).toContain('<a href="https://example.com/x" class="em-link"');
     });
 
-    it("draws the links in the footer like all others, in the grey of the footer", () => {
+    it("draws the small links at the top and in the footer like all others, in the grey of small text", () => {
         const { html } = renderEmail(input({ accentColor: "rose" }));
-        for (const [href, label] of [["https://example.com/posts/hello", "Read this on the web"], ["https://example.com/", "Example"], [UNSUBSCRIBE_PLACEHOLDER, "Unsubscribe"]]) {
+        for (const [href, label] of [["https://example.com/posts/hello", "Read on the web"], ["https://example.com/", "Example"], [UNSUBSCRIBE_PLACEHOLDER, "Unsubscribe"]]) {
             expect(html).toContain(
                 `<a href="${href}" class="em-link" style="color:#52525c;font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;">${label}</a>`,
             );
@@ -283,10 +292,9 @@ describe("template options", () => {
         expect(text).toContain("You joined <us>\nThanks\nUnsubscribe:");
     });
 
-    it("hides the read-on-the-web link when turned off, but keeps the continue-reading button", () => {
+    it("hides both read-on-the-web links when turned off, but keeps the continue-reading button", () => {
         const off = renderEmail(input({ showReadOnline: false }));
-        expect(off.html).not.toContain("Read this on the web");
-        expect(off.text).not.toContain("Read this on the web");
+        for (const part of [off.html, off.text]) expect(part).not.toMatch(/Read .*on the web/);
         const cut = renderEmail(input({ showReadOnline: false, fields: { title: "Hello", excerpt: "", body: [block([span("a")]), { _type: "someWidget" }] } }));
         expect(cut.html).toContain("Continue reading on the web");
     });

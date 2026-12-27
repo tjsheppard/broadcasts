@@ -23,7 +23,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      Zinc), an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue), a sans-serif or serif
      font (default sans-serif), a corner radius for buttons, boxes, images and tables (None, Small, Medium, or Large with
      pill-shaped buttons; default Small), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the
-     default "you subscribed" line, and a toggle for the "Read this on the web" link. Save, then use **Send
+     default "you subscribed" line, and a toggle for the links to the web version at the top and the end. Save, then use **Send
      preview email** to receive a sample post containing one of every supported block, so you can check them all
      in an inbox at once. Its placeholder pictures load from placehold.co. **See what the colours look like** opens a
      guide to every colour name. **Email preview page** turns on [previews](#email-preview).
