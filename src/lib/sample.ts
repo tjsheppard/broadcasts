@@ -64,9 +64,12 @@ export const SAMPLE_BODY: Json[] = [
         span("."),
     ]),
 
+    heading("The largest heading", "h1"),
     heading("Headings and text"),
     heading("A smaller heading", "h3"),
-    heading("The smallest heading", "h4"),
+    heading("Heading four", "h4"),
+    heading("Heading five", "h5"),
+    heading("Heading six, the smallest", "h6"),
     text("Body copy uses your base colour for text and your accent colour for links."),
     text("This paragraph is centred.", { textAlign: "center" }),
     text("This paragraph is aligned right.", { textAlign: "right" }),
@@ -96,6 +99,10 @@ export const SAMPLE_BODY: Json[] = [
     image("Right", 480, 360, { alignment: "right", displayWidth: 160 }),
     text(WRAPPED),
     image("Centred, with a link", 600, 300, { alignment: "center", displayWidth: 300, link: { href: LINK } }),
+    image("Light mode", 1200, 300, {
+        caption: "Reads “Dark mode” in apps that switch images in dark mode",
+        darkVariant: picture("Dark mode", 1200, 300),
+    }),
     { _type: "gallery", images: [1, 2, 3].map((n) => picture(`Gallery ${n}`, 600, 400)) },
 
     heading("Dividers"),
@@ -128,11 +135,18 @@ export const SAMPLE_BODY: Json[] = [
         ],
     },
 
+    heading("HTML"),
+    {
+        _type: "htmlBlock",
+        html: `<p>This came from an <b>HTML block</b> with <a href="${LINK}">a link</a>, and uses the email's own styles.</p><ul><li>Lists</li><li>Tables, images and the rest work too</li></ul>`,
+    },
+
     heading("Videos, embeds and files"),
     text("Email cannot play these, so each one becomes a link."),
     { _type: "video", asset: { url: `${LINK}/video.mp4` }, caption: "A video" },
     { _type: "embed", url: "https://vimeo.com/76979871", caption: "An embedded video" },
     { _type: "iframe", src: `${LINK}/map`, title: "An embedded page" },
+    { _type: "tweet", id: "https://x.com/example/status/1" },
     { _type: "file", url: `${LINK}/programme.pdf`, filename: "programme.pdf" },
 
     heading("Columns and covers"),

@@ -78,6 +78,8 @@ function darkModeCss(t: Theme): string {
 .em-muted,.em-muted a{color:${t.dark.muted}!important}
 .em-link{color:${t.dark.accent}!important}
 .em-rule{border-color:${t.dark.rule}!important}
+.em-light{display:none!important}
+.em-dark{display:block!important}
 }`;
 }
 
@@ -88,7 +90,7 @@ function darkModeCss(t: Theme): string {
 const OUTLOOK_HEAD = outlookOnly(`
 <style>
 table{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt}
-td,th,p,h1,h2,h3,h4,li,a,span{font-family:Arial,sans-serif!important}
+td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:Arial,sans-serif!important}
 .em-code,.em-code span{font-family:Consolas,'Courier New',monospace!important}
 </style>
 <xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml>

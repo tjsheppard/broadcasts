@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { renderEmail } from "../src/lib/render";
+import { modernView, outlookView } from "./views";
+
+const SITE = "https://example.com";
+const ENTRY = `${SITE}/posts/hello`;
+const after = { _type: "block", style: "normal", children: [{ _type: "span", text: "after" }] };
+
+function render(block: Record<string, unknown>, entryUrl: string | null = ENTRY) {
+    return renderEmail({
+        subject: "Hello",
+        preheader: "",
+        fields: { title: "Hello", excerpt: "", body: [{ _type: "htmlBlock", ...block }, after] },
+        entryUrl,
+        siteUrl: SITE,
+        siteName: "Example",
+    });
+}
+
+/** The block's tags and text, without styling. */
+function tags(html: string): string {
+    const view = modernView(render({ html }).html);
+    const start = view.indexOf(">", view.indexOf("20px 32px 16px")) + 1;
+    return view
+        .slice(start, view.lastIndexOf("<p", view.indexOf(">after</p>")))
+        .replace(/ (style|class|align|valign|bgcolor|cellpadding|cellspacing|border|role)="[^"]*"/g, "")
+        .trim()
+        .replace(/^<div>([\s\S]*)<\/div>$/, "$1");
+}
+
+const text = (html: string) => render({ html }).text.split("\n\nafter")[0].replace("Example\n\n", "");
+
+/** Fails unless every tag is closed in order, which is what keeps the rest of the email in place. */
+function expectBalanced(html: string) {
+    const open: string[] = [];
+    for (const [, end, name] of html.slice(html.indexOf("<body"), html.indexOf("</html>")).matchAll(/<(\/?)([a-z][a-z0-9]*)\b(?:"[^"]*"|[^">])*>/g)) {
+        if (["meta", "img", "br", "hr"].includes(name)) continue;
+        if (!end) open.push(name);
+        else expect(open.pop()).toBe(name);
+    }
+    expect(open).toEqual([]);
+}
+
+describe("HTML blocks", () => {
+    it("keeps formatting, headings, links and lists", () => {
+        expect(tags('<h2>Hi</h2><p>A <b>b</b> <i>c</i> <a href="/x" onclick="y()">d</a></p>')).toBe(
+            `<h2>Hi</h2><p>A <strong>b</strong> <em>c</em> <a href="${SITE}/x">d</a></p>`,
+        );
+        expect(tags("<ul><li>a<ol><li>b</ol><li>c</ul>")).toBe("<ul><li>a<ol><li>b</li></ol></li><li>c</li></ul>");
+        expect(text("<ul><li>a<ol><li>b</ol><li>c</ul>")).toBe("- a\n  1. b\n- c");
+        expect(text('<p>One</p><p>Two <a href="/x">link</a><br>line</p>')).toBe(`One\n\nTwo link (${SITE}/x)\nline`);
+    });
+
+    it("rebuilds tables, including cells left open and text put between them", () => {
+        const html = "<table>stray<caption>Dates</caption><tr><th>A<th colspan=2>B<tr><td>1<td>2</td></table>";
+        expect(tags(html)).toContain('<tr><th>A</th><th colspan="2">B</th></tr><tr><td>1</td><td>2</td></tr></table>');
+        expect(tags(html).indexOf("stray")).toBeLessThan(tags(html).indexOf("<table"));
+        expect(text(html)).toContain("A | B\n1 | 2");
+    });
+
+    it("drops scripts, styles, forms and unsafe addresses", () => {
+        const { html } = render({
+            html: '<style>p{}</style><script>alert("</p>")</script><form action="/x"><input name="q"></form><a href="java&#115;cript:alert(1)">safe</a><img src="data:image/png;base64,x" alt="Logo"><p style="position:fixed" onclick="x()">ok</p>',
+        });
+        for (const gone of ["alert", "<form", "<input", "javascript", "data:image", "position:fixed", "onclick", "p{}"]) expect(html).not.toContain(gone);
+        for (const kept of ["safe", "Logo", ">ok</p>"]) expect(html).toContain(kept);
+    });
+
+    it.each([
+        "</td></tr></table></div></body>",
+        "<div><table><tr><td><b>",
+        "<p><ul><li><p>a</ul></p></li>",
+        "<table><td>a</table></td>",
+        "<td>a</td><tr><li>b</li></tr>",
+        '<a href="x>never closed <b>bold</b>',
+        "<!-- never closed",
+        "<!--[if mso]><table><![endif]--> a --> b",
+        "<![endif]-->",
+        "<scri<script>pt>x</script>",
+        "1 < 2 && 3 > 2 <",
+        "<b><p>a</b></p><i>",
+        "<div>".repeat(500),
+    ])("cannot break the email with %.60s", (html) => {
+        const result = render({ html });
+        expect(result.errors).toEqual([]);
+        expect(result.html).toContain(">after</p>");
+        expectBalanced(modernView(result.html));
+        expectBalanced(outlookView(result.html));
+        expect(result.html.match(/<!--\[if/g)?.length).toBe(result.html.match(/<!\[endif\]/g)?.length);
+    });
+
+    it("stays quick with long, broken markup", () => {
+        const started = performance.now();
+        for (const part of ['<a "', "<div>", "<p>x", "<table>", "<", "<script>"]) render({ html: part.repeat(20_000) });
+        expect(performance.now() - started).toBeLessThan(2_000);
+    });
+
+    it("keeps images inside the email, in classic Outlook too", () => {
+        const sized = render({ html: '<img src="/a.png" alt="A" width="2000">' });
+        expect(sized.html).toMatch(/a\.png" alt="A" width="536"/);
+        const unsized = render({ html: '<img src="/a.png" alt="A">' });
+        expect(outlookView(unsized.html)).toContain('width="536"');
+        expect(modernView(unsized.html)).not.toContain('width="536"');
+    });
+
+    it("shows code as written and embedded pages as links", () => {
+        expect(render({ html: "<pre>a\n  b {{{c}}}</pre>" }).html).toContain("a<br>&nbsp;&nbsp;b &#123;&#123;&#123;c}}}");
+        const { html } = render({ html: '<iframe src="https://www.youtube.com/embed/x">fallback</iframe>' });
+        expect(html).toContain("Watch the video");
+        expect(html).not.toContain("fallback");
+    });
+
+    it("tells the editor about HTML blocks, and links to isolated ones", () => {
+        expect(render({ html: "<p>x</p>" }).warnings.join(" ")).toContain("own styles");
+        expect(render({ html: "<script>x</script>" }).warnings.join(" ")).toContain("nothing that email can show");
+        const isolated = render({ html: "<p>x</p>", js: "run()", isolated: true });
+        expect(isolated.html).toContain("View this part on the website");
+        expect(isolated.html).toContain(">after</p>");
+        expect(render({ html: "<p>x</p>", isolated: true }, null).warnings.join(" ")).toContain("htmlBlock");
+        expect(render({ html: "", isolated: true }).warnings).toEqual([]);
+    });
+});

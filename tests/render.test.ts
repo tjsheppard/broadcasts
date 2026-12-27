@@ -68,7 +68,7 @@ describe("renderEmail", () => {
             block([span("quoted")], { style: "blockquote" }),
             { _type: "image", url: "/pic.png", alt: "A pic" },
             { _type: "break" },
-            { _type: "embed" },
+            { _type: "someWidget" },
             block([span("after")]),
         ]);
         expect(result.html).toContain("<blockquote");
@@ -76,7 +76,7 @@ describe("renderEmail", () => {
         expect(result.html).toContain("<hr");
         expect(result.text).toContain("> quoted");
         expect(result.text).toContain("[Image: A pic]");
-        expect(result.warnings.join(" ")).toContain("embed");
+        expect(result.warnings.join(" ")).toContain("someWidget");
         expect(result.errors).toEqual([]);
     });
 
@@ -111,18 +111,18 @@ describe("renderEmail", () => {
     it("cuts the email at the first unsupported block and links to the entry", () => {
         const result = render([
             block([span("before")]),
-            { _type: "embed" },
+            { _type: "someWidget" },
             block([span("after")]),
         ]);
         expect(result.html).toContain("before");
         expect(result.html).not.toContain("after");
         expect(result.html).toContain("Continue reading on the web");
         expect(result.text).toContain("Continue reading on the web: https://example.com/posts/hello");
-        expect(result.warnings.join(" ")).toContain("embed");
+        expect(result.warnings.join(" ")).toContain("someWidget");
     });
 
     it("skips unsupported blocks when there is no entry URL to continue on", () => {
-        const result = render([block([span("before")]), { _type: "embed" }, block([span("after")])], {}, null);
+        const result = render([block([span("before")]), { _type: "someWidget" }, block([span("after")])], {}, null);
         expect(result.html).toContain("after");
         expect(result.html).not.toContain("Continue reading");
         expect(result.warnings.join(" ")).toContain("left out");
@@ -216,7 +216,7 @@ describe("template options", () => {
         ...extra,
     });
 
-    const cut = { title: "Hello", excerpt: "", body: [{ _type: "embed" }] };
+    const cut = { title: "Hello", excerpt: "", body: [{ _type: "someWidget" }] };
 
     it("uses the accent colour for links and the button, with readable button text", () => {
         const yellow = renderEmail(input({ accentColor: "yellow", fields: cut })).html;
@@ -261,7 +261,7 @@ describe("template options", () => {
         const off = renderEmail(input({ showReadOnline: false }));
         expect(off.html).not.toContain("Read this on the web");
         expect(off.text).not.toContain("Read this on the web");
-        const cut = renderEmail(input({ showReadOnline: false, fields: { title: "Hello", excerpt: "", body: [block([span("a")]), { _type: "embed" }] } }));
+        const cut = renderEmail(input({ showReadOnline: false, fields: { title: "Hello", excerpt: "", body: [block([span("a")]), { _type: "someWidget" }] } }));
         expect(cut.html).toContain("Continue reading on the web");
     });
 

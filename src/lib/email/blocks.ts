@@ -1,11 +1,14 @@
-import type { Theme } from "../palette.js";
+import { card, embedCard } from "./cards.js";
 import {
     escapeHtml,
+    imageText,
+    imageUrl,
     isRecord,
+    linkUrl,
     mediaUrl,
     positiveNumber,
+    quoteText,
     records,
-    safeUrl,
     str,
     webUrl,
     type RenderContext,
@@ -16,18 +19,24 @@ import { renderLists } from "./lists.js";
 import {
     bodyText,
     button,
+    buttonRow,
+    buttonsFit,
     CLEAR_FLOATS,
     codeBox,
     CONTENT_WIDTH,
     divider,
     F,
+    heading,
     image,
+    isHeading,
     LAYOUT_TABLE,
     linkCard,
     paragraph,
+    quoteBox,
     spaced,
     wrap,
 } from "./parts.js";
+import { renderHtml } from "./raw-html.js";
 import { renderTable } from "./table.js";
 
 type Block = Record<string, unknown>;
@@ -57,19 +66,6 @@ const GALLERY_GAP = 16;
 // Images
 // ---------------------------------------------------------------------------
 
-/** The address of an image, noting formats classic Outlook cannot be relied on to show. */
-function imageUrl(value: unknown, c: RenderContext): string | null {
-    const src = typeof value === "string" ? webUrl(value, c.siteUrl) : mediaUrl(value, c.siteUrl);
-    if (src && /\.(webp|avif|svg)$/i.test(new URL(src).pathname)) {
-        c.notes.add("Classic Outlook for Windows may leave WebP, AVIF and SVG images blank. JPG and PNG work everywhere.");
-    }
-    return src;
-}
-
-function imageText(alt: string, href?: string | null): string {
-    return `${alt ? `[Image: ${alt}]` : "[Image]"}${href ? ` (${href})` : ""}`;
-}
-
 /** The width the editor chose, or else the image's own; a chosen height sets the width through the proportions. */
 function imageWidth(block: Block): number | null {
     const width = positiveNumber(block.width);
@@ -87,11 +83,12 @@ const renderImage: BlockRenderer = (block, c) => {
         return NOTHING;
     }
     const alt = str(block.alt) || (isRecord(block.asset) ? str(block.asset.alt) : "");
-    const href = safeUrl(isRecord(block.link) ? block.link.href : block.link, c.siteUrl);
+    const href = linkUrl(isRecord(block.link) ? block.link.href : block.link, c);
     const text = imageText(alt, href);
     const requested = imageWidth(block);
     const { alignment } = block;
-    const draw = (width: number) => image({ src, alt, caption: str(block.caption), width, href }, c.theme);
+    const darkSrc = isRecord(block.darkVariant) ? mediaUrl(block.darkVariant, c.siteUrl) : null;
+    const draw = (width: number) => image({ src, darkSrc, alt, caption: str(block.caption), width, href }, c.theme);
 
     if (alignment === "left" || alignment === "right") {
         const width = Math.min(requested ?? FLOAT_DEFAULT_WIDTH, FLOAT_MAX_WIDTH);
@@ -156,13 +153,6 @@ const renderGallery: BlockRenderer = (block, c) => {
 // Things email cannot show: a card with a link
 // ---------------------------------------------------------------------------
 
-function card(title: string, label: string, href: string, c: RenderContext): BlockResult {
-    c.notes.add("Videos and embedded content appear as links in the email.");
-    return { html: linkCard(title, label, href, c.theme), text: `${title ? `${title}\n` : ""}${label}: ${href}` };
-}
-
-const hostOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");
-
 const VIDEO_FIELDS = new Set(["_type", "_key", "asset", "caption", "width", "height"]);
 
 const renderVideo: BlockRenderer = (block, c) => {
@@ -176,22 +166,39 @@ const renderVideo: BlockRenderer = (block, c) => {
     return href ? card(str(block.caption), "Watch the video", href, c) : null;
 };
 
+/** Without an address the website shows nothing either. */
+function noAddress(c: RenderContext): BlockResult {
+    c.notes.add("An embed or file without a valid web address is left out of the email.");
+    return NOTHING;
+}
+
 const renderIframe: BlockRenderer = (block, c) => {
     const href = webUrl(block.src, c.siteUrl);
-    return href ? card(str(block.title), `View on ${hostOf(href)}`, href, c) : null;
+    return href ? embedCard(str(block.title), href, c) : noAddress(c);
 };
 
 const renderEmbed: BlockRenderer = (block, c) => {
     const href = webUrl(block.url, c.siteUrl);
-    if (!href) return null;
-    const provider = str(block.provider);
-    const label =
-        provider === "audio"
-            ? "Listen to the audio"
-            : provider === "video" || /(^|\.)(youtube\.com|youtu\.be|vimeo\.com)$/.test(hostOf(href))
-              ? "Watch the video"
-              : `View on ${hostOf(href)}`;
-    return card(str(block.caption), label, href, c);
+    return href ? embedCard(str(block.caption), href, c, str(block.provider)) : noAddress(c);
+};
+
+/** Blocks of EmDash's own Embeds plugin, which keep the address, or for some just the id, in `id`. */
+const PLUGIN_EMBEDS: Record<string, { title: string; idUrl?: string }> = {
+    youtube: { title: "", idUrl: "https://www.youtube.com/watch?v=" },
+    vimeo: { title: "", idUrl: "https://vimeo.com/" },
+    tweet: { title: "A post on X", idUrl: "https://x.com/i/status/" },
+    bluesky: { title: "A post on Bluesky" },
+    mastodon: { title: "A post on Mastodon" },
+    linkPreview: { title: "" },
+    gist: { title: "Code on GitHub" },
+};
+
+const renderPluginEmbed: BlockRenderer = (block, c) => {
+    const { title, idUrl } = PLUGIN_EMBEDS[String(block._type)];
+    const id = str(block.id) || str(block.url);
+    const address = idUrl && /^[\w-]+$/.test(id) ? `${idUrl}${id}` : id;
+    const href = /^https?:\/\//i.test(address) ? webUrl(address, c.siteUrl) : null;
+    return href ? embedCard(str(block.title) || title, href, c) : noAddress(c);
 };
 
 // ---------------------------------------------------------------------------
@@ -201,15 +208,23 @@ const renderEmbed: BlockRenderer = (block, c) => {
 const renderButton: BlockRenderer = (block, c) => {
     const label = str(block.text);
     if (!label) return NOTHING;
-    const href = safeUrl(block.url, c.siteUrl);
+    const href = linkUrl(block.url, c);
     if (!href) return { html: paragraph(`<strong>${escapeHtml(label)}</strong>`, c.theme), text: label };
     return { html: button(label, href, c.theme, block.style === "outline"), text: `${label}: ${href}` };
 };
 
 const renderButtons: BlockRenderer = (block, c) => {
-    const buttons = records(block.buttons).flatMap((item) => renderButton(item, c) ?? []);
-    const shown = buttons.filter((item) => item.html);
-    return { html: shown.map((b) => b.html).join("\n"), text: shown.map((b) => b.text).join("\n") };
+    const items = records(block.buttons).filter((item) => str(item.text));
+    const shown = items.flatMap((item) => renderButton(item, c) ?? []);
+    const row = items.flatMap((item) => {
+        const href = linkUrl(item.url, c);
+        return href ? [{ label: str(item.text), href, outline: item.style === "outline" }] : [];
+    });
+    const beside = block.layout !== "vertical" && row.length > 1 && row.length === items.length && buttonsFit(row);
+    return {
+        html: beside ? buttonRow(row, c.theme) : shown.map((b) => b.html).join("\n"),
+        text: shown.map((b) => b.text).join("\n"),
+    };
 };
 
 const renderPullquote: BlockRenderer = (block, c) => {
@@ -231,7 +246,7 @@ const renderPullquote: BlockRenderer = (block, c) => {
 
 const renderFile: BlockRenderer = (block, c) => {
     const href = webUrl(block.url, c.siteUrl);
-    if (!href) return null;
+    if (!href) return noAddress(c);
     const label = `Download ${str(block.filename) || fileName(href)}`;
     return { html: linkCard("", label, href, c.theme), text: `${label}: ${href}` };
 };
@@ -302,9 +317,24 @@ const renderBreak: BlockRenderer = (block, c) => {
     return { html: divider(c.theme), text: "---", decoration: true };
 };
 
-/** Raw HTML can hold anything, so an email with some stops there and links to the page. */
-const renderHtmlBlock: BlockRenderer = (block) =>
-    [block.html, block.css, block.js].every((part) => !str(part)) ? NOTHING : null;
+/** An isolated block runs its own styles and scripts in a frame, which no email app allows. */
+const renderHtmlBlock: BlockRenderer = (block, c) => {
+    if (block.isolated === true) {
+        if ([block.html, block.css, block.js].every((part) => !str(part))) return NOTHING;
+        if (!c.entryUrl) return null;
+        c.notes.add("An isolated HTML block only works on the website, so the email links to it there.");
+        const label = "View this part on the website";
+        return { html: linkCard("", label, c.entryUrl, c.theme), text: `${label}: ${c.entryUrl}` };
+    }
+    if (!str(block.html)) return NOTHING;
+    const result = renderHtml(str(block.html), c);
+    c.notes.add(
+        result.html
+            ? "HTML blocks use the email's own styles, so they can look different from the website."
+            : "An HTML block has nothing that email can show, so it is left out.",
+    );
+    return result;
+};
 
 const RENDERERS: Record<string, BlockRenderer> = {
     image: renderImage,
@@ -322,37 +352,23 @@ const RENDERERS: Record<string, BlockRenderer> = {
     file: renderFile,
     columns: renderColumns,
     cover: renderCover,
+    ...Object.fromEntries(Object.keys(PLUGIN_EMBEDS).map((type) => [type, renderPluginEmbed])),
 };
 
 // ---------------------------------------------------------------------------
 // Text
 // ---------------------------------------------------------------------------
 
-function headingStyles(t: Theme): Record<string, { tag: string; style: string }> {
-    const h2 = { tag: "h2", style: `margin:24px 0 12px;${F}font-size:22px;line-height:1.3;color:${t.head};` };
-    const h3 = { tag: "h3", style: `margin:20px 0 10px;${F}font-size:18px;line-height:1.35;color:${t.head};` };
-    const h4 = { tag: "h4", style: `margin:16px 0 8px;${F}font-size:16px;line-height:1.4;color:${t.head};` };
-    return { h1: h2, h2, h3, h4, h5: h4, h6: h4 };
-}
-
 function alignStyle(block: Block): string {
     const { textAlign } = block;
     return textAlign === "center" || textAlign === "right" || textAlign === "justify" ? `text-align:${textAlign};` : "";
 }
 
-const quoteText = (text: string) =>
-    text
-        .split("\n")
-        .map((line) => (line ? `> ${line}` : ">"))
-        .join("\n");
-
 function renderText(block: Block, c: RenderContext): Rendered {
     const inline = renderInline(block.children, block.markDefs, c);
     if (inline.text.trim() === "") return NOTHING;
-    const headings = headingStyles(c.theme);
-    const heading = typeof block.style === "string" && Object.hasOwn(headings, block.style) ? headings[block.style] : null;
-    const html = heading
-        ? `<${heading.tag} class="em-head" style="${heading.style}${alignStyle(block)}">${inline.html}</${heading.tag}>`
+    const html = isHeading(block.style)
+        ? heading(block.style, inline.html, c.theme, alignStyle(block))
         : paragraph(inline.html, c.theme, alignStyle(block));
     return { html, text: inline.text };
 }
@@ -370,17 +386,7 @@ function renderQuote(blocks: Block[], c: RenderContext): Rendered {
             `<p class="em-text" style="margin:${index === paragraphs.length - 1 ? "0" : "0 0 12px"};${style}${align}">${html}</p>`,
     );
     return {
-        html: wrap(
-            inner.join(""),
-            [
-                `<table ${LAYOUT_TABLE}><tr><td style="border-left:3px solid ${t.quoteBorder};padding:4px 0 4px 16px;">`,
-                '</td></tr><tr><td height="16" style="font-size:1px;line-height:16px;mso-line-height-rule:exactly;">&nbsp;</td></tr></table>',
-            ],
-            [
-                `<blockquote class="em-text em-rule" style="margin:0 0 16px;padding:4px 0 4px 16px;border-left:3px solid ${t.quoteBorder};">`,
-                "</blockquote>",
-            ],
-        ),
+        html: quoteBox(inner.join(""), t),
         text: quoteText(paragraphs.map((p) => p.text).join("\n\n")),
     };
 }

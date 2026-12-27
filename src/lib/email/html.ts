@@ -47,6 +47,17 @@ export function safeUrl(href: unknown, base: string): string | null {
     }
 }
 
+/** Where a link leads. A link to a heading on the same page has to open that page, as the email has no such place. */
+export function linkUrl(href: unknown, c: RenderContext): string | null {
+    const fragment = str(href).startsWith("#");
+    if (fragment && (str(href) === "#" || !c.entryUrl)) return null;
+    return safeUrl(href, fragment && c.entryUrl ? c.entryUrl : c.siteUrl);
+}
+
+/** A link in the plain-text version. */
+export const linkText = (text: string, href: string) =>
+    href.replace(/^(mailto|tel):/, "") === text ? text : `${text} (${href})`;
+
 /** Like safeUrl, but only for something a browser can load. */
 export function webUrl(href: unknown, base: string): string | null {
     const url = safeUrl(href, base);
@@ -92,3 +103,22 @@ export function mediaUrl(value: unknown, siteUrl: string): string | null {
     // Imported content can hold the image address itself as the reference.
     return webUrl(/^(https?:\/)?\//.test(id) ? id : `${MEDIA_FILE_PATH}${encodeURIComponent(id)}`, siteUrl);
 }
+
+/** The address of an image, noting formats classic Outlook cannot be relied on to show. */
+export function imageUrl(value: unknown, c: RenderContext): string | null {
+    const src = mediaUrl(value, c.siteUrl);
+    if (src && /\.(webp|avif|svg)$/i.test(new URL(src).pathname)) {
+        c.notes.add("Classic Outlook for Windows may leave WebP, AVIF and SVG images blank. JPG and PNG work everywhere.");
+    }
+    return src;
+}
+
+export function imageText(alt: string, href?: string | null): string {
+    return `${alt ? `[Image: ${alt}]` : "[Image]"}${href ? ` (${href})` : ""}`;
+}
+
+export const quoteText = (text: string) =>
+    text
+        .split("\n")
+        .map((line) => (line ? `> ${line}` : ">"))
+        .join("\n");

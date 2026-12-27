@@ -1,6 +1,6 @@
-import { escapeHtml, records, safeUrl, type RenderContext, type Rendered } from "./html.js";
+import { escapeHtml, linkText, linkUrl, records, type RenderContext, type Rendered } from "./html.js";
 
-const MARK_TAGS: Record<string, [open: string, close: string]> = {
+export const MARK_TAGS: Record<string, [open: string, close: string]> = {
     strong: ["<strong>", "</strong>"],
     em: ["<em>", "</em>"],
     underline: ["<u>", "</u>"],
@@ -24,15 +24,17 @@ export function renderInline(children: unknown, markDefs: unknown, c: RenderCont
         for (const mark of Array.isArray(span.marks) ? span.marks : []) {
             const def = defs.find((d) => d._key === mark);
             if (def) {
-                if (def._type === "link") href = safeUrl(def.href, c.siteUrl);
+                if (def._type === "link") href = linkUrl(def.href, c);
             } else if (typeof mark === "string" && Object.hasOwn(MARK_TAGS, mark)) {
                 const [open, close] = MARK_TAGS[mark];
+                // Resend fills in {{{placeholders}}}; code should show them as written.
+                if (mark === "code") piece = piece.replace(/\{/g, "&#123;");
                 piece = `${open}${piece}${close}`;
             }
         }
         if (href) {
             html += `<a href="${escapeHtml(href)}" class="em-link" style="color:${c.theme.accent};text-decoration:underline;">${piece}</a>`;
-            text += href.replace(/^(mailto|tel):/, "") === span.text ? span.text : `${span.text} (${href})`;
+            text += linkText(span.text, href);
         } else {
             html += piece;
             text += span.text;

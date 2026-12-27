@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import emdashComponentsSource from "../node_modules/emdash/src/components/index.ts?raw";
 import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "../src/lib/sample";
-import { modernView } from "./views";
+import { modernView, outlookView } from "./views";
 
 type Json = Record<string, unknown>;
 
@@ -71,11 +71,10 @@ const EXAMPLES: Record<string, { block: Json; html: string; text: string }> = {
     },
     cover: { block: { backgroundImage: "/c.jpg", content: [p("Over")] }, html: ">Over</p>", text: "Over" },
     file: { block: { url: "/files/My%20report.pdf" }, html: "Download My report.pdf", text: "Download My report.pdf:" },
+    htmlBlock: { block: { html: "<p>Raw <b>markup</b></p>" }, html: "Raw <strong>markup</strong>", text: "Raw markup" },
     pullquote: { block: { text: "Wow", citation: "Sam" }, html: "&mdash; Sam", text: "> Wow\n> — Sam" },
 };
 
-/** Raw HTML can hold anything, so the email deliberately stops there. */
-const STOPS_THE_EMAIL = ["htmlBlock"];
 /** Only exists while EmDash renders a page; it is never stored. */
 const NOT_STORED = ["blockquoteGroup"];
 
@@ -89,7 +88,7 @@ describe("block coverage", () => {
 
     it("knows what to do with every block the installed EmDash can render", () => {
         expect(types.length).toBeGreaterThan(10);
-        expect([...types].sort()).toEqual([...Object.keys(EXAMPLES), ...STOPS_THE_EMAIL, ...NOT_STORED].sort());
+        expect([...types].sort()).toEqual([...Object.keys(EXAMPLES), ...NOT_STORED].sort());
     });
 
     it.each(Object.entries(EXAMPLES))("renders %s and carries on", (type, { block, html, text }) => {
@@ -101,11 +100,59 @@ describe("block coverage", () => {
         expect(result.html).not.toContain("Continue reading");
     });
 
-    it.each(["htmlBlock", "someCustomBlock"])("stops at %s and links to the entry", (type) => {
+    it("stops at another plugin's block, links to the entry and says so", () => {
+        const type = "someCustomBlock";
         const result = render([p("before"), { _type: type, html: "<p>x</p>" }, p("after")]);
         expect(result.html).toContain("Continue reading on the web");
         expect(result.html).not.toContain(">after</p>");
         expect(result.warnings.join(" ")).toContain(type);
+    });
+});
+
+describe("other things an editor can add", () => {
+    const EMBEDS: [string, string, string][] = [
+        ["youtube", "dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"],
+        ["youtube", "https://youtu.be/dQw4w9WgXcQ", "https://youtu.be/dQw4w9WgXcQ"],
+        ["vimeo", "76979871", "https://vimeo.com/76979871"],
+        ["tweet", "https://x.com/a/status/1", "https://x.com/a/status/1"],
+        ["bluesky", "https://bsky.app/profile/a/post/b", "https://bsky.app/profile/a/post/b"],
+        ["mastodon", "https://mastodon.social/@a/1", "https://mastodon.social/@a/1"],
+        ["linkPreview", "https://example.org/page", "https://example.org/page"],
+        ["gist", "https://gist.github.com/a/1", "https://gist.github.com/a/1"],
+    ];
+    it.each(EMBEDS)("links to a %s embed (%s) and carries on", (type, id, href) => {
+        const { html, errors } = render([p("before"), { _type: type, id }, p("after")]);
+        expect(errors).toEqual([]);
+        expect(html).toContain(`href="${href}"`);
+        expect(html).toContain(">after</p>");
+    });
+
+    it("leaves out an embed or file without an address, says so, and carries on", () => {
+        for (const block of [{ _type: "iframe", src: "" }, { _type: "embed" }, { _type: "file", url: "javascript:x" }, { _type: "tweet", id: "" }]) {
+            const { html, warnings } = render([p("before"), block, p("after")]);
+            expect(html).toContain(">after</p>");
+            expect(warnings.join(" ")).toContain("without a valid web address");
+        }
+    });
+
+    it("opens a link to a heading on the page itself, as the email has no such place", () => {
+        const jump = { ...p(""), children: [span("Jump", ["l"])], markDefs: [{ _key: "l", _type: "link", href: "#dates" }] };
+        expect(render([jump]).html).toContain(`href="${ENTRY}#dates"`);
+        expect(render([jump], null).html).not.toContain("#dates");
+    });
+
+    it("gives each heading level its own size", () => {
+        const { html } = render(["h1", "h2", "h3", "h4", "h5", "h6"].map((style) => p(style, { style })));
+        const sizes = ["h1", "h2", "h3", "h4", "h5", "h6"].map((name) => new RegExp(`font-size:(\\d+)px[^>]*>${name}<`).exec(html)?.[1]);
+        expect(sizes).toEqual(["26", "22", "18", "16", "15", "14"]);
+    });
+
+    it("puts buttons beside each other when that was chosen and they fit", () => {
+        const buttons = [{ text: "One", url: "/1" }, { text: "Two", url: "/2" }];
+        const beside = (block: Json) => render([{ _type: "buttons", ...block }]).html.includes("display:inline-block;vertical-align:top");
+        expect(beside({ buttons })).toBe(true);
+        expect(beside({ buttons, layout: "vertical" })).toBe(false);
+        expect(beside({ buttons: buttons.map((b) => ({ ...b, text: "A label far too long for two of them in a row" })) })).toBe(false);
     });
 });
 
@@ -217,6 +264,29 @@ describe("images", () => {
         expect(seeded.html).toContain(`${SITE}/_emdash/api/media/file/x/y%20z.png`);
         const external = render([{ _type: "image", asset: { _ref: "abc", provider: "cloudflare-images" } }]);
         expect(external.errors.join(" ")).toContain("no public URL");
+    });
+
+    it("swaps in the dark version of an image in dark mode, except in classic Outlook", () => {
+        const block = { _type: "image", asset: media("a.png"), alt: "Alt", link: { href: "/x" }, darkVariant: { asset: media("dark.png") } };
+        for (const alignment of [undefined, "left", "center", "wide"]) {
+            const { html, text, errors } = render([{ ...block, alignment }]);
+            expect(errors).toEqual([]);
+            const link = /<a href="https:\/\/example\.com\/x"[^>]*>(.*?)<\/a>/s.exec(modernView(html))?.[1] ?? "";
+            expect(link).toMatch(/a\.png"[^>]*class="em-light" style="display:block;/);
+            expect(link).toMatch(/dark\.png"[^>]*class="em-dark" style="display:none;/);
+            expect(outlookView(html)).toContain("a.png");
+            expect(outlookView(html)).not.toContain("dark.png");
+            expect(text.match(/\[Image: Alt\]/g)).toHaveLength(1);
+        }
+    });
+
+    it("keeps showing the image in dark mode when its dark version has no address", () => {
+        for (const darkVariant of [null, {}, { asset: {} }, { asset: { _ref: "abc", provider: "cloudflare-images" } }]) {
+            const { html, errors } = render([{ _type: "image", asset: media("a.png"), alt: "Alt", darkVariant }]);
+            expect(errors).toEqual([]);
+            expect(html).toContain("a.png");
+            expect(html).not.toContain('class="em-light"');
+        }
     });
 
     it("lays a gallery out two to a row", () => {

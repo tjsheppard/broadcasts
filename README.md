@@ -6,6 +6,8 @@ reviewed and approved the exact email. Unofficial; not affiliated with Resend.
 
 ## Setup
 
+Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per request to send a broadcast.
+
 1. Create a Resend API key (Full access, or one that can read segments and topics and send
    broadcasts). A sending-only key will be rejected with a clear message.
 2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
@@ -44,8 +46,8 @@ saved choice, and on **Edit** otherwise.
   - **Schedule broadcast**, on a scheduled entry, sends the email when the entry publishes. **Unschedule** takes
     it off again.
   - **Send broadcast now**, on a published entry, sends it straight away.
-- The full entry is always sent. At the first block that cannot be rendered in email (raw HTML, custom
-  components) the email stops and shows a **Continue reading on the web** button.
+- The full entry is always sent. At the first block that cannot be rendered in email (another plugin's
+  custom block) the email stops and shows a **Continue reading on the web** button.
 - The **Overview** tab of **Broadcasts** lists what needs attention, what is scheduled and what was sent.
 
 ### Safety rules
@@ -74,11 +76,14 @@ sent again if re-published.
 
 ## Limits
 
-- The email supports every block in EmDash's editor except raw HTML, plus the blocks that WordPress
-  imports create. Left- and right-aligned images wrap the text beside them on desktop and stack on mobile.
+- The email supports every block in EmDash's editor, the blocks that WordPress imports create, and those of
+  EmDash's own Embeds plugin. Left- and right-aligned images wrap the text beside them on desktop and stack on mobile.
+- An image's dark version replaces it in email apps that support dark-mode styles. Others show the light one.
 - Some blocks are simplified, and the panel says so before approval: videos and embeds become links,
   columns are stacked, and cover text sits below its image.
-- Raw HTML and custom blocks end the email with the **Continue reading on the web** button, or are left
+- HTML blocks keep their text, links, lists, tables and images, but take on the email's own styles. An isolated
+  HTML block runs its own styles and scripts, which no email app allows, so it becomes a link to the entry.
+- Custom blocks from other plugins end the email with the **Continue reading on the web** button, or are left
   out when the entry has no public URL.
 - Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
   and layout with square corners, Arial, and no dark-mode colours of our own.

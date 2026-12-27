@@ -12,6 +12,9 @@
 	"author": { "name": "Tom Sheppard" },
 	"security": { "email": "sheppardnexus@gmail.com" },
 
+	// EmDash 1.5.0 raised the calls a sandboxed plugin may make per request from 10 to 30. Sending needs about 18.
+	"release": { "requires": { "env:emdash": ">=1.5.0" } },
+
 	// Trust contract — what runtime APIs the plugin asks for.
 	// Changing these between releases requires a version bump because
 	// installed users have consented to the old contract.

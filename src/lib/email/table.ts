@@ -1,6 +1,6 @@
 import { isRecord, positiveNumber, records, type RenderContext, type Rendered } from "./html.js";
 import { renderInline } from "./inline.js";
-import { F, spaced } from "./parts.js";
+import { spaced, tableCell, tableHtml } from "./parts.js";
 
 /** From this many columns a table gets tight on a phone. */
 const WIDE_TABLE_COLUMNS = 5;
@@ -32,7 +32,6 @@ function columnShares(cells: unknown[]): number[] | null {
 }
 
 export function renderTable(block: Record<string, unknown>, c: RenderContext): Rendered {
-    const { theme: t } = c;
     const rows = records(block.rows);
     const firstRow = rows.findIndex((row) => cellsOf(row).length > 0);
     if (firstRow < 0) return { html: "", text: "" };
@@ -65,11 +64,8 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
                 colspan > 1 ? ` colspan="${colspan}"` : "",
                 rowspan > 1 ? ` rowspan="${rowspan}"` : "",
                 shares && rowIndex === firstRow ? ` width="${shares[cellIndex]}%"` : "",
-                header ? ` bgcolor="${t.page}"` : "",
             ].join("");
-            const tag = header ? "th" : "td";
-            const look = header ? `background:${t.page};font-weight:600;color:${t.head};` : `color:${t.text};`;
-            return `<${tag}${attributes} align="${align}" valign="top" class="${header ? "em-shade em-head" : "em-text"} em-rule" style="border:1px solid ${t.rule};padding:8px 12px;${F}font-size:15px;line-height:1.5;text-align:${align};word-break:break-word;${look}">${content.html || "&nbsp;"}</${tag}>`;
+            return tableCell(content.html, c.theme, { header, align, attributes });
         });
         columns = Math.max(columns, rowColumns);
         html.push(`<tr>${cells.join("")}</tr>`);
@@ -81,10 +77,7 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
         c.notes.add(`A table with ${columns} columns may look cramped on phones.`);
     }
     return {
-        html: spaced(
-            `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">${html.join("")}</table>`,
-            "0 0 16px",
-        ),
+        html: spaced(tableHtml(html.join("")), "0 0 16px"),
         text: text.join("\n"),
     };
 }

@@ -1,5 +1,6 @@
 import type { RenderContext, Rendered } from "./html.js";
 import { renderInline } from "./inline.js";
+import type { Theme } from "../palette.js";
 import { bodyText } from "./parts.js";
 
 interface List {
@@ -77,23 +78,27 @@ function firstNumber(list: List, c: RenderContext, nestedCounts: Map<string, num
     return list.base + count;
 }
 
+export const listItemHtml = (html: string) => `<li style="margin:0 0 6px;">${html}</li>`;
+
+export function listHtml(ordered: boolean, start: number, items: string, nested: boolean, t: Theme): string {
+    const tag = ordered ? "ol" : "ul";
+    // Indented by margin, not padding: classic Outlook ignores the padding of lists.
+    const margin = nested ? "6px 0 0 24px" : "0 0 16px 24px";
+    return `<${tag}${start === 1 ? "" : ` start="${start}"`} class="em-text" style="margin:${margin};padding:0;${bodyText(t)}">${items}</${tag}>`;
+}
+
 function renderList(list: List, c: RenderContext, nestedCounts: Map<string, number>, depth = 0): Rendered {
     const start = list.ordered ? firstNumber(list, c, nestedCounts) : 1;
-    const tag = list.ordered ? "ol" : "ul";
-    const startAttribute = start === 1 ? "" : ` start="${start}"`;
-    // Indented by margin, not padding: classic Outlook ignores the padding of lists.
-    const margin = depth === 0 ? "0 0 16px 24px" : "6px 0 0 24px";
-
     const html: string[] = [];
     const text: string[] = [];
     list.items.forEach((item, index) => {
         const nested = item.lists.map((child) => renderList(child, c, nestedCounts, depth + 1));
-        html.push(`<li style="margin:0 0 6px;">${item.content.html}${nested.map((n) => n.html).join("")}</li>`);
+        html.push(listItemHtml(`${item.content.html}${nested.map((n) => n.html).join("")}`));
         const marker = list.ordered ? `${start + index}.` : "-";
         text.push(`${"  ".repeat(depth)}${marker} ${item.content.text}`, ...nested.map((n) => n.text));
     });
     return {
-        html: `<${tag}${startAttribute} class="em-text" style="margin:${margin};padding:0;${bodyText(c.theme)}">${html.join("")}</${tag}>`,
+        html: listHtml(list.ordered, start, html.join(""), depth > 0, c.theme),
         text: text.join("\n"),
     };
 }
