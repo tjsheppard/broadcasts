@@ -23,6 +23,8 @@ export interface Settings {
     baseColor: string;
     /** Tailwind colour name (see palette.ts) for links and the button. */
     accentColor: string;
+    /** Name of the font for the whole email (see palette.ts). */
+    font: string;
     /** Replaces the default "you are receiving this because" footer line when set. */
     footerText: string;
     showReadOnline: boolean;

@@ -5,7 +5,7 @@ import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, toEntry } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
-import { isAccentColor, isBaseColor } from "./palette.js";
+import { isAccentColor, isBaseColor, isFont } from "./palette.js";
 import { describeResendError } from "./resend.js";
 import { renderSample } from "./sample.js";
 import { clientFor, loadAudience, loadSettings, resetChoices } from "./settings.js";
@@ -193,12 +193,15 @@ async function saveBranding(ctx: PluginContext, values: Record<string, unknown>)
     }
     const accentColor = str(values.accent_color, 20);
     const baseColor = str(values.base_color, 20);
+    const font = str(values.font, 20);
     if (accentColor && !isAccentColor(accentColor)) return fail("Choose an accent colour from the list.");
     if (baseColor && !isBaseColor(baseColor)) return fail("Choose a base colour from the list.");
+    if (font && !isFont(font)) return fail("Choose a font from the list.");
 
     await ctx.settings.set("logoUrl", logoUrl);
     if (accentColor) await ctx.settings.set("accentColor", accentColor);
     if (baseColor) await ctx.settings.set("baseColor", baseColor);
+    if (font) await ctx.settings.set("font", font);
     return ok("Branding saved.");
 }
 

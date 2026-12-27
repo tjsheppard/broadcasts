@@ -220,12 +220,12 @@ describe("template options", () => {
 
     it("uses the accent colour for links and the button, with readable button text", () => {
         const yellow = renderEmail(input({ accentColor: "yellow", fields: cut })).html;
-        expect(yellow).toContain('bgcolor="#d08700"');
+        expect(yellow).toContain('bgcolor="#fdc700"');
         expect(yellow).toMatch(/font-weight:600;color:#18181b;/);
         const blue = renderEmail(input({ accentColor: "blue", fields: cut })).html;
         expect(blue).toContain('bgcolor="#155dfc"');
         expect(blue).toMatch(/font-weight:600;color:#ffffff;/);
-        expect(renderEmail(input({ accentColor: "rose" })).html).toContain("color:#ec003f;text-decoration:underline");
+        expect(renderEmail(input({ accentColor: "rose" })).html).toContain("color:#c70036;text-decoration:underline");
     });
 
     it("uses a lighter accent for links in dark mode", () => {

@@ -1,6 +1,6 @@
 import type { PluginContext } from "emdash/plugin";
 import { http } from "./ctx.js";
-import { DEFAULT_ACCENT, DEFAULT_BASE, isAccentColor, isBaseColor } from "./palette.js";
+import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, isAccentColor, isBaseColor, isFont } from "./palette.js";
 import { createResendClient, type ResendClient } from "./resend.js";
 import type {
     AudienceLists,
@@ -25,6 +25,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const senderAddress = stored.get("senderAddress") as string | undefined;
     const accentColor = stored.get("accentColor");
     const baseColor = stored.get("baseColor");
+    const font = stored.get("font");
     const footerText = stored.get("footerText") as string | undefined;
     const showReadOnline = stored.get("showReadOnline");
     const choicesResetAt = stored.get("choicesResetAt");
@@ -40,6 +41,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         senderAddress: senderAddress ?? "",
         accentColor: isAccentColor(accentColor) ? accentColor : DEFAULT_ACCENT,
         baseColor: isBaseColor(baseColor) ? baseColor : DEFAULT_BASE,
+        font: isFont(font) ? font : DEFAULT_FONT,
         footerText: footerText ?? "",
         showReadOnline: showReadOnline !== false,
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,

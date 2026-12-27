@@ -1,6 +1,6 @@
 import { renderBlocks } from "./email/blocks.js";
 import { escapeHtml, safeUrl, type RenderContext } from "./email/html.js";
-import { button, exceptOutlook, F, LAYOUT_TABLE, outlookOnly } from "./email/parts.js";
+import { button, exceptOutlook, LAYOUT_TABLE, outlookOnly } from "./email/parts.js";
 import type { EntryFields } from "./fields.js";
 import { resolveTheme, type Theme } from "./palette.js";
 
@@ -29,6 +29,8 @@ export interface RenderInput {
     baseColor?: string;
     /** Tailwind colour name for links and the button; unknown or absent means the default. */
     accentColor?: string;
+    /** Name of the font (see palette.ts); unknown or absent means the default. */
+    font?: string;
     /** Replaces the default footer reason line when non-empty. */
     footerText?: string;
     /** Show the "Read this on the web" link. Defaults to true. */
@@ -77,6 +79,7 @@ function darkModeCss(t: Theme): string {
 .em-head{color:${t.dark.head}!important}
 .em-muted,.em-muted a{color:${t.dark.muted}!important}
 .em-link{color:${t.dark.accent}!important}
+.em-outline{border-color:${t.dark.accent}!important}
 .em-rule{border-color:${t.dark.rule}!important}
 .em-light{display:none!important}
 .em-dark{display:block!important}
@@ -87,10 +90,10 @@ function darkModeCss(t: Theme): string {
  * Classic Outlook falls back to Times New Roman when it does not know the first font of a list, and scales
  * images by the screen's zoom level unless told the resolution.
  */
-const OUTLOOK_HEAD = outlookOnly(`
+const outlookHead = (t: Theme) => outlookOnly(`
 <style>
 table{border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt}
-td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:Arial,sans-serif!important}
+td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:${t.outlookFont}!important}
 .em-code,.em-code span{font-family:Consolas,'Courier New',monospace!important}
 </style>
 <xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml>
@@ -106,7 +109,7 @@ function logo(src: string, alt: string): string {
 
 export function renderEmail(input: RenderInput): RenderResult {
     const { fields, entryUrl, siteUrl } = input;
-    const theme = resolveTheme(input.baseColor, input.accentColor);
+    const theme = resolveTheme(input.baseColor, input.accentColor, input.font);
     const showReadOnline = input.showReadOnline !== false;
     const showSubject = input.showSubject === true;
     const errors: string[] = [];
@@ -150,7 +153,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     const cta = entryUrl && body.truncated ? button("Continue reading on the web", entryUrl, theme) : "";
     const readOnline =
         entryUrl && showReadOnline && !body.truncated
-            ? `<p class="em-muted" style="margin:0 0 8px;${F}font-size:13px;color:${theme.muted};"><a href="${escapeHtml(entryUrl)}" style="color:${theme.muted};">Read this on the web</a></p>`
+            ? `<p class="em-muted" style="margin:0 0 8px;${theme.font}font-size:13px;color:${theme.muted};"><a href="${escapeHtml(entryUrl)}" style="color:${theme.muted};">Read this on the web</a></p>`
             : "";
 
     const hiddenPreheader = input.preheader
@@ -160,15 +163,15 @@ export function renderEmail(input: RenderInput): RenderResult {
     const siteLink = safeUrl(siteUrl, siteUrl);
     const brand = input.logoUrl
         ? logo(input.logoUrl, input.siteName)
-        : `<span class="em-head" style="${F}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`;
+        : `<span class="em-head" style="${theme.font}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`;
     const header = siteLink
         ? `<a href="${escapeHtml(siteLink)}" style="text-decoration:none;">${brand}</a>`
         : brand;
 
     const subjectRow = showSubject
         ? `<tr><td style="padding:20px 32px 8px;">
-<h1 class="em-head" style="margin:0 0 8px;${F}font-size:28px;line-height:1.25;color:${theme.head};">${escapeHtml(input.subject)}</h1>${input.preheader
-            ? `\n<p class="em-muted" style="margin:0;${F}font-size:18px;line-height:1.5;color:${theme.muted};">${escapeHtml(input.preheader)}</p>`
+<h1 class="em-head" style="margin:0 0 8px;${theme.font}font-size:28px;line-height:1.25;color:${theme.head};">${escapeHtml(input.subject)}</h1>${input.preheader
+            ? `\n<p class="em-muted" style="margin:0;${theme.font}font-size:18px;line-height:1.5;color:${theme.muted};">${escapeHtml(input.preheader)}</p>`
             : ""
         }
 </td></tr>
@@ -207,9 +210,9 @@ ${darkModeCss(theme)}
 .em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}
 }
 </style>
-${OUTLOOK_HEAD}
+${outlookHead(theme)}
 </head>
-<body class="em-bg" bgcolor="${theme.page}" style="margin:0;padding:0;background:${theme.page};${F}">
+<body class="em-bg" bgcolor="${theme.page}" style="margin:0;padding:0;background:${theme.page};${theme.font}">
 ${hiddenPreheader}
 <table ${LAYOUT_TABLE} class="em-bg" width="100%" bgcolor="${theme.page}" style="background:${theme.page};">
 <tr><td align="center" style="padding:24px 12px;">
@@ -223,7 +226,7 @@ ${body.html}
 ${cta}
 ${readOnline}
 </td></tr>
-<tr><td class="em-muted em-rule" style="padding:16px 32px 28px;border-top:1px solid ${theme.rule};${F}font-size:12px;line-height:1.5;color:${theme.muted};">
+<tr><td class="em-muted em-rule" style="padding:16px 32px 28px;border-top:1px solid ${theme.rule};${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
 ${addressHtml}${footerReasonHtml}<br>
 <a href="${UNSUBSCRIBE_PLACEHOLDER}" style="color:${theme.muted};">Unsubscribe</a>
 </td></tr>

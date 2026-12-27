@@ -25,7 +25,6 @@ import {
     codeBox,
     CONTENT_WIDTH,
     divider,
-    F,
     heading,
     image,
     isHeading,
@@ -233,11 +232,11 @@ const renderPullquote: BlockRenderer = (block, c) => {
     const citation = str(block.citation);
     if (!quote) return NOTHING;
     const source = citation
-        ? `<p class="em-muted" style="margin:8px 0 0;${F}font-size:14px;line-height:1.5;text-align:center;color:${t.muted};">&mdash; ${escapeHtml(citation)}</p>`
+        ? `<p class="em-muted" style="margin:8px 0 0;${t.font}font-size:14px;line-height:1.5;text-align:center;color:${t.muted};">&mdash; ${escapeHtml(citation)}</p>`
         : "";
     return {
         html: spaced(
-            `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-rule" align="center" style="border-top:2px solid ${t.quoteBorder};border-bottom:2px solid ${t.quoteBorder};padding:18px 16px;"><p class="em-head" style="margin:0;${F}font-size:20px;line-height:1.45;font-style:italic;text-align:center;color:${t.head};">${escapeHtml(quote).replace(/\n/g, "<br>")}</p>${source}</td></tr></table>`,
+            `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-rule" align="center" style="border-top:2px solid ${t.quoteBorder};border-bottom:2px solid ${t.quoteBorder};padding:18px 16px;"><p class="em-head" style="margin:0;${t.font}font-size:20px;line-height:1.45;font-style:italic;text-align:center;color:${t.head};">${escapeHtml(quote).replace(/\n/g, "<br>")}</p>${source}</td></tr></table>`,
             "8px 0 24px",
         ),
         text: `${quoteText(quote)}${citation ? `\n> — ${citation}` : ""}`,
@@ -309,7 +308,7 @@ const renderBreak: BlockRenderer = (block, c) => {
     if (block.style === "space") return { html: '<div style="clear:both;height:32px;line-height:32px;mso-line-height-rule:exactly;">&nbsp;</div>', text: "", decoration: true };
     if (block.style === "dots") {
         return {
-            html: `<p class="em-muted" style="clear:both;margin:24px 0;${F}font-size:16px;line-height:1.6;text-align:center;color:${c.theme.muted};">&bull; &bull; &bull;</p>`,
+            html: `<p class="em-muted" style="clear:both;margin:24px 0;${c.theme.font}font-size:16px;line-height:1.6;text-align:center;color:${c.theme.muted};">&bull; &bull; &bull;</p>`,
             text: "* * *",
             decoration: true,
         };

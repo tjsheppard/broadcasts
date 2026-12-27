@@ -3,7 +3,7 @@ import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
-import { ACCENT_OPTIONS, BASE_OPTIONS } from "./palette.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS } from "./palette.js";
 import { describeResendError, type ResendClient } from "./resend.js";
 import { loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
@@ -145,7 +145,7 @@ function appearanceRows(settings: Settings, siteName: string, userEmail: string 
     return [
         row(
             "Branding",
-            "Your logo sits at the top of every email. Without one, your site name is shown. The base colour is for backgrounds, text and borders. The accent colour is for links and buttons.",
+            "Your logo sits at the top of every email. Without one, your site name is shown. The base colour is for backgrounds, text and borders. The accent colour is for links and buttons. Every choice stays readable in light and dark mode.",
             form("branding", "save_branding", "Save branding", [
                 {
                     type: "text_input",
@@ -156,6 +156,7 @@ function appearanceRows(settings: Settings, siteName: string, userEmail: string 
                 },
                 { type: "select", action_id: "base_color", label: "Base colour", options: BASE_OPTIONS, initial_value: settings.baseColor },
                 { type: "select", action_id: "accent_color", label: "Accent colour", options: ACCENT_OPTIONS, initial_value: settings.accentColor },
+                { type: "select", action_id: "font", label: "Font", options: FONT_OPTIONS, initial_value: settings.font },
             ]),
         ),
         row(

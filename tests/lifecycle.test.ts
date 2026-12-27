@@ -530,7 +530,7 @@ describe("admin pages", () => {
 
 	it("saves the branding and footer, and rejects an unknown colour", async () => {
 		host = await createEnv();
-		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald" });
+		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald", font: "serif" });
 		expect(branding.toast?.type).toBe("success");
 		const footer = await host.admin.submit("/overview", "save_footer", {
 			footer_text: "Custom footer",
@@ -538,6 +538,7 @@ describe("admin pages", () => {
 		});
 		expect(footer.toast?.type).toBe("success");
 		expect(await host.inspect.setting("baseColor")).toBe("stone");
+		expect(await host.inspect.setting("font")).toBe("serif");
 		expect(await host.inspect.setting("accentColor")).toBe("emerald");
 		expect(await host.inspect.setting("footerText")).toBe("Custom footer");
 		expect(await host.inspect.setting("showReadOnline")).toBe(false);
@@ -554,7 +555,7 @@ describe("admin pages", () => {
 			Overview: [],
 			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
 			Collections: ["collections", "title", "excerpt", "body"],
-			Appearance: ["logo_url", "base_color", "accent_color", "sender_address", "footer_text", "show_read_online", "preview_to"],
+			Appearance: ["logo_url", "base_color", "accent_color", "font", "sender_address", "footer_text", "show_read_online", "preview_to"],
 			Advanced: ["reset_data"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
@@ -621,7 +622,7 @@ describe("admin pages", () => {
 	it("sends a preview email rendered from the saved appearance settings", async () => {
 		host = await createEnv();
 		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
-		await host.admin.submit("/overview", "save_branding", { base_color: "olive", accent_color: "fuchsia" });
+		await host.admin.submit("/overview", "save_branding", { base_color: "olive", accent_color: "fuchsia", font: "serif" });
 		await host.admin.submit("/overview", "save_footer", { footer_text: "Preview footer" });
 
 		const sent = await host.admin.submit("/overview", "send_preview", { preview_to: "me@example.com" });
@@ -633,6 +634,7 @@ describe("admin pages", () => {
 		expect(body.subject).toContain("[Preview]");
 		expect(body.html).toContain("Preview footer");
 		expect(body.html).toContain("#c800de");
+		expect(body.html).toContain("font-family:Georgia");
 
 		const bad = await host.admin.submit("/overview", "send_preview", { preview_to: "nope" });
 		expect(bad.toast?.type).toBe("error");

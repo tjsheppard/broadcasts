@@ -114,6 +114,7 @@ export async function prepare(
         logoUrl: safeUrl(settings.logoUrl, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
+        font: settings.font,
         baseColor: settings.baseColor,
         footerText: settings.footerText,
         showReadOnline: settings.showReadOnline,

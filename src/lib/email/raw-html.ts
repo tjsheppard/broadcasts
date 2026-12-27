@@ -19,7 +19,6 @@ import {
     CONTENT_WIDTH,
     divider,
     exceptOutlook,
-    F,
     heading,
     outlookOnly,
     paragraph,
@@ -271,7 +270,7 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
             if (nested) add(list.html, `\n${list.text}\n`, true);
             else addBlock(list);
         } else if (tag === "figcaption") {
-            addBlock({ html: `<p class="em-muted" style="margin:6px 0 16px;${F}font-size:13px;color:${t.muted};">${html}</p>`, text: inner });
+            addBlock({ html: `<p class="em-muted" style="margin:6px 0 16px;${t.font}font-size:13px;color:${t.muted};">${html}</p>`, text: inner });
         } else {
             const content = tag === "dt" ? `<strong>${html}</strong>` : html;
             addBlock({ html: `<div${tag === "dd" ? ' style="margin:0 0 8px 24px;"' : ""}>${content}</div>`, text: inner });

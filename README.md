@@ -20,8 +20,8 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      be changed.
    - **Appearance**: an optional logo (a PNG or JPG; without one the header shows the site name), a base colour
      for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default
-     Zinc), an accent colour for links and the button (Tailwind Red through Slate; default Blue), the sender's
-     postal address (shown in every email footer; many countries require it), a footer message that replaces the
+     Zinc), an accent colour for links and buttons (Tailwind Red through Slate; default Blue), a sans-serif or serif
+     font (default sans-serif), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the
      default "you subscribed" line, and a toggle for the "Read this on the web" link. Save, then use **Send
      preview email** to receive a sample post containing one of every supported block, so you can check them all
      in an inbox at once. Its placeholder pictures load from placehold.co.

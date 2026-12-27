@@ -1,8 +1,6 @@
 import type { Theme } from "../palette.js";
 import { escapeHtml } from "./html.js";
 
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
-export const F = `font-family:${FONT};`;
 const MONO = "font-family:Consolas,Menlo,'Courier New',monospace;";
 
 /** Width of the body: the 600px card less its side padding. */
@@ -38,7 +36,7 @@ export function spaced(html: string, space: string): string {
 /** Ends the wrapping of text beside an image. Classic Outlook only obeys the old attribute. */
 export const CLEAR_FLOATS = `${outlookOnly('<br clear="all" style="font-size:1px;line-height:1px;">')}<div style="clear:both;"></div>`;
 
-export const bodyText = (t: Theme) => `${F}font-size:16px;line-height:1.6;color:${t.text};`;
+export const bodyText = (t: Theme) => `${t.font}font-size:16px;line-height:1.6;color:${t.text};`;
 
 export function paragraph(html: string, t: Theme, extra = ""): string {
     return `<p class="em-text" style="margin:0 0 16px;${bodyText(t)}${extra}">${html}</p>`;
@@ -52,19 +50,19 @@ export function divider(t: Theme): string {
 
 const HEADING_STYLES: Record<string, { tag: string; style: string }> = {
     // The email's own title is the only <h1>.
-    h1: { tag: "h2", style: `margin:28px 0 12px;${F}font-size:26px;line-height:1.25;` },
-    h2: { tag: "h2", style: `margin:24px 0 12px;${F}font-size:22px;line-height:1.3;` },
-    h3: { tag: "h3", style: `margin:20px 0 10px;${F}font-size:18px;line-height:1.35;` },
-    h4: { tag: "h4", style: `margin:16px 0 8px;${F}font-size:16px;line-height:1.4;` },
-    h5: { tag: "h5", style: `margin:16px 0 8px;${F}font-size:15px;line-height:1.4;` },
-    h6: { tag: "h6", style: `margin:16px 0 8px;${F}font-size:14px;line-height:1.4;` },
+    h1: { tag: "h2", style: "margin:28px 0 12px;font-size:26px;line-height:1.25;" },
+    h2: { tag: "h2", style: "margin:24px 0 12px;font-size:22px;line-height:1.3;" },
+    h3: { tag: "h3", style: "margin:20px 0 10px;font-size:18px;line-height:1.35;" },
+    h4: { tag: "h4", style: "margin:16px 0 8px;font-size:16px;line-height:1.4;" },
+    h5: { tag: "h5", style: "margin:16px 0 8px;font-size:15px;line-height:1.4;" },
+    h6: { tag: "h6", style: "margin:16px 0 8px;font-size:14px;line-height:1.4;" },
 };
 
 export const isHeading = (style: unknown): style is string => typeof style === "string" && Object.hasOwn(HEADING_STYLES, style);
 
 export function heading(level: string, html: string, t: Theme, extra = ""): string {
     const { tag, style } = HEADING_STYLES[level];
-    return `<${tag} class="em-head" style="${style}color:${t.head};${extra}">${html}</${tag}>`;
+    return `<${tag} class="em-head" style="${style}${t.font}color:${t.head};${extra}">${html}</${tag}>`;
 }
 
 export function quoteBox(html: string, t: Theme): string {
@@ -87,17 +85,17 @@ export const tableHtml = (rows: string) =>
 
 export function tableCell(html: string, t: Theme, { header = false, align = "left", attributes = "" }): string {
     const tag = header ? "th" : "td";
-    const look = header ? `background:${t.page};font-weight:600;color:${t.head};` : `color:${t.text};`;
-    return `<${tag}${attributes}${header ? ` bgcolor="${t.page}"` : ""} align="${align}" valign="top" class="${header ? "em-shade em-head" : "em-text"} em-rule" style="border:1px solid ${t.rule};padding:8px 12px;${F}font-size:15px;line-height:1.5;text-align:${align};word-break:break-word;${look}">${html || "&nbsp;"}</${tag}>`;
+    const look = header ? `background:${t.shade};font-weight:600;color:${t.head};` : `color:${t.text};`;
+    return `<${tag}${attributes}${header ? ` bgcolor="${t.shade}"` : ""} align="${align}" valign="top" class="${header ? "em-shade em-head" : "em-text"} em-rule" style="border:1px solid ${t.rule};padding:8px 12px;${t.font}font-size:15px;line-height:1.5;text-align:${align};word-break:break-word;${look}">${html || "&nbsp;"}</${tag}>`;
 }
 
 /** Classic Outlook ignores the padding of the link, so there the cell carries it instead. */
 function buttonTable(label: string, href: string, t: Theme, outline = false): string {
     const cell = outline
-        ? `style="border:1px solid ${t.accent};border-radius:6px;mso-padding-alt:12px 22px;"`
-        : `bgcolor="${t.accent}" style="background:${t.accent};border-radius:6px;mso-padding-alt:12px 22px;"`;
+        ? `class="em-outline" style="border:1px solid ${t.accent};border-radius:6px;mso-padding-alt:12px 22px;"`
+        : `bgcolor="${t.button}" style="background:${t.button};border-radius:6px;mso-padding-alt:12px 22px;"`;
     const link = outline ? 'class="em-link" ' : "";
-    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" ${link}style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${F}font-size:16px;font-weight:600;color:${outline ? t.accent : t.onAccent};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
+    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" ${link}style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.accent : t.onButton};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
 export function button(label: string, href: string, t: Theme, outline = false): string {
@@ -150,7 +148,7 @@ export function image({ src, darkSrc, alt, caption, width, href }: ImageOptions,
         ? `${draw(src, "block", "em-light")}${exceptOutlook(draw(darkSrc, "none", "em-dark"))}`
         : draw(src, "block");
     const captionHtml = caption
-        ? `<p class="em-muted" style="margin:6px 0 0;${F}font-size:13px;color:${t.muted};">${escapeHtml(caption)}</p>`
+        ? `<p class="em-muted" style="margin:6px 0 0;${t.font}font-size:13px;color:${t.muted};">${escapeHtml(caption)}</p>`
         : "";
     return `${href ? `<a href="${escapeHtml(href)}" style="text-decoration:none;">${img}</a>` : img}${captionHtml}`;
 }
@@ -158,7 +156,7 @@ export function image({ src, darkSrc, alt, caption, width, href }: ImageOptions,
 /** A shaded, bordered box. */
 function box(html: string, t: Theme, style: string, extraClass = ""): string {
     return spaced(
-        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-rule em-text${extraClass}" bgcolor="${t.page}" style="background:${t.page};border:1px solid ${t.rule};border-radius:6px;padding:14px 16px;${style}">${html}</td></tr></table>`,
+        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-rule em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};border:1px solid ${t.rule};border-radius:6px;padding:14px 16px;${style}">${html}</td></tr></table>`,
         "0 0 16px",
     );
 }
