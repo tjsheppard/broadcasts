@@ -66,9 +66,7 @@ interface Email {
     choices?: Choice[];
     images?: Picture[];
     texts?: TextField[];
-    /** What stands for the site at the top of the page: the logo, else the icon with the name. The browser tab has the icon. */
-    site?: string;
-    logo?: string;
+    /** The site's icon. Pages from before 0.18.1 have it at the top. */
     icon?: string;
     /** The reader's own address, which is the only one the page can send this email to. */
     sendTo?: string;
@@ -127,8 +125,6 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     if ("problem" in shown) return { ...shown, about: about(ctx, version) };
     const { preview } = shown;
     preview.about = about(ctx, version);
-    preview.site = ctx.site.name;
-    preview.logo ??= settings.logoUrl;
     preview.icon ??= settings.iconUrl;
     preview.sendTo = routeCtx.user?.email;
 
@@ -265,7 +261,6 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
                 ? "Links do not open here."
                 : "Your choices here are not saved. To save them, replace this page with its newer version first. Links do not open here.",
         html: bothModes(render.html),
-        logo: logoUrl,
         icon: iconUrl,
         images: [
             { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither.", value: logoUrl, saved: settings.logoUrl },

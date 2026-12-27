@@ -25,12 +25,10 @@ interface Preview {
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string }>;
 	texts?: Array<{ name: string; value: string; saved: string; placeholder: string }>;
-	site?: string;
-	logo?: string;
 	icon?: string;
 	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
-	about?: { version: string; links: Array<{ label: string; url: string }> };
+	about?: { name: string; version: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -145,9 +143,12 @@ describe("email preview", () => {
 		const missing = await preview({ collection: "posts", entry: "nope", page: "0.15.0" }, editor);
 		expect(missing.problem).toBeDefined();
 		expect(missing.about).toEqual(shown.about);
+		expect(shown.about?.name).toBe("Resend Broadcasts");
 		expect(shown.about?.version).toMatch(/^\d+\.\d+\.\d+$/);
 		expect(shown.about?.links.map((link) => link.label)).toEqual(["Plugin page", "GitHub", "Report a problem"]);
-		const report = new URL(shown.about!.links[2].url);
+		const { page, code, report: reportUrl } = shown.about!;
+		expect(shown.about?.links.map((link) => link.url)).toEqual([page, code, reportUrl]);
+		const report = new URL(reportUrl);
 		expect(report.pathname).toBe("/tjsheppard/resend-broadcasts/issues/new");
 		expect(report.searchParams.get("body")).toContain(`Plugin version: ${shown.about?.version}\nPreview page version: 0.15.0`);
 		// It is posted in public, so it must not name the site.
@@ -277,8 +278,7 @@ describe("brand preview", () => {
 			["logo", FILE, "https://cdn.example.com/old.png"],
 			["icon", "/icon.png", ""],
 		]);
-		// The page shows what is being tried out at its top too.
-		expect(tried).toMatchObject({ site: "Test", logo: FILE, icon: "/icon.png" });
+		expect(tried.icon).toBe("/icon.png");
 		expect(tried.html.light).toContain(`src="https://example.com${FILE}"`);
 		expect(tried.html.light).toContain('src="https://example.com/icon.png"');
 
@@ -290,13 +290,9 @@ describe("brand preview", () => {
 		await save({ ...PICKED, logo: "https://cdn.example.com/old.png", icon: FILE }, admin);
 		expect(await host.inspect.setting("logoUrl")).toBe("https://cdn.example.com/old.png");
 		expect((await preview({}, admin)).icon).toBe(FILE);
-		// Editors see them at the top of the page too.
+		// Older pages show it at the top, to editors too.
 		const id = await createEntry();
-		expect(await preview({ collection: "posts", entry: id }, await user("editor"))).toMatchObject({
-			site: "Test",
-			logo: "https://cdn.example.com/old.png",
-			icon: FILE,
-		});
+		expect((await preview({ collection: "posts", entry: id }, await user("editor"))).icon).toBe(FILE);
 
 		await save({ ...PICKED, logo: "", icon: "" }, admin);
 		expect((await preview({}, admin)).images?.map((image) => image.saved)).toEqual(["", ""]);

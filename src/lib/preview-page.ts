@@ -15,7 +15,8 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.14.0", change: "A button that sends the email you are looking at to your own address, so you can see it in your inbox." },
     { version: "0.15.0", change: "A field for your footer message, which is no longer in the settings, and your media folders when you choose a logo or icon." },
     { version: "0.16.0", change: "The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem." },
-    { version: "0.18.0", change: "Your logo at the top of the page, as in your emails. The buttons to save and to send yourself the email are up there too, always in sight." },
+    { version: "0.18.0", change: "The buttons to save and to send yourself the email are at the top of the page, always in sight." },
+    { version: "0.18.1", change: "The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll, and the top of the page has the name of the plugin and says what the page is for." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -45,20 +46,32 @@ export function isOlder(a: string, b: string): boolean {
 }
 
 export interface About {
+    name: string;
+    /** The address of a square picture, also as `data:`. The page shows it next to the name once there is one. */
+    logo?: string;
     version: string;
+    page: string;
+    code: string;
+    report: string;
+    /** For pages from before 0.18.1, which list the links by name. */
     links: Array<{ label: string; url: string }>;
 }
 
 /** The installed version and where to read more. A report starts with both versions filled in, and nothing about the site. */
 export function about(ctx: PluginContext, page: string): About {
     const { version } = ctx.plugin;
-    const report = new URLSearchParams({ body: `What went wrong?\n\n\n\nPlugin version: ${version}\nPreview page version: ${page}` });
+    const body = new URLSearchParams({ body: `What went wrong?\n\n\n\nPlugin version: ${version}\nPreview page version: ${page}` });
+    const report = `${REPO}/issues/new?${body}`;
     return {
+        name: "Resend Broadcasts",
         version,
+        page: LISTING,
+        code: REPO,
+        report,
         links: [
             { label: "Plugin page", url: LISTING },
             { label: "GitHub", url: REPO },
-            { label: "Report a problem", url: `${REPO}/issues/new?${report}` },
+            { label: "Report a problem", url: report },
         ],
     };
 }

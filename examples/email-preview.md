@@ -57,7 +57,8 @@ If you changed something in your copy, make that change again in the new one.
 | 0.14.0 | A button that sends the email on the page to your own address |
 | 0.15.0 | A field for the footer message, and media folders when you choose a logo or icon. The look of your emails is only set on this page from now on |
 | 0.16.0 | The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem |
-| 0.18.0 | Your logo at the top of the page, as in your emails. Without a logo it is your icon and site name, or only the name. The buttons to save and to send yourself the email moved to the top as well |
+| 0.18.0 | The buttons to save and to send yourself the email are at the top, always in sight, and a message says how it went |
+| 0.18.1 | The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll. The top of the page has the name of the plugin and says what the page is for |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 

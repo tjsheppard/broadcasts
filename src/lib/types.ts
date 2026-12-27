@@ -18,7 +18,7 @@ export interface Settings {
     fromAddress: string;
     replyTo: string;
     logoUrl: string;
-    /** Signs off the email in the footer, or takes the place of a missing logo, and stands for the site in the browser tab of the preview page. */
+    /** Signs off the email in the footer, or takes the place of a missing logo. */
     iconUrl: string;
     senderAddress: string;
     /** Tailwind colour name (see palette.ts) for backgrounds, text and borders. */
