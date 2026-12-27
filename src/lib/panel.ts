@@ -7,7 +7,7 @@ import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js"
 import { previewLink, type Link } from "./preview.js";
 import { prepare, type Prepared, type ResolvedAudience } from "./prepare.js";
 import { describeResendError, type ResendClient } from "./resend.js";
-import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
+import { clientFor, deleteSelection, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
 import {
     approveEntry,
     getCollectionInfo,
@@ -126,6 +126,9 @@ async function runAction(
         case "save":
             return saveChoices(env, values);
 
+        case "reset":
+            return resetChoices(env);
+
         case "revoke":
             await revokeApproval(ctx, collection.slug, entry.id);
             return ok("Broadcast unscheduled.");
@@ -201,6 +204,21 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
     // Changing the choices invalidates any earlier approval.
     await revokeApproval(ctx, collection.slug, entry.id);
     return ok("Broadcast saved.");
+}
+
+/** Forgets what was saved with the Edit form, so the entry follows the defaults again, also when those change. */
+async function resetChoices({ ctx, collection, entry }: PanelEnv): Promise<Toast> {
+    const record = await getRecord(ctx, collection.slug, entry.id);
+    // The button is not there then, but the panel may have been open since before.
+    if (record?.status === "approved" || record?.status === "sending" || record?.status === "sent") {
+        return fail("This broadcast has been scheduled or sent since, so nothing was reset.");
+    }
+    // As with other choices, an earlier approval no longer counts.
+    if (record && !(await revokeApproval(ctx, collection.slug, entry.id))) {
+        return fail("This broadcast changed while it was being reset. Try again.");
+    }
+    await deleteSelection(ctx, collection.slug, entry.id);
+    return ok("This entry uses the defaults again.");
 }
 
 // ---------------------------------------------------------------------------
@@ -299,6 +317,19 @@ function progressView(record: BroadcastRecord, preview: Link[]): Block[] {
 
 const sendsWhen = (at: string | null | undefined) => `Sends when this entry publishes${at ? `, on ${fmtTime(at)}` : ""}.`;
 
+const RESET_BUTTON: Button = {
+    type: "button",
+    action_id: "reset",
+    label: "Reset to defaults",
+    style: "secondary",
+    confirm: {
+        title: "Reset this entry's broadcast?",
+        text: "The segment and topic go back to your defaults, and the subject and preview text to the ones from the entry. The entry itself does not change, and nothing is sent.",
+        confirm: "Reset to defaults",
+        deny: "Cancel",
+    },
+};
+
 /** One form, so nothing is saved until its button is pressed, and nothing can be sent before it is saved. */
 function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, preview: Link[]): Block[] {
     const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved?: string) => ({
@@ -310,14 +341,15 @@ function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, prev
     });
     const { audience, selection } = prep;
     const isGone = audience !== null && !canCancel;
+    const hasChoices = Object.keys(selection).length > 0;
     return [
         ...(isGone
             ? [banner("The segment or topic chosen before no longer exists in Resend. Choose another.", "alert")]
             : []),
         {
             type: "form",
-            // EmDash keeps showing a selected option after it is gone, as its bare id. A new id redraws the form.
-            block_id: isGone ? "choices:gone" : "choices",
+            // EmDash keeps showing what was in the form, also after a reset or when an option is gone. A new id redraws it.
+            block_id: isGone ? "choices:gone" : hasChoices ? "choices" : "choices:defaults",
             fields: [
                 select("segment", "Segment", "Choose a segment", lists.segments, audience?.segmentId),
                 select("topic", "Topic (optional)", "No topic", lists.topics, audience?.topicId),
@@ -348,6 +380,7 @@ function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, prev
             ...(canCancel ? [{ type: "button", action_id: "cancel_edit", label: "Cancel", style: "secondary" } as const] : []),
             { type: "button", action_id: "reload", label: "Reload from Resend", style: "secondary" },
             ...preview,
+            ...(hasChoices ? [RESET_BUTTON] : []),
         ),
     ];
 }

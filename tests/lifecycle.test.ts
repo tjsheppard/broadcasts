@@ -312,6 +312,63 @@ describe("approval and sending", () => {
 		expect(gone).toContain('"action_id":"save"');
 	});
 
+	const resetPanel = (id: string) => host.admin.actEditorPanel(PANEL, "posts", id, "reset");
+	const editPanel = async (id: string) => JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "edit")).blocks);
+
+	it("resets an entry to the defaults, which it then follows when they change", async () => {
+		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		const id = await createEntry({ title: "From the entry" });
+		// There is nothing to reset yet.
+		expect(await editPanel(id)).not.toContain('"action_id":"reset"');
+
+		await savePanel(id, { topic: TOPIC_ID, subject: "My own", preheader: "Mine too", show_subject: true });
+		await host.fixtures.plugin.setting("defaultTopicId", TOPIC_ID);
+		await savePanel(id, { subject: "My own" });
+		expect(await loadPanel(id)).not.toContain("topic: Weekly");
+		expect(await editPanel(id)).toContain('"action_id":"reset"');
+
+		const { toast, blocks } = await resetPanel(id);
+		expect(toast).toMatchObject({ type: "success", message: "This entry uses the defaults again." });
+		expect(JSON.stringify(blocks)).toContain("To Subscribers (topic: Weekly)");
+		expect(JSON.stringify(blocks)).toContain("From the entry");
+		expect(JSON.stringify(blocks)).not.toContain("My own");
+		expect(await editPanel(id)).not.toContain('"action_id":"reset"');
+	});
+
+	it("goes back to an empty Edit form when there are no defaults", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await savePanel(id, { subject: "My own" });
+		const before = /"block_id":"(choices[^"]*)"/.exec(await editPanel(id))?.[1];
+		const after = JSON.stringify((await resetPanel(id)).blocks);
+		expect(after).toContain('"action_id":"save"');
+		expect(after).not.toContain("My own");
+		// The same id would leave the old words in the form.
+		expect(/"block_id":"(choices[^"]*)"/.exec(after)?.[1]).not.toBe(before);
+	});
+
+	it("does not reset a broadcast that is scheduled or sent", async () => {
+		host = await createEnv();
+		await respondBroadcast();
+		const id = await createEntry();
+		const at = await approveScheduled(id);
+		expect((await resetPanel(id)).toast?.type).toBe("error");
+		expect((await record(id))?.status).toBe("approved");
+		await runScheduler(at);
+		expect((await resetPanel(id)).toast?.type).toBe("error");
+		expect(await record(id)).toMatchObject({ status: "sent", subject: "Hello" });
+	});
+
+	it("still asks Resend about a failed attempt after a reset", async () => {
+		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		const { id, name } = await failedEntry();
+		expect(JSON.stringify((await resetPanel(id)).blocks)).toContain("Send broadcast now");
+		await respondList([{ id: "bc_first", name, status: "sent" }]);
+		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+		expect(response.toast?.message).toContain("already sent");
+		expect(broadcastRequests().length).toBe(1);
+	});
+
 	it("unschedules a scheduled broadcast, which can then be edited", async () => {
 		host = await createEnv();
 		const id = await createEntry();

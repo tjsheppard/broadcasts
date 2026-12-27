@@ -51,8 +51,8 @@ placeholder pictures load from placehold.co.
 
 Your copy says which plugin version it is from, so when a plugin update comes with a newer page, administrators see that on
 the page and in **Appearance**, with a prompt and steps to update it. The page is kept out of search engines, and the guide
-shows how to put it behind Cloudflare Access as well. The version in the corner of the page opens links to the plugin's
-page, GitHub and a new issue with the version numbers filled in.
+shows how to put it behind Cloudflare Access as well. The name at the top of the page links to the plugin's page, and
+the corner has links to GitHub and to a new issue with the version numbers filled in.
 
 ## Workflow
 
@@ -62,6 +62,8 @@ saved choice, and on **Edit** otherwise.
 - **Edit**: choose the segment, an optional topic, the subject and the preview text (leave either text empty to
   use the default shown in grey), then press **Save and review**. The subject and preview text appear in the
   inbox list only; switch on **Also show these in the email** to put them at the top of the body as well.
+  - An entry keeps what you save here, even when the defaults change later. **Reset to defaults** forgets it, so the
+    entry follows the defaults again. It is there once an entry has choices of its own.
 - **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
   email.
   - **Preview email** opens the last saved version on the site's [preview page](#appearance-and-email-preview), if it has one. For
