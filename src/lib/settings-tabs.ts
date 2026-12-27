@@ -1,9 +1,11 @@
 import type { Block } from "@emdash-cms/blocks";
 import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
+import { colourGuide } from "./colour-guide.js";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS } from "./palette.js";
+import { previewGuideUrl, type Link } from "./preview.js";
 import { describeResendError, type ResendClient } from "./resend.js";
 import { loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
@@ -141,7 +143,40 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap): Block {
 // Appearance
 // ---------------------------------------------------------------------------
 
-function appearanceRows(settings: Settings, siteName: string, userEmail: string | undefined): Block[] {
+/** Explains how to turn previews on until the site has a preview page. Afterwards only the setting is left. */
+function previewPageRow(ctx: PluginContext, settings: Settings): Block {
+    const guide = previewGuideUrl(ctx);
+    return row(
+        "Email preview page",
+        settings.previewPath
+            ? "The page on this site that shows emails before they are sent. Clear it to turn previews off."
+            : "Lets editors see an entry as an email in one click, on desktop and mobile, in light and dark mode. Your site needs one extra page first, which you can add yourself or with an AI assistant.",
+        form("preview_page", "save_preview_page", "Save preview page", [
+            {
+                type: "text_input",
+                action_id: "preview_path",
+                label: "Path of the page",
+                placeholder: "/email-preview",
+                initial_value: settings.previewPath,
+            },
+        ]),
+        settings.previewPath
+            ? []
+            : [
+                  {
+                      type: "empty",
+                      size: "sm",
+                      title: "Set it up with an AI assistant",
+                      description: "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
+                      command_line: `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
+                      actions: [{ type: "link", label: "Set it up yourself", target: { kind: "external", url: guide }, appearance: "secondary" }],
+                  },
+              ],
+    );
+}
+
+function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: string | undefined, brandPreview: Link[]): Block[] {
+    const siteName = ctx.site.name || "this site";
     return [
         row(
             "Branding",
@@ -158,7 +193,9 @@ function appearanceRows(settings: Settings, siteName: string, userEmail: string 
                 { type: "select", action_id: "accent_color", label: "Accent colour", options: ACCENT_OPTIONS, initial_value: settings.accentColor },
                 { type: "select", action_id: "font", label: "Font", options: FONT_OPTIONS, initial_value: settings.font },
             ]),
+            brandPreview.length > 0 ? [{ type: "actions", elements: brandPreview }] : [],
         ),
+        colourGuide(),
         row(
             "Footer",
             "Many countries require a postal address in every marketing email. Your message replaces the line saying why someone received it.",
@@ -194,6 +231,7 @@ function appearanceRows(settings: Settings, siteName: string, userEmail: string 
                 { type: "text_input", action_id: "preview_to", label: "Send to", placeholder: userEmail ?? "name@example.com" },
             ]),
         ),
+        previewPageRow(ctx, settings),
     ];
 }
 
@@ -237,6 +275,8 @@ export const connectBlocks = (): Block[] => [
 interface TabOptions {
     forceReload: boolean;
     userEmail: string | undefined;
+    /** Link to the sample email on the site's preview page, if it has one. */
+    brandPreview: Link[];
     /** The most values the tabs may use between them, as EmDash refuses to show a page with too many. */
     maxValues: number;
 }
@@ -245,7 +285,7 @@ export async function settingsTabs(
     ctx: PluginContext,
     settings: Settings,
     client: ResendClient,
-    { forceReload, userEmail, maxValues }: TabOptions,
+    { forceReload, userEmail, brandPreview, maxValues }: TabOptions,
 ): Promise<{ panels: TabPanel[]; problem: Block | null }> {
     const collections = (await schema(ctx).listCollections()).filter((c) => !c.hidden);
     let lists: AudienceLists | null = null;
@@ -258,7 +298,7 @@ export async function settingsTabs(
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
     const sending = panel("Sending", [accountRow(true), senderRow(settings), audienceRow(settings, lists)]);
-    const appearance = panel("Appearance", appearanceRows(settings, ctx.site.name || "this site", userEmail));
+    const appearance = panel("Appearance", appearanceRows(ctx, settings, userEmail, brandPreview));
     const advanced: TabPanel = { label: "Advanced", blocks: RESET };
 
     const collectionRows = [collectionsRow(collections, settings)];

@@ -28,6 +28,8 @@ export interface Settings {
     /** Replaces the default "you are receiving this because" footer line when set. */
     footerText: string;
     showReadOnline: boolean;
+    /** Path of the site's own email preview page; empty when it has none. */
+    previewPath: string;
     /** When the plugin data was last reset (ms); choices saved on entries before then no longer count. */
     choicesResetAt: number;
 }

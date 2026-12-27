@@ -2,6 +2,7 @@ import type { PluginContext, SandboxedPlugin } from "emdash/plugin";
 import { handleAdmin } from "./lib/admin.js";
 import { toEntry } from "./lib/fields.js";
 import { handlePanel } from "./lib/panel.js";
+import { handlePreview } from "./lib/preview.js";
 import { loadSettings } from "./lib/settings.js";
 import {
 	deactivate,
@@ -91,6 +92,8 @@ const plugin: SandboxedPlugin = {
 		admin: { permission: "content:publish_any", handler: handleAdmin },
 		// Editor sidebar panel declared in emdash-plugin.jsonc.
 		"editor/panel": { permission: "content:publish_any", handler: handlePanel },
+		// What the site's own preview page shows. Called by examples/email-preview.astro.
+		preview: { permission: "content:publish_any", handler: handlePreview },
 	},
 };
 

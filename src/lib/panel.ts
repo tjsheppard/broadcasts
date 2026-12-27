@@ -4,6 +4,7 @@ import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal } from "./ctx.js";
 import { toEntry } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
+import { previewLink, type Link } from "./preview.js";
 import { prepare, type Prepared, type ResolvedAudience } from "./prepare.js";
 import { describeResendError, type ResendClient } from "./resend.js";
 import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
@@ -39,6 +40,8 @@ interface PanelEnv {
     user: SandboxedRouteContext["user"];
     lists: AudienceLists | null;
     listError: string | null;
+    /** Link to this email on the site's preview page, if it has one. */
+    preview: Link[];
 }
 
 async function fetchLists(
@@ -86,7 +89,8 @@ export async function handlePanel(
     const isAction = input.type === "block_action" || input.type === "form_submit";
 
     const { lists, error: listError } = await fetchLists(ctx, client, input.action_id === "reload");
-    const env: PanelEnv = { ctx, settings, client, collection, entry, user: routeCtx.user, lists, listError };
+    const preview = previewLink(routeCtx, ctx, settings, "Preview email", ref);
+    const env: PanelEnv = { ctx, settings, client, collection, entry, user: routeCtx.user, lists, listError, preview };
 
     let toast: Toast | undefined;
     if (isAction && input.action_id && !VIEW_ACTIONS.has(input.action_id)) {
@@ -204,6 +208,7 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
 // ---------------------------------------------------------------------------
 
 const actions = (...elements: Extract<Block, { type: "actions" }>["elements"]): Block => ({ type: "actions", elements });
+const links = (items: Link[]): Block[] => (items.length > 0 ? [actions(...items)] : []);
 const context = (text: string): Block => ({ type: "context", text });
 
 interface Summary extends Pick<ResolvedAudience, "segmentName" | "topicName"> {
@@ -222,24 +227,24 @@ function summary(email: Summary, accessory?: Button): Block[] {
 
 async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     const { ctx, settings, collection, entry, lists } = env;
-    if (!env.client) return [banner(NO_API_KEY, "alert"), broadcastsLink()];
+    if (!env.client) return [banner(NO_API_KEY, "alert"), broadcastsLink(), ...links(env.preview)];
 
     let record = await getRecord(ctx, collection.slug, entry.id);
     if (record?.status === "sending") record = await reconcileStale(ctx, settings, record);
     if (record?.status === "sent" || record?.status === "sending" || record?.status === "approved") {
-        return progressView(record);
+        return progressView(record, env.preview);
     }
 
     if (!lists) {
         return [
             banner(env.listError ?? "Try again in a moment.", "error", "Could not load segments and topics"),
-            actions({ type: "button", action_id: "reload", label: "Try again", style: "secondary" }),
+            actions({ type: "button", action_id: "reload", label: "Try again", style: "secondary" }, ...env.preview),
         ];
     }
 
     const prep = await prepare(ctx, settings, collection, entry, lists);
     const audience = currentAudience(prep, lists);
-    if (editing || !audience) return editView(prep, lists, audience !== null);
+    if (editing || !audience) return editView(prep, lists, audience !== null, env.preview);
     return reviewView(env, prep, audience, record);
 }
 
@@ -251,15 +256,16 @@ function currentAudience({ audience }: Prepared, lists: AudienceLists): Resolved
 }
 
 /** A broadcast that is scheduled, on its way or sent. Nothing about it can be edited here. */
-function progressView(record: BroadcastRecord): Block[] {
+function progressView(record: BroadcastRecord, preview: Link[]): Block[] {
     if (record.status === "sending") {
-        return [banner("Reopen this panel in a moment to see the result.", "default", "Sending"), ...summary(record)];
+        return [banner("Reopen this panel in a moment to see the result.", "default", "Sending"), ...summary(record), ...links(preview)];
     }
     if (record.status === "sent") {
         const by = `${record.sendAfter ? "scheduled" : "sent"} by ${record.approvedBy}`;
         return [
             banner(`${fmtTime(record.sentAt)}, ${by}.`, "default", "Sent"),
             ...summary(record),
+            // Resend has the email that went out. The plugin does not keep a copy to preview.
             ...(record.broadcastId
                 ? [
                       actions({
@@ -275,7 +281,7 @@ function progressView(record: BroadcastRecord): Block[] {
     return [
         banner(`${sendsWhen(record.sendAfter)} Editing the entry cancels it.`, "default", "Scheduled"),
         ...summary(record),
-        actions({
+        actions(...preview, {
             type: "button",
             action_id: "revoke",
             label: "Unschedule",
@@ -294,7 +300,7 @@ function progressView(record: BroadcastRecord): Block[] {
 const sendsWhen = (at: string | null | undefined) => `Sends when this entry publishes${at ? `, on ${fmtTime(at)}` : ""}.`;
 
 /** One form, so nothing is saved until its button is pressed, and nothing can be sent before it is saved. */
-function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean): Block[] {
+function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, preview: Link[]): Block[] {
     const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved?: string) => ({
         type: "select" as const,
         action_id: actionId,
@@ -341,6 +347,7 @@ function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean): Blo
         actions(
             ...(canCancel ? [{ type: "button", action_id: "cancel_edit", label: "Cancel", style: "secondary" } as const] : []),
             { type: "button", action_id: "reload", label: "Reload from Resend", style: "secondary" },
+            ...preview,
         ),
     ];
 }
@@ -374,6 +381,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
         email.push(banner("No site URL is set, so links and images will not work. Set one in EmDash's general settings.", "alert"));
     }
     for (const warning of warnings) email.push(banner(warning, "default"));
+    email.push(...links(env.preview));
 
     const test: Block = {
         type: "form",

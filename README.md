@@ -24,12 +24,21 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      font (default sans-serif), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the
      default "you subscribed" line, and a toggle for the "Read this on the web" link. Save, then use **Send
      preview email** to receive a sample post containing one of every supported block, so you can check them all
-     in an inbox at once. Its placeholder pictures load from placehold.co.
+     in an inbox at once. Its placeholder pictures load from placehold.co. A colour guide shows what every colour name
+     looks like. **Email preview page** turns on [previews](#email-preview).
    - **Advanced**: resets the plugin's data.
 
    Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
    include dark-mode styles and an Outlook-safe button.
 3. Open an entry of an enabled collection: the **Send as broadcast** panel appears in the editor sidebar.
+
+## Email preview
+
+Optional. Editors see an entry as an email in one click, on desktop and mobile, in light and dark mode, and
+administrators can try colours and fonts on a sample email. EmDash does not let a plugin show an HTML page, so your
+own site has to: copy [one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the
+**Appearance** tab. The [guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets
+an AI assistant do it.
 
 ## Workflow
 
@@ -41,6 +50,8 @@ saved choice, and on **Edit** otherwise.
   inbox list only; switch on **Also show these in the email** to put them at the top of the body as well.
 - **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
   email.
+  - **Preview email** opens the last saved version on the site's [preview page](#email-preview), if it has one. For
+    a scheduled broadcast, it shows the email as it was approved. A sent one links to Resend instead.
   - **Send test** sends the real email to one address. Its unsubscribe link is replaced with a note, because
     Resend only creates those links for broadcasts.
   - **Schedule broadcast**, on a scheduled entry, sends the email when the entry publishes. **Unschedule** takes
@@ -89,7 +100,7 @@ sent again if re-published.
   and layout with square corners, Arial, and no dark-mode colours of our own.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
-- The panel is a Block Kit form, so it cannot render the HTML email; send a test email to see it.
+- The preview shows the email as a modern app would. Email apps differ, so send a test before a broadcast goes out.
 - Only users with publish rights can use the panel; only admins can change settings.
 
 ## Develop

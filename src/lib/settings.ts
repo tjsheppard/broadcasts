@@ -28,6 +28,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const font = stored.get("font");
     const footerText = stored.get("footerText") as string | undefined;
     const showReadOnline = stored.get("showReadOnline");
+    const previewPath = stored.get("previewPath") as string | undefined;
     const choicesResetAt = stored.get("choicesResetAt");
     return {
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
@@ -44,6 +45,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         font: isFont(font) ? font : DEFAULT_FONT,
         footerText: footerText ?? "",
         showReadOnline: showReadOnline !== false,
+        previewPath: previewPath ?? "",
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };
 }

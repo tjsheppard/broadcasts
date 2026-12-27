@@ -60,6 +60,22 @@ export const BASE_OPTIONS = Object.entries(BASES).map(([value, { label }]) => ({
 export const ACCENT_OPTIONS = Object.entries(ACCENTS).map(([value, { label }]) => ({ label, value }));
 export const FONT_OPTIONS = Object.entries(FONTS).map(([value, { label }]) => ({ label, value }));
 
+/** A name in the branding form, and the colours to show next to it. */
+export interface Swatch {
+    label: string;
+    colors: string[];
+}
+
+/** The palest and darkest shades look the same in every base colour, so these leave them out. */
+export const BASE_SWATCHES: Swatch[] = Object.values(BASES).map(({ label, scale }) => ({
+    label,
+    colors: [scale[2], scale[4], scale[5], scale[6], scale[8]],
+}));
+export const ACCENT_SWATCHES: Swatch[] = Object.values(ACCENTS).map(({ label, link, button, dark }) => ({
+    label,
+    colors: [link, button, dark],
+}));
+
 export const isBaseColor = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(BASES, value);
 export const isAccentColor = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(ACCENTS, value);
 export const isFont = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(FONTS, value);

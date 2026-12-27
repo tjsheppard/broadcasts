@@ -7,15 +7,13 @@ import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js"
 import { overviewBlocks } from "./overview.js";
 import { isAccentColor, isBaseColor, isFont } from "./palette.js";
 import { describeResendError } from "./resend.js";
+import { previewLink, previewPath } from "./preview.js";
 import { renderSample } from "./sample.js";
 import { clientFor, loadAudience, loadSettings, resetChoices } from "./settings.js";
 import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
-import { banner, countValues, NONE_VALUE } from "./ui.js";
-
-/** `Role.ADMIN` from @emdash-cms/auth. */
-const ADMIN_ROLE = 50;
+import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
 
 type Save = (ctx: PluginContext, values: Record<string, unknown>) => Promise<Toast>;
 
@@ -27,6 +25,7 @@ const SAVES = new Map<string, Save>([
     ["save_collections", saveCollections],
     ["save_branding", saveBranding],
     ["save_footer", saveFooter],
+    ["save_preview_page", savePreviewPage],
 ]);
 
 function saveFor(actionId = ""): Save | undefined {
@@ -40,7 +39,7 @@ export async function handleAdmin(
 ): Promise<BlockResponse> {
     const ctx = frugal(rawCtx);
     const input = readInput(routeCtx.input);
-    const isAdmin = (routeCtx.user?.role ?? 0) >= ADMIN_ROLE;
+    const isAdmin = isAdminUser(routeCtx.user);
 
     const save = saveFor(input.action_id);
     let toast: Toast | undefined;
@@ -68,7 +67,7 @@ export async function handleAdmin(
         }
     }
 
-    const blocks = await broadcastsPage(ctx, { isAdmin, forceReload, sentCursor, userEmail: routeCtx.user?.email });
+    const blocks = await broadcastsPage(ctx, { isAdmin, forceReload, sentCursor, userEmail: routeCtx.user?.email, routeCtx });
     return toast ? { blocks, toast } : { blocks };
 }
 
@@ -87,11 +86,12 @@ interface PageOptions {
     forceReload: boolean;
     sentCursor?: string;
     userEmail?: string;
+    routeCtx: SandboxedRouteContext;
 }
 
 /** Everything is a tab of one page. Editors see the broadcasts only, as the settings are for administrators. */
 async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise<Block[]> {
-    const { isAdmin, forceReload, sentCursor, userEmail } = options;
+    const { isAdmin, forceReload, sentCursor, userEmail, routeCtx } = options;
     const header: Block = { type: "header", text: "Broadcasts" };
     const settings = await loadSettings(ctx);
     const client = clientFor(ctx, settings);
@@ -105,6 +105,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     const { panels, problem } = await settingsTabs(ctx, settings, client, {
         forceReload,
         userEmail,
+        brandPreview: previewLink(routeCtx, ctx, settings, "Preview your brand"),
         maxValues: MAX_VALUES - LISTS * MIN_ROWS * VALUES_PER_ROW,
     });
     const rows = Math.floor((MAX_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
@@ -212,6 +213,13 @@ async function saveFooter(ctx: PluginContext, values: Record<string, unknown>): 
         await ctx.settings.set("showReadOnline", values.show_read_online);
     }
     return ok("Footer saved.");
+}
+
+async function savePreviewPage(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
+    const path = previewPath(str(values.preview_path));
+    if (path === null) return fail("Enter only the path of the page on this site, such as /email-preview.");
+    await ctx.settings.set("previewPath", path);
+    return ok(path ? "Email preview page saved." : "Email previews are off.");
 }
 
 async function sendPreview(
