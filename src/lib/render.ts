@@ -82,7 +82,7 @@ function darkModeCss(t: Theme): string {
 .em-text{color:${t.dark.text}!important}
 .em-head{color:${t.dark.head}!important}
 .em-muted{color:${t.dark.muted}!important}
-.em-link{color:inherit!important;border-color:${t.dark.accent}!important}
+.em-link{color:${t.dark.head}!important;border-color:${t.dark.accent}!important}
 .em-button{background:${t.dark.accent}!important}
 .em-on-button{color:${t.dark.onAccent}!important}
 .em-outline{border-color:${t.dark.accent}!important}
@@ -188,7 +188,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     // Beside a wide logo on a phone, the link needs the room to break onto a second line.
     const header =
         entryUrl && showReadOnline
-            ? `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-top" valign="middle">${home}</td><td class="em-top em-top-link em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme, theme.muted)}</td></tr></table>`
+            ? `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-top" valign="middle">${home}</td><td class="em-top em-top-link em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}</td></tr></table>`
             : home;
 
     const subjectRow = showSubject
@@ -214,7 +214,7 @@ export function renderEmail(input: RenderInput): RenderResult {
             .map((line) => escapeHtml(line.trim()))
             .join("<br>")
         : `You are receiving this email because you subscribed to ${siteLink
-            ? textLink(escapeHtml(input.siteName), siteLink, theme, theme.muted)
+            ? textLink(escapeHtml(input.siteName), siteLink, theme)
             : escapeHtml(input.siteName)
         }.`;
 
@@ -255,7 +255,7 @@ ${readOnline}
 </td></tr>
 <tr><td class="em-muted em-rule" style="padding:16px 32px 28px;border-top:1px solid ${theme.rule};${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
 ${addressHtml}${footerReasonHtml}<br>
-${textLink("Unsubscribe", UNSUBSCRIBE_PLACEHOLDER, theme, theme.muted)}
+${textLink("Unsubscribe", UNSUBSCRIBE_PLACEHOLDER, theme)}
 </td></tr>
 </table>
 ${outlookOnly("</td></tr></table>")}

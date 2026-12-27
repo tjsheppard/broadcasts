@@ -39,11 +39,11 @@ export const CLEAR_FLOATS = `${outlookOnly('<br clear="all" style="font-size:1px
 export const bodyText = (t: Theme) => `${t.font}font-size:16px;line-height:1.6;color:${t.text};`;
 
 /**
- * Links look like the text around them, in bold with a line in the accent colour. The line is a border, as few email
- * apps can colour or thicken a real underline. Classic Outlook cannot draw it, so render.ts gives it an underline.
+ * Links have the strongest text colour whatever text they are in, small print included, in bold with a line in the
+ * accent colour. The line is a border, as few email apps can colour or thicken a real underline. Classic Outlook cannot draw it, so render.ts gives it an underline.
  */
-export const textLink = (html: string, href: string, t: Theme, color = t.text) =>
-    `<a href="${escapeHtml(href)}" class="em-link" style="color:${color};font-weight:bold;text-decoration:none;border-bottom:1px solid ${t.accent};">${html}</a>`;
+export const textLink = (html: string, href: string, t: Theme) =>
+    `<a href="${escapeHtml(href)}" class="em-link" style="color:${t.head};font-weight:bold;text-decoration:none;border-bottom:1px solid ${t.accent};">${html}</a>`;
 
 export function paragraph(html: string, t: Theme, extra = ""): string {
     return `<p class="em-text" style="margin:0 0 16px;${bodyText(t)}${extra}">${html}</p>`;
@@ -122,7 +122,7 @@ function buttonTable(label: string, href: string, t: Theme, outline = false): st
     const cell = outline
         ? `class="em-outline" style="border:1px solid ${t.accent};border-radius:${t.radius.button};mso-padding-alt:12px 22px;"`
         : `class="em-button" bgcolor="${t.accent}" style="background:${t.accent};border-radius:${t.radius.button};mso-padding-alt:12px 22px;"`;
-    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" class="${outline ? "em-text" : "em-on-button"}" style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.text : t.onAccent};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
+    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" class="${outline ? "em-head" : "em-on-button"}" style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.head : t.onAccent};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
 }
 
 export function button(label: string, href: string, t: Theme, outline = false): string {

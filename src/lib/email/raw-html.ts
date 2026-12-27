@@ -203,17 +203,6 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
 
     const nearestTable = () => [...stack].reverse().find((entry) => entry.tag === "table");
 
-    /** The colour of the text at this point, going by the innermost element that sets one. */
-    const textColor = () => {
-        for (const { tag } of [...stack].reverse()) {
-            if (HEADINGS.includes(tag) || tag === "th") return t.head;
-            if (tag === "blockquote") return t.quote;
-            if (tag === "figcaption") return t.muted;
-            if (tag === "p" || tag === "td" || LISTS.includes(tag)) return t.text;
-        }
-        return t.text;
-    };
-
     const add = (html: string, text: string, block = false) => {
         const target = top();
         if (target.tag === "table" || target.tag === "tr" || TABLE_SECTIONS.includes(target.tag)) {
@@ -265,7 +254,7 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
                 // A linked picture needs no line under it.
                 const onlyImages = !html.replace(/<[^>]*>/g, "").trim();
                 add(
-                    onlyImages ? `<a href="${escapeHtml(href)}" style="text-decoration:none;">${html}</a>` : textLink(html, href, t, textColor()),
+                    onlyImages ? `<a href="${escapeHtml(href)}" style="text-decoration:none;">${html}</a>` : textLink(html, href, t),
                     linkText(text, href),
                 );
             } else {

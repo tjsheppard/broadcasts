@@ -253,19 +253,18 @@ describe("template options", () => {
         expect(yellow).toContain(".em-on-button{color:#09090b!important}");
     });
 
-    it("draws links in bold, in the colour of the text around them, with a line in the accent colour", () => {
+    it("draws links in bold, in the strongest text colour whatever text they are in, with a line in the accent colour", () => {
         const markDefs = [{ _key: "l", _type: "link", href: "https://example.com/x" }];
         const link = (style: string) => {
             const body = [block([span("Hi", ["l"])], { markDefs, style })];
             const { html } = renderEmail(input({ accentColor: "rose", fields: { title: "Hello", excerpt: "", body } }));
-            expect(html).toContain(".em-link{color:inherit!important;border-color:#ff637e!important}");
+            expect(html).toContain(".em-link{color:#fafafa!important;border-color:#ff637e!important}");
             expect(html).toContain(".em-link:hover{border-bottom-width:2px!important}");
             return /<a href="https:\/\/example\.com\/x" class="em-link" style="([^"]*)">Hi<\/a>/.exec(html)?.[1];
         };
-        const style = (color: string) => `color:${color};font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;`;
-        expect(link("normal")).toBe(style("#27272a"));
-        expect(link("h2")).toBe(style("#18181b"));
-        expect(link("blockquote")).toBe(style("#52525c"));
+        for (const style of ["normal", "h2", "blockquote"]) {
+            expect(link(style), style).toBe("color:#18181b;font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;");
+        }
     });
 
     it("keeps full links when the site has no address", () => {
@@ -273,11 +272,11 @@ describe("template options", () => {
         expect(html).toContain('<a href="https://example.com/x" class="em-link"');
     });
 
-    it("draws the small links at the top and in the footer like all others, in the grey of small text", () => {
+    it("draws the small links at the top and in the footer like all others", () => {
         const { html } = renderEmail(input({ accentColor: "rose" }));
         for (const [href, label] of [["https://example.com/posts/hello", "Read on the web"], ["https://example.com/", "Example"], [UNSUBSCRIBE_PLACEHOLDER, "Unsubscribe"]]) {
             expect(html).toContain(
-                `<a href="${href}" class="em-link" style="color:#52525c;font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;">${label}</a>`,
+                `<a href="${href}" class="em-link" style="color:#18181b;font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;">${label}</a>`,
             );
         }
     });

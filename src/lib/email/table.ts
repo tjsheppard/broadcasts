@@ -10,12 +10,12 @@ const cellsOf = (row: Record<string, unknown>): unknown[] => (Array.isArray(row.
 
 const spanOf = (value: unknown, max: number) => Math.min(Math.max(1, positiveNumber(value) ?? 1), Math.max(1, max));
 
-function cellContent(cell: unknown, tableDefs: unknown, c: RenderContext, header: boolean): Rendered {
+function cellContent(cell: unknown, tableDefs: unknown, c: RenderContext): Rendered {
     // Older content can hold plain strings in place of cells or their text.
     const content = isRecord(cell) ? cell.content : cell;
     const children = typeof content === "string" ? [{ _type: "span", text: content }] : content;
     const defs = isRecord(cell) ? [...records(cell.markDefs), ...records(tableDefs)] : [];
-    return renderInline(children, defs, c, header ? c.theme.head : c.theme.text);
+    return renderInline(children, defs, c);
 }
 
 /** Column widths set in the editor, as percentages of the email. Null unless every column has one. */
@@ -57,7 +57,7 @@ export function renderTable(block: Record<string, unknown>, c: RenderContext): R
             const rowspan = spanOf(options.rowspan, rows.length - rowIndex);
             const align =
                 typeof options.textAlign === "string" && ALIGNMENTS.has(options.textAlign) ? options.textAlign : "left";
-            const content = cellContent(cell, block.markDefs, c, header);
+            const content = cellContent(cell, block.markDefs, c);
             rowColumns += colspan;
             rowText.push(content.text.replace(/\s*\n\s*/g, " ").trim());
             if (content.text.trim()) hasText = true;
