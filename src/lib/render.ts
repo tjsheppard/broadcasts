@@ -73,12 +73,19 @@ export function firstSentence(text: string, maxLength = 110): string {
     return truncate(match ? match[0].trim() : trimmed, maxLength);
 }
 
+/**
+ * Outlook on the web and the new Outlook apps use the dark colours below, but then turn every background into the same
+ * mid grey, in a way that no style can undo. They leave shadows alone, so one that fills the element covers the grey.
+ * Buttons go without: Outlook also makes their text white, which only reads on its own darker version of the accent.
+ */
+const fill = (color: string) => `background:${color}!important;box-shadow:inset 0 0 0 2000px ${color}!important`;
+
 function darkModeCss(t: Theme): string {
     return `:root{color-scheme:light dark;supported-color-schemes:light dark;}
 @media (prefers-color-scheme:dark){
-.em-bg{background:${t.dark.page}!important}
-.em-card{background:${t.dark.card}!important}
-.em-shade{background:${t.dark.page}!important}
+.em-bg{${fill(t.dark.page)}}
+.em-card{${fill(t.dark.card)}}
+.em-shade{${fill(t.dark.page)}}
 .em-text{color:${t.dark.text}!important}
 .em-head{color:${t.dark.head}!important}
 .em-muted{color:${t.dark.muted}!important}

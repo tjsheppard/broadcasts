@@ -284,7 +284,23 @@ describe("template options", () => {
     it("applies the base colour to the page, text and dark-mode backgrounds", () => {
         const { html } = renderEmail(input({ baseColor: "stone" }));
         expect(html).toContain("background:#f5f5f4;");
-        expect(html).toContain(".em-bg{background:#0c0a09!important}");
+        expect(html).toContain(".em-bg{background:#0c0a09!important;");
+    });
+
+    it("covers the grey that the new Outlook makes of dark backgrounds, except on buttons, where it whitens the text", () => {
+        const { html } = renderEmail(input({ baseColor: "mauve", accentColor: "amber" }));
+        const rule = (name: string) => new RegExp(`\\n\\.${name}\\{([^}]*)\\}`).exec(html)?.[1];
+        for (const [name, color] of [["em-bg", "#0c090c"], ["em-card", "#1d161e"], ["em-shade", "#0c090c"]]) {
+            expect(rule(name), name).toBe(`background:${color}!important;box-shadow:inset 0 0 0 2000px ${color}!important`);
+        }
+        expect(rule("em-button")).toBe("background:#ffb900!important");
+    });
+
+    it("keeps the outline of a box off its shaded cell, where the new Outlook would brighten it", () => {
+        const { html } = renderEmail(input());
+        expect(html).toMatch(/<div class="em-rule" style="border:1px solid [^"]*overflow:hidden;">/);
+        expect(html).toMatch(/<td class="em-shade em-text"/);
+        expect(html).not.toMatch(/<td class="em-shade[^>]*border:/);
     });
 
     it("defaults to zinc and blue, and ignores unknown colour names", () => {

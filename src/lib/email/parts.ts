@@ -180,12 +180,18 @@ export function image({ src, darkSrc, alt, caption, width, href }: ImageOptions,
     return `${href ? `<a href="${escapeHtml(href)}" style="text-decoration:none;">${img}</a>` : img}${captionHtml}`;
 }
 
-/** A shaded, bordered box. */
+/**
+ * A shaded, bordered box. The border is on an element around the shaded one, as the new Outlook brightens the border of
+ * anything that has a background in dark mode.
+ */
 function box(html: string, t: Theme, style: string, extraClass = ""): string {
-    return spaced(
-        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-rule em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};border:1px solid ${t.rule};border-radius:${t.radius.box};padding:14px 16px;${style}">${html}</td></tr></table>`,
-        "0 0 16px",
+    const border = `border:1px solid ${t.rule};`;
+    const framed = wrap(
+        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};padding:14px 16px;${style}">${html}</td></tr></table>`,
+        [`<table ${LAYOUT_TABLE} width="100%"><tr><td style="${border}">`, "</td></tr></table>"],
+        [`<div class="em-rule" style="${border}border-radius:${t.radius.box};overflow:hidden;">`, "</div>"],
     );
+    return spaced(framed, "0 0 16px");
 }
 
 /** Stands in for something email cannot show, such as a video. */
