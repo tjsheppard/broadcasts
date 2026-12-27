@@ -28,6 +28,7 @@ interface Preview {
 	icon?: string;
 	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
+	about?: { version: string; links: Array<{ label: string; url: string }> };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -133,6 +134,22 @@ describe("email preview", () => {
 		expect(email.note).toContain("as it was approved");
 		expect(email.html.light).toContain("Body text");
 		expect(email.html.light).not.toContain("Georgia");
+	});
+
+	it("says which version is installed and where to report a problem, also when there is no email to show", async () => {
+		host = await createEnv();
+		const editor = await user("editor");
+		const shown = await preview({ collection: "posts", entry: await createEntry(), page: "0.15.0" }, editor);
+		const missing = await preview({ collection: "posts", entry: "nope", page: "0.15.0" }, editor);
+		expect(missing.problem).toBeDefined();
+		expect(missing.about).toEqual(shown.about);
+		expect(shown.about?.version).toMatch(/^\d+\.\d+\.\d+$/);
+		expect(shown.about?.links.map((link) => link.label)).toEqual(["Plugin page", "GitHub", "Report a problem"]);
+		const report = new URL(shown.about!.links[2].url);
+		expect(report.pathname).toBe("/tjsheppard/resend-broadcasts/issues/new");
+		expect(report.searchParams.get("body")).toContain(`Plugin version: ${shown.about?.version}\nPreview page version: 0.15.0`);
+		// It is posted in public, so it must not name the site.
+		expect(report.href).not.toContain("example.com");
 	});
 
 	it("is only for people who can publish", async () => {

@@ -51,7 +51,8 @@ placeholder pictures load from placehold.co.
 
 Your copy says which plugin version it is from, so when a plugin update comes with a newer page, administrators see that on
 the page and in **Appearance**, with a prompt and steps to update it. The page is kept out of search engines, and the guide
-shows how to put it behind Cloudflare Access as well.
+shows how to put it behind Cloudflare Access as well. The version in the corner of the page opens links to the plugin's
+page, GitHub and a new issue with the version numbers filled in.
 
 ## Workflow
 

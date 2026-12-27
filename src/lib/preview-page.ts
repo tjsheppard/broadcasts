@@ -14,6 +14,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.12.0", change: "Choose your logo and icon from the media library, and save them with your colours, font and corners without going back to the settings." },
     { version: "0.14.0", change: "A button that sends the email you are looking at to your own address, so you can see it in your inbox." },
     { version: "0.15.0", change: "A field for your footer message, which is no longer in the settings, and your media folders when you choose a logo or icon." },
+    { version: "0.16.0", change: "The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -23,6 +24,7 @@ export const PAGE_VERSION = PAGE_CHANGES[PAGE_CHANGES.length - 1].version;
 const OLD_NUMBERS = [FIRST_PAGE, "0.9.0", "0.12.0", "0.14.0"];
 
 const REPO = "https://github.com/tjsheppard/resend-broadcasts";
+const LISTING = "https://plugins.emdashcms.com/plugins/@shepp.dev/resend-broadcasts";
 
 /** The guide of the installed version, so it cannot change after the plugin is installed. */
 export const previewGuideUrl = (ctx: PluginContext) =>
@@ -39,6 +41,25 @@ export function isOlder(a: string, b: string): boolean {
     const [left, right] = [a, b].map((version) => version.split(".").map(Number));
     const different = left.findIndex((part, i) => part !== right[i]);
     return different >= 0 && left[different] < right[different];
+}
+
+export interface About {
+    version: string;
+    links: Array<{ label: string; url: string }>;
+}
+
+/** The installed version and where to read more. A report starts with both versions filled in, and nothing about the site. */
+export function about(ctx: PluginContext, page: string): About {
+    const { version } = ctx.plugin;
+    const report = new URLSearchParams({ body: `What went wrong?\n\n\n\nPlugin version: ${version}\nPreview page version: ${page}` });
+    return {
+        version,
+        links: [
+            { label: "Plugin page", url: LISTING },
+            { label: "GitHub", url: REPO },
+            { label: "Report a problem", url: `${REPO}/issues/new?${report}` },
+        ],
+    };
 }
 
 export interface PageUpdate {

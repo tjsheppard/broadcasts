@@ -56,6 +56,7 @@ If you changed something in your copy, make that change again in the new one.
 | 0.12.0 | Choosing the logo and icon from the media library, and a button that saves the brand choices |
 | 0.14.0 | A button that sends the email on the page to your own address |
 | 0.15.0 | A field for the footer message, and media folders when you choose a logo or icon. The look of your emails is only set on this page from now on |
+| 0.16.0 | The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 

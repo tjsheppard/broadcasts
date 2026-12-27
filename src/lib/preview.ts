@@ -5,7 +5,7 @@ import { toEntry } from "./fields.js";
 import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { prepare } from "./prepare.js";
-import { FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings } from "./settings.js";
@@ -54,7 +54,8 @@ interface TextField {
 /**
  * What examples/email-preview.astro shows. Site owners keep their own copy of that page, and an old copy has to keep
  * working, so only ever add to this. `problem` is shown in place of the email. The page asks again with the picked value
- * of each of the `choices`, `images` and `texts` in its query string. An `update` is shown above the email.
+ * of each of the `choices`, `images` and `texts` in its query string. An `update` is shown above the email, and
+ * `about` in the corner, also when there is a problem.
  */
 interface Email {
     title: string;
@@ -70,8 +71,9 @@ interface Email {
     /** The reader's own address, which is the only one the page can send this email to. */
     sendTo?: string;
     update?: PageUpdate;
+    about?: About;
 }
-type Problem = { problem: string };
+type Problem = { problem: string; about?: About };
 type Preview = Problem | Email;
 
 /** What the page shows, and the same email as it can be sent. */
@@ -120,8 +122,9 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     }
     const admin = isAdmin(routeCtx.user);
     const shown = await show(ctx, settings, query, admin, version);
-    if ("problem" in shown) return shown;
+    if ("problem" in shown) return { ...shown, about: about(ctx, version) };
     const { preview } = shown;
+    preview.about = about(ctx, version);
     preview.icon ??= settings.iconUrl;
     preview.sendTo = routeCtx.user?.email;
 
@@ -252,7 +255,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
     const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius, footerText });
     const preview: Email = {
         title: ctx.site.name || "Your brand",
-        description: "A sample email with your footer.",
+        description: "A sample email",
         note:
             !isOlder(version, SAVING_PAGE)
                 ? "Links do not open here."
