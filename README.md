@@ -44,7 +44,7 @@ the ones they like. A button sends what is on the page to the address of your ow
 account, and to no other. EmDash does not let a plugin show an HTML page, so your
 own site has to: copy [one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the
 **Appearance** tab. The [guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets
-an AI assistant do it. Your copy says which version it is, so when a plugin update comes with a newer page, administrators
+an AI assistant do it. Your copy says which plugin version it is from, so when a plugin update comes with a newer page, administrators
 see that on the page and in **Appearance**, with a prompt and steps to update it. The page is kept out of search engines,
 and the guide shows how to put it behind Cloudflare Access as well.
 
@@ -153,5 +153,9 @@ creates one shared workflow at the Git repository root.
 `version` in `package.json` is the only one; the build copies it into the plugin. Bump major for
 breaking changes, minor for new features and patch for fixes.
 
-Always bump it when `capabilities`, `allowedHosts` or `storage` change in the manifest, because people who
+The [preview page](examples/email-preview.astro) uses the same numbers. When you change it, set `PAGE_VERSION` to the version
+you will release it in, in the page and in `src/lib/preview-page.ts`, and add a row to the guide. Leave it alone otherwise, as
+site owners are asked to replace their copy when it goes up.
+
+Always bump the plugin version when `capabilities`, `allowedHosts` or `storage` change in the manifest, because people who
 installed the plugin agreed to the old ones.

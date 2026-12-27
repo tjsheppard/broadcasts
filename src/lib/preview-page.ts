@@ -1,19 +1,25 @@
 import type { PluginContext } from "emdash/plugin";
 import type { Settings } from "./types.js";
 
-/**
- * What each version of examples/email-preview.astro added. Site owners keep their own copy of that page, which says its
- * version when it asks for an email. The highest version here is the one this plugin ships with, so a change to the page
- * needs an entry here and the same number in the page. tests/preview-page.test.ts checks that. The first version did not
- * say its number yet.
- */
-const PAGE_CHANGES: Record<number, string> = {
-    2: "A cleaner design, with every colour, font and corner shown next to its name. The page also tells you when there is a newer version of it.",
-    3: "Choose your logo and icon from the media library, and save them with your colours, font and corners without going back to the settings.",
-    4: "A button that sends the email you are looking at to your own address, so you can see it in your inbox.",
-};
+/** Before it had a version number, the page did not say which one it was. */
+export const FIRST_PAGE = "0.8.0";
 
-export const PAGE_VERSION = Math.max(...Object.keys(PAGE_CHANGES).map(Number));
+/**
+ * The plugin versions that changed examples/email-preview.astro, oldest first. Site owners keep their own copy of that page,
+ * which says the version it is from when it asks for an email. A change to the page needs an entry here with the version it
+ * will be released in, and the same version in the page. tests/preview-page.test.ts checks that.
+ */
+const PAGE_CHANGES: Array<{ version: string; change: string }> = [
+    { version: "0.9.0", change: "A cleaner design, with every colour, font and corner shown next to its name. The page also tells you when there is a newer version of it." },
+    { version: "0.12.0", change: "Choose your logo and icon from the media library, and save them with your colours, font and corners without going back to the settings." },
+    { version: "0.14.0", change: "A button that sends the email you are looking at to your own address, so you can see it in your inbox." },
+];
+
+/** The plugin version that last changed the page. */
+export const PAGE_VERSION = PAGE_CHANGES[PAGE_CHANGES.length - 1].version;
+
+/** Copies of the page made up to 0.14.0 count from 1 instead of naming the plugin version. */
+const OLD_NUMBERS = [FIRST_PAGE, "0.9.0", "0.12.0", "0.14.0"];
 
 const REPO = "https://github.com/tjsheppard/resend-broadcasts";
 
@@ -21,10 +27,17 @@ const REPO = "https://github.com/tjsheppard/resend-broadcasts";
 export const previewGuideUrl = (ctx: PluginContext) =>
     `${REPO}/blob/${encodeURIComponent(`resend-broadcasts@${ctx.plugin.version}`)}/examples/email-preview.md`;
 
-/** The version a page says it is. */
-export function pageVersion(value: unknown): number {
-    const version = Number(value);
-    return Number.isInteger(version) && version > 0 && version < 10_000 ? version : 1;
+/** The plugin version a copy of the page is from, going by what it says about itself. */
+export function pageVersion(value: unknown): string {
+    const said = String(value ?? "");
+    return /^\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(said) ? said : (OLD_NUMBERS[Number(said) - 1] ?? FIRST_PAGE);
+}
+
+/** Whether version `a` came before version `b`. */
+export function isOlder(a: string, b: string): boolean {
+    const [left, right] = [a, b].map((version) => version.split(".").map(Number));
+    const different = left.findIndex((part, i) => part !== right[i]);
+    return different >= 0 && left[different] < right[different];
 }
 
 export interface PageUpdate {
@@ -39,15 +52,13 @@ export interface PageUpdate {
 /** What to tell an administrator whose copy of the page is old, or null when it is not, or was never opened. */
 export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate | null {
     const version = settings.previewPageVersion;
-    if (version === 0 || version >= PAGE_VERSION) return null;
-    const changes = Object.entries(PAGE_CHANGES)
-        .filter(([number]) => Number(number) > version)
-        .map(([, change]) => change);
+    if (!version || !isOlder(version, PAGE_VERSION)) return null;
+    const changes = PAGE_CHANGES.filter((item) => isOlder(version, item.version)).map((item) => item.change);
     const guide = previewGuideUrl(ctx);
     return {
         title: "Your email preview page has an update",
-        text: `This site has version ${version} of the page. Version ${PAGE_VERSION} came with your plugin. New: ${changes.join(" ")}`,
-        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Resend Broadcasts plugin in this EmDash site to version ${PAGE_VERSION}, following "Update the page" in ${guide}`,
+        text: `Your copy of the page is from version ${version} of the plugin. A newer one came with ${PAGE_VERSION}. New: ${changes.join(" ")}`,
+        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Resend Broadcasts plugin in this EmDash site to the one from version ${PAGE_VERSION} of the plugin, following "Update the page" in ${guide}`,
         guide: `${guide}#update-the-page`,
     };
 }

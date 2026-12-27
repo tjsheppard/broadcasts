@@ -37,8 +37,8 @@ export interface Settings {
     showReadOnline: boolean;
     /** Path of the site's own email preview page; empty when it has none. */
     previewPath: string;
-    /** Version of that page when it was last opened; 0 when it has not been yet. */
-    previewPageVersion: number;
+    /** The plugin version that page was from when it was last opened; empty when it has not been yet. */
+    previewPageVersion: string;
     /** When the plugin data was last reset (ms); choices saved on entries before then no longer count. */
     choicesResetAt: number;
 }

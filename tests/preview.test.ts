@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import type { PluginContext } from "emdash/plugin";
 import { previewPath } from "../src/lib/preview";
-import { PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
+import { isOlder, PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
 import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { countTestEmail } from "../src/lib/send-limit";
 import { createEnv, json, paragraph, SEGMENT_ID } from "./helpers";
@@ -471,10 +471,19 @@ describe("version of the preview page", () => {
 		expect(tab).toContain(`Update the email preview page (${PATH})`);
 		expect(tab).toContain("examples/email-preview.md#update-the-page");
 
-		const current = await preview({ page: String(PAGE_VERSION) }, admin);
+		const current = await preview({ page: PAGE_VERSION }, admin);
 		expect(current.update).toBeUndefined();
 		expect(current.note).not.toContain(TITLE);
 		expect(await appearance()).not.toContain(TITLE);
+	});
+
+	it("still knows pages that count from 1, and what an older plugin stored about them", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: 4 } });
+		expect(await appearance()).not.toContain(TITLE);
+		const admin = await user("admin");
+		expect((await preview({ page: "4" }, admin)).update).toBeUndefined();
+		expect((await preview({ page: "3" }, admin)).update?.text).toContain("from version 0.12.0");
+		expect(await host.inspect.setting("previewPageVersion")).toBe("0.12.0");
 	});
 
 	it("does not tell editors, who cannot change the site", async () => {
@@ -496,16 +505,28 @@ describe("version of the preview page", () => {
 
 describe("message about a newer page", () => {
 	const ctx = { plugin: { version: "9.9.9" } } as PluginContext;
-	const update = (previewPageVersion: number) => pageUpdate(ctx, { previewPath: PATH, previewPageVersion } as Settings);
+	const update = (previewPageVersion: string) => pageUpdate(ctx, { previewPath: PATH, previewPageVersion } as Settings);
 
-	it("only shows for older versions, and links to the guide of the installed plugin", () => {
-		expect(update(0)).toBeNull();
-		expect(update(PAGE_VERSION)).toBeNull();
-		expect(update(PAGE_VERSION + 1)).toBeNull();
-		expect(update(1)?.prompt).toContain("resend-broadcasts%409.9.9/examples/email-preview.md");
+	it("only shows for older pages, names plugin versions, and links to the guide of the installed plugin", () => {
+		for (const version of ["", PAGE_VERSION, "99.0.0"]) expect(update(version), version).toBeNull();
+		expect(update("0.8.0")?.prompt).toContain("resend-broadcasts%409.9.9/examples/email-preview.md");
+		const { text } = update("0.12.0")!;
+		expect(text).toContain("from version 0.12.0 of the plugin");
+		expect(text).toContain(`came with ${PAGE_VERSION}`);
+		// Only what is new since then.
+		expect(text).toContain("sends the email you are looking at");
+		expect(text).not.toContain("media library");
 	});
 
-	it("takes anything but a proper number for the first version", () => {
-		expect([undefined, "", "x", "-2", "1.5", "1e9", "3"].map(pageVersion)).toEqual([1, 1, 1, 1, 1, 1, 3]);
+	it("reads the numbers of older pages as plugin versions, and anything else as the first page", () => {
+		expect(["1", "2", "3", "4", 4, "0.14.0", "1.2.30"].map(pageVersion)).toEqual(["0.8.0", "0.9.0", "0.12.0", "0.14.0", "0.14.0", "0.14.0", "1.2.30"]);
+		for (const value of [undefined, "", "x", "-2", "0", "1.5", "1e9", "1.2.3-beta", "<b>"]) expect(pageVersion(value), String(value)).toBe("0.8.0");
+	});
+
+	it("compares versions as numbers", () => {
+		expect(isOlder("0.9.0", "0.14.0")).toBe(true);
+		expect(isOlder("0.14.0", "0.9.0")).toBe(false);
+		expect(isOlder("0.14.0", "0.14.0")).toBe(false);
+		expect(isOlder("0.14.9", "1.0.0")).toBe(true);
 	});
 });

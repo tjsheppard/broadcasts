@@ -1,22 +1,24 @@
 import { expect, it } from "vitest";
 import page from "../examples/email-preview.astro?raw";
 import guide from "../examples/email-preview.md?raw";
-import { PAGE_VERSION } from "../src/lib/preview-page";
+import manifest from "../package.json?raw";
+import { isOlder, PAGE_VERSION } from "../src/lib/preview-page";
 
 async function sha256(text: string): Promise<string> {
     const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     return [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** The page this version number stands for. Site owners only hear about a change to the page when the number goes up. */
-const PAGE_HASH = "1f594f52c15d4008e761a1bce957a5f5ab8e0b1669be7b8c49a2e6d305906c27";
+/** The page of PAGE_VERSION. Site owners only hear about a change to the page when that version goes up. */
+const PAGE_HASH = "d11a724ef5e149488f03255ceb12d0bd989b6399f951f3741d93f65b8e45ba47";
 
-it("gives the preview page a new version number whenever it changes", async () => {
-    expect(page).toContain(`const PAGE_VERSION = ${PAGE_VERSION};`);
+it("names the plugin version that last changed the preview page", async () => {
+    expect(page).toContain(`const PAGE_VERSION = "${PAGE_VERSION}";`);
     expect(
         await sha256(page),
-        "The page changed. If the last release came with this version number, raise it in the page, in src/lib/preview-page.ts and in the guide. Then update PAGE_HASH.",
+        "The page changed. Unless PAGE_VERSION is not released yet, set it to the version of the next release in the page, in src/lib/preview-page.ts and in the guide. Then update PAGE_HASH.",
     ).toBe(PAGE_HASH);
+    expect(isOlder(JSON.parse(manifest).version, PAGE_VERSION), "PAGE_VERSION is higher than the version of the plugin.").toBe(false);
 });
 
 it("keeps the page out of search engines", () => {

@@ -238,7 +238,7 @@ async function savePreviewPage(ctx: PluginContext, values: Record<string, unknow
     const path = previewPath(str(values.preview_path));
     if (path === null) return fail("Enter only the path of the page on this site, such as /email-preview.");
     // Another address can hold another copy of the page.
-    if (path !== (await ctx.settings.get<string>("previewPath"))) await ctx.settings.set("previewPageVersion", 0);
+    if (path !== (await ctx.settings.get<string>("previewPath"))) await ctx.settings.set("previewPageVersion", "");
     await ctx.settings.set("previewPath", path);
     return ok(path ? "Email preview page saved." : "Email previews are off.");
 }

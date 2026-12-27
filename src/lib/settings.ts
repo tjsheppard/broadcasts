@@ -2,6 +2,7 @@ import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { http } from "./ctx.js";
 import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, DEFAULT_RADIUS, isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
+import { pageVersion } from "./preview-page.js";
 import { createResendClient, type ResendClient } from "./resend.js";
 import type {
     AudienceLists,
@@ -54,7 +55,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         webPages: webPages && typeof webPages === "object" ? webPages : {},
         showReadOnline: showReadOnline !== false,
         previewPath: previewPath ?? "",
-        previewPageVersion: typeof previewPageVersion === "number" ? previewPageVersion : 0,
+        previewPageVersion: previewPageVersion ? pageVersion(previewPageVersion) : "",
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };
 }

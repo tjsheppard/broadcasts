@@ -5,7 +5,7 @@ import { toEntry } from "./fields.js";
 import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { prepare } from "./prepare.js";
-import { PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings } from "./settings.js";
@@ -117,7 +117,7 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     const update = admin ? pageUpdate(ctx, settings) : null;
     if (!update) return preview;
     // The first version of the page only knows how to show a note.
-    if (version === 1) return { ...preview, note: `${update.title}: see the Appearance tab of Resend Broadcasts. ${preview.note}` };
+    if (version === FIRST_PAGE) return { ...preview, note: `${update.title}: see the Appearance tab of Resend Broadcasts. ${preview.note}` };
     return { ...preview, update };
 }
 
@@ -142,7 +142,7 @@ export async function handleSendToMe(routeCtx: SandboxedRouteContext, rawCtx: Pl
 }
 
 /** The entry that is asked for, or the brand when none is. */
-async function show(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, admin: boolean, version: number): Promise<Problem | Shown> {
+async function show(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, admin: boolean, version: string): Promise<Problem | Shown> {
     const collection = str(query.collection, 100);
     const id = str(query.entry, 100);
     if (collection && id) return showEntry(ctx, settings, collection, id);
@@ -222,10 +222,10 @@ const pickedImage = (value: unknown, saved: string): string =>
     typeof value === "string" && value.length <= 500 && (value === "" || isSitePath(value)) ? value : saved;
 
 /** The first version of the page with a save button. */
-const SAVING_PAGE = 3;
+const SAVING_PAGE = "0.12.0";
 
 /** The sample email with the pictures, colours, font and corners that are being tried out. Nothing is saved. */
-function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: number): Shown {
+function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: string): Shown {
     const baseColor = isBaseColor(query.base) ? query.base : settings.baseColor;
     const accentColor = isAccentColor(query.accent) ? query.accent : settings.accentColor;
     const font = isFont(query.font) ? query.font : settings.font;
@@ -239,7 +239,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
         title: ctx.site.name || "Your brand",
         description: "A sample email with your footer.",
         note:
-            version >= SAVING_PAGE
+            !isOlder(version, SAVING_PAGE)
                 ? "Links do not open here."
                 : "Your choices here are not saved. To use them in your emails, choose the same names in the Appearance tab of Resend Broadcasts and press Save branding there. Links do not open here.",
         html: bothModes(render.html),

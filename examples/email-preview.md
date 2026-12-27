@@ -40,6 +40,8 @@ Access only guards the addresses you add. If the site also answers on a `workers
 
 Most updates of the plugin need nothing here, because the plugin decides what the page shows. When the page itself has a newer version, administrators see a message on it, and in **Resend Broadcasts → Appearance**. Your old copy keeps working until you update it.
 
+The page has no version numbers of its own. `PAGE_VERSION` in the file is the version of the plugin that last changed the page, so it is often lower than the version you have installed. As long as there is no message, your copy is up to date.
+
 1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
 2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
@@ -47,19 +49,21 @@ Most updates of the plugin need nothing here, because the plugin decides what th
 
 If you changed something in your copy, make that change again in the new one.
 
-| Version of the page | Came with plugin | What it added |
-| --- | --- | --- |
-| 1 (has no number in it) | [0.8.0](https://github.com/tjsheppard/resend-broadcasts/blob/resend-broadcasts%400.8.0/examples/email-preview.astro) | The page |
-| 2 | 0.9.0 | A cleaner design, a sample next to every brand choice, and a message when there is a newer version of the page |
-| 3 | 0.12.0 | Choosing the logo and icon from the media library, and a button that saves the brand choices |
-| 4 | 0.14.0 | A button that sends the email on the page to your own address |
+| Plugin version | What changed on the page |
+| --- | --- |
+| [0.8.0](https://github.com/tjsheppard/resend-broadcasts/blob/resend-broadcasts%400.8.0/examples/email-preview.astro) | The page |
+| 0.9.0 | A cleaner design, a sample next to every brand choice, and a message when there is a newer version of the page |
+| 0.12.0 | Choosing the logo and icon from the media library, and a button that saves the brand choices |
+| 0.14.0 | A button that sends the email on the page to your own address |
+
+Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
 ## For AI assistants
 
 If you were asked to update the page, follow these rules:
 
 1. Find the site's copy. It is usually `src/pages/email-preview.astro`, but the site owner may have renamed it. It starts with a comment that names the Resend Broadcasts plugin. If there is no copy, stop and ask.
-2. Compare it with the page of the version it came from. The number is in `PAGE_VERSION` in the file, and version 1 has none. The table above says which plugin version that page came with, and its tag in the repository is `resend-broadcasts@` followed by that version. If you cannot tell which changes are the site owner's own, show them the differences and ask.
+2. Compare it with the page of the version it came from. `PAGE_VERSION` in the file is that version of the plugin, or one of the older numbers explained under the table above. The tag in the repository is `resend-broadcasts@` followed by the plugin version. A difference in `PAGE_VERSION` itself, or in the comments about it, is not a change by the site owner. If you cannot tell which changes are the site owner's own, show them the differences and ask.
 3. Replace the whole file with [`email-preview.astro`](./email-preview.astro) from the same version as this guide, and keep the name and place of the site's file. Do not merge the two by hand.
 4. If the site owner had made changes of their own, list them and ask whether to make them again in the new file.
 5. Follow rules 5 to 8 below.

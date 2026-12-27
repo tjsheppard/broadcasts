@@ -2,6 +2,7 @@
 // Email preview page for the Resend Broadcasts plugin for EmDash.
 // Copy this file into src/pages/ as it is. There is nothing to edit. The plugin decides what it shows, so changes to
 // your emails appear here without copying it again. When there is a newer version of this page, it tells administrators.
+// PAGE_VERSION below is the plugin version that last changed this page, so it can be lower than the one you have installed.
 // Guide: https://github.com/tjsheppard/resend-broadcasts/blob/main/examples/email-preview.md
 
 // Keeps the page out of search engines and caches. It holds nothing private itself: emails need an EmDash login.
@@ -129,8 +130,8 @@ const views = [
 		</dialog>
 
 		<script>
-			/** Goes up when this file changes. The plugin compares it with the version it came with. */
-			const PAGE_VERSION = 4;
+			/** The plugin version that last changed this file. The plugin says so when it comes with a newer one. */
+			const PAGE_VERSION = "0.14.0";
 
 			interface Option {
 				label: string;
@@ -495,7 +496,7 @@ const views = [
 			async function ask(signal: AbortSignal): Promise<Preview | string> {
 				const query = new URLSearchParams(location.search);
 				query.delete("plugin");
-				query.set("page", String(PAGE_VERSION));
+				query.set("page", PAGE_VERSION);
 				const answer = await call<Preview>(`preview?${query}`, { signal });
 				return typeof answer === "string" ? answer : (answer.problem ?? answer);
 			}
