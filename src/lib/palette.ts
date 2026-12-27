@@ -141,18 +141,3 @@ export function resolveTheme(base?: string, accent?: string, font?: string, radi
     };
 }
 
-/** A name in the branding form, and what it looks like: its colours in light mode, then the same ones in dark mode. */
-export interface Swatch {
-    label: string;
-    colors: string[];
-}
-
-/** Page background, main text and small text. Headings are one shade stronger than the main text. */
-export const BASE_SWATCHES: Swatch[] = Object.entries(BASES).map(([name, { label }]) => {
-    const { page, text, muted, dark } = resolveTheme(name);
-    return { label, colors: [page, text, muted, dark.card, dark.text, dark.muted] };
-});
-export const ACCENT_SWATCHES: Swatch[] = Object.entries(ACCENTS).map(([name, { label }]) => {
-    const { accent, dark } = resolveTheme(undefined, name);
-    return { label, colors: [accent, dark.accent] };
-});

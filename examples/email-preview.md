@@ -1,21 +1,21 @@
 # Set up the email preview page
 
-This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. Administrators can also choose the logo and icon from the media library there, try out colours, fonts and corners, and save what they like. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
+This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font, corners and the footer message. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
-The page is optional. It needs version 0.8.0 or later of the Resend Broadcasts plugin. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
+Without the page, emails still go out, but there are no previews and the look cannot be changed. This page needs version 0.15.0 or later of the Resend Broadcasts plugin. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
 
 ## Steps
 
 1. Copy [`email-preview.astro`](./email-preview.astro) into your site's `src/pages/` folder. Leave the file as it is.
 2. If your site uses `@astrojs/sitemap`, leave the page out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
-4. In the EmDash admin, open **Resend Broadcasts → Appearance**, enter `/email-preview` under **Email preview page** and save.
+4. In the EmDash admin, open **Resend Broadcasts → Appearance**, check that the path is `/email-preview` and select **Turn on**.
 
-**Preview email** now shows in the **Send as broadcast** panel of every entry, and **Preview your brand** in **Appearance**.
+**Preview email** now shows in the **Send as broadcast** panel of every entry, and **Open appearance** in the **Appearance** tab.
 
-The page shows your site's name, which comes from **Settings → General** in EmDash, and your icon when you have chosen one. Administrators choose the icon on the page itself, from **Preview your brand**.
+The page shows your site's name, which comes from **Settings → General** in EmDash, and your icon when you have chosen one. Administrators choose the icon on the page itself.
 
-To use another address, rename the file and enter that address instead. To turn previews off, clear the setting.
+To use another address, rename the file and enter that address instead. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
 
 ## Keep it private
 
@@ -45,7 +45,7 @@ The page has no version numbers of its own. `PAGE_VERSION` in the file is the ve
 1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
 2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
-4. Open the page once from **Preview email** or **Preview your brand**. The message is gone.
+4. Open the page once from **Preview email** or **Open appearance**. The message is gone.
 
 If you changed something in your copy, make that change again in the new one.
 
@@ -55,6 +55,7 @@ If you changed something in your copy, make that change again in the new one.
 | 0.9.0 | A cleaner design, a sample next to every brand choice, and a message when there is a newer version of the page |
 | 0.12.0 | Choosing the logo and icon from the media library, and a button that saves the brand choices |
 | 0.14.0 | A button that sends the email on the page to your own address |
+| 0.15.0 | A field for the footer message, and media folders when you choose a logo or icon. The look of your emails is only set on this page from now on |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
@@ -82,21 +83,21 @@ If you were asked to set this page up, follow these rules:
 6. Do not change anything else. Do not install packages.
 7. Run the project's usual type check or build. If it made a sitemap, check that the page is not in it.
 8. Do not deploy unless you are asked to, and do not set up Cloudflare Access yourself.
-9. Finish by telling the site owner to deploy, and then to enter `/email-preview` in **Resend Broadcasts → Appearance**. Mention that the page can also go behind Cloudflare Access, with a link to [Keep it private](#keep-it-private). You cannot do those parts for them.
+9. Finish by telling the site owner to deploy, and then to turn the page on in **Resend Broadcasts → Appearance**, with the path `/email-preview`. Mention that the page can also go behind Cloudflare Access, with a link to [Keep it private](#keep-it-private). You cannot do those parts for them.
 
 ## Who can see it
 
 The page itself holds no content. It asks the plugin for the email, using the reader's own EmDash login:
 
 - Someone who is not signed in sees only a message asking them to sign in.
-- Editors and administrators can preview entries. Only administrators can preview the brand and save changes to it. The pictures they choose from come from your media library, with the same login.
+- Editors and administrators can preview entries. Only administrators can open the appearance and save changes to it. The pictures they choose from come from your media library, with the same login.
 - The email only leaves your site when someone presses the send button, which sends it through your Resend account.
 
 That button cannot be used to email other people, or by visitors:
 
 - It needs the same EmDash login and rights as the preview, and other websites cannot press it for you.
-- It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help. To send to another address, use **Send test** on the entry, or **Send preview email** in **Appearance**.
-- Each person can send one email every 30 seconds, and 20 in 24 hours. **Send test** and **Send preview email** in EmDash count towards the same limit, and broadcasts do not.
+- It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help. To send to another address, use **Send test** on an entry.
+- Each person can send one email every 30 seconds, and 20 in 24 hours. **Send test** in EmDash counts towards the same limit, and broadcasts do not.
 
 ## If something is wrong
 

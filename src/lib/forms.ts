@@ -38,7 +38,7 @@ interface TestEmail {
     render: Pick<RenderResult, "html" | "text" | "errors">;
 }
 
-/** Sends one copy to one person, for the editor panel's test, the Appearance tab's preview and the preview page. */
+/** Sends one copy to one person, for the editor panel's test and the preview page. */
 export async function sendTestEmail(ctx: PluginContext, settings: Settings, email: TestEmail): Promise<Toast> {
     const client = clientFor(ctx, settings);
     const { user } = email;

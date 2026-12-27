@@ -18,7 +18,7 @@ export interface Settings {
     fromAddress: string;
     replyTo: string;
     logoUrl: string;
-    /** Takes the place of the logo on phones, and stands for the site on the preview page. */
+    /** Takes the place of the logo on phones, or everywhere without one, and stands for the site on the preview page. */
     iconUrl: string;
     senderAddress: string;
     /** Tailwind colour name (see palette.ts) for backgrounds, text and borders. */

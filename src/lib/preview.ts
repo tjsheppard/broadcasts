@@ -40,10 +40,21 @@ interface Picture {
     saved: string;
 }
 
+/** Words the page has a field for. `placeholder` is what the emails say when it is empty. */
+interface TextField {
+    name: string;
+    label: string;
+    help: string;
+    placeholder: string;
+    maxLength: number;
+    value: string;
+    saved: string;
+}
+
 /**
  * What examples/email-preview.astro shows. Site owners keep their own copy of that page, and an old copy has to keep
  * working, so only ever add to this. `problem` is shown in place of the email. The page asks again with the picked value
- * of each of the `choices` and `images` in its query string. An `update` is shown above the email.
+ * of each of the `choices`, `images` and `texts` in its query string. An `update` is shown above the email.
  */
 interface Email {
     title: string;
@@ -53,6 +64,7 @@ interface Email {
     html: { light: string; dark: string };
     choices?: Choice[];
     images?: Picture[];
+    texts?: TextField[];
     /** Stands for the site at the top of the page and in its browser tab. */
     icon?: string;
     /** The reader's own address, which is the only one the page can send this email to. */
@@ -224,7 +236,9 @@ const pickedImage = (value: unknown, saved: string): string =>
 /** The first version of the page with a save button. */
 const SAVING_PAGE = "0.12.0";
 
-/** The sample email with the pictures, colours, font and corners that are being tried out. Nothing is saved. */
+const FOOTER_LENGTH = 500;
+
+/** The sample email with the pictures, colours, font, corners and footer message that are being tried out. Nothing is saved. */
 function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: string): Shown {
     const baseColor = isBaseColor(query.base) ? query.base : settings.baseColor;
     const accentColor = isAccentColor(query.accent) ? query.accent : settings.accentColor;
@@ -232,21 +246,33 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
     const radius = isRadius(query.radius) ? query.radius : settings.radius;
     const logoUrl = pickedImage(query.logo, settings.logoUrl);
     const iconUrl = pickedImage(query.icon, settings.iconUrl);
+    const footerText = typeof query.footer === "string" ? str(query.footer, FOOTER_LENGTH) : settings.footerText;
     const values: Record<string, string> = { base: baseColor, accent: accentColor, font, radius };
     const saved: Record<string, string> = { base: settings.baseColor, accent: settings.accentColor, font: settings.font, radius: settings.radius };
-    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius });
+    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius, footerText });
     const preview: Email = {
         title: ctx.site.name || "Your brand",
         description: "A sample email with your footer.",
         note:
             !isOlder(version, SAVING_PAGE)
                 ? "Links do not open here."
-                : "Your choices here are not saved. To use them in your emails, choose the same names in the Appearance tab of Resend Broadcasts and press Save branding there. Links do not open here.",
+                : "Your choices here are not saved. To save them, replace this page with its newer version first. Links do not open here.",
         html: bothModes(render.html),
         icon: iconUrl,
         images: [
-            { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your site name is shown.", value: logoUrl, saved: settings.logoUrl },
-            { name: "icon", label: "Icon", help: "Replaces the logo on phones, in the centre. A square picture works best.", value: iconUrl, saved: settings.iconUrl },
+            { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither.", value: logoUrl, saved: settings.logoUrl },
+            { name: "icon", label: "Icon", help: "Replaces the logo on phones, in the centre. Without a logo, it is used on computers too. A square picture works best.", value: iconUrl, saved: settings.iconUrl },
+        ],
+        texts: [
+            {
+                name: "footer",
+                label: "Footer message",
+                help: "Replaces the line that says why someone gets the email. Your postal address is in the Sending tab of Resend Broadcasts.",
+                placeholder: `You are receiving this email because you subscribed to ${ctx.site.name || "this site"}.`,
+                maxLength: FOOTER_LENGTH,
+                value: footerText,
+                saved: settings.footerText,
+            },
         ],
         choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
     };
@@ -255,8 +281,8 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
 
 /** Saves what an administrator picked on the preview page. It sends every choice, by the names in `showBrand`. */
 export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
-    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the branding." };
-    const { base, accent, font, radius, logo, icon } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the appearance." };
+    const { base, accent, font, radius, logo, icon, footer } = (routeCtx.input ?? {}) as Record<string, unknown>;
     if (!isBaseColor(base) || !isAccentColor(accent) || !isFont(font) || !isRadius(radius)) {
         return { problem: "One of these choices is no longer on the list. Reload the page and choose again." };
     }
@@ -269,6 +295,8 @@ export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: P
     await settings.set("accentColor", accent);
     await settings.set("font", font);
     await settings.set("radius", radius);
+    // Pages from before 0.15.0 have no field for it.
+    if (typeof footer === "string") await settings.set("footerText", str(footer, FOOTER_LENGTH));
     return {};
 }
 

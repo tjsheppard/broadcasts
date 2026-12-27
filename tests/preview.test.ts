@@ -24,6 +24,7 @@ interface Preview {
 	html: { light: string; dark: string };
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string }>;
+	texts?: Array<{ name: string; value: string; saved: string; placeholder: string }>;
 	icon?: string;
 	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
@@ -217,36 +218,36 @@ describe("brand preview", () => {
 		expect((await stored()).every((value) => value == null)).toBe(true);
 	});
 
-	it("says where to save on a page that has no save button yet", async () => {
+	it("says how to save on a page that has no save button yet", async () => {
 		host = await createEnv();
 		const admin = await user("admin");
-		for (const page of ["1", "2"]) expect((await preview({ page }, admin)).note).toContain("press Save branding there");
-		expect((await preview({ page: "3" }, admin)).note).not.toContain("Save branding");
+		for (const page of ["1", "2"]) expect((await preview({ page }, admin)).note).toContain("replace this page with its newer version");
+		expect((await preview({ page: "3" }, admin)).note).not.toContain("newer version");
 	});
 
-	it("keeps what was saved here when a settings form that is still open is saved after it", async () => {
-		host = await createEnv();
-		const formId = (page: { blocks: unknown[] }) => {
-			let id = "";
-			JSON.stringify(page, (key, value) => ((id = key === "block_id" && String(value).startsWith("branding:") ? value : id), value));
-			return id;
-		};
-		const open = formId(await host.admin.loadPage("/overview"));
-		expect(open).toContain("zinc");
-		await save({ ...PICKED, icon: FILE }, await user("admin"));
+	it("tries, sends and saves a footer message, and goes back to the default line without one", async () => {
+		host = await createEnv({ settings: { footerText: "Old words", senderAddress: "1 Example Street" } });
+		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+		const admin = await user("admin");
+		const tried = await preview({ footer: "New <b>words</b>\nin two lines" }, admin);
+		expect(tried.texts).toMatchObject([{ name: "footer", value: "New <b>words</b>\nin two lines", saved: "Old words" }]);
+		expect(tried.html.light).toContain("New &lt;b&gt;words&lt;/b&gt;<br>in two lines");
+		expect(tried.html.light).toContain("1 Example Street");
+		expect(await host.inspect.setting("footerText")).toBe("Old words");
 
-		// Only the logo and the corners were changed in the open form.
-		const values = { logo_url: "/logo.png", icon_url: "", base_color: "zinc", accent_color: "blue", font: "sans", radius: "large" };
-		const after = await host.admin.submit("/overview", "save_branding", values, { blockId: open });
-		expect(after.toast?.type).toBe("success");
-		expect(await stored()).toEqual(["olive", "teal", "serif", "large"]);
-		expect(await host.inspect.setting("logoUrl")).toBe("/logo.png");
-		expect(await host.inspect.setting("iconUrl")).toBe(FILE);
+		await send({ footer: "Sent words" }, admin);
+		expect(emails()[0].html).toContain("Sent words");
+		expect(await host.inspect.setting("footerText")).toBe("Old words");
 
-		// The form was drawn again, so going back to the first colour is a choice now.
-		await host.admin.submit("/overview", "save_branding", { ...values, font: "serif" }, { blockId: formId(after) });
-		expect(await stored()).toEqual(["zinc", "blue", "serif", "large"]);
-		expect(await host.inspect.setting("iconUrl")).toBe("");
+		// A page from before 0.15.0 does not send one.
+		await save(PICKED, admin);
+		expect(await host.inspect.setting("footerText")).toBe("Old words");
+		await save({ ...PICKED, footer: ` ${"x".repeat(600)}` }, admin);
+		expect(await host.inspect.setting("footerText")).toBe("x".repeat(500));
+		await save({ ...PICKED, footer: "" }, admin);
+		const empty = await preview({}, admin);
+		expect(empty.texts?.[0]).toMatchObject({ value: "", saved: "", placeholder: "You are receiving this email because you subscribed to Test." });
+		expect(empty.html.light).toContain("because you subscribed to");
 	});
 
 	it("tries and saves a logo and icon from the media library, and takes them away again", async () => {
@@ -369,10 +370,9 @@ describe("send to me", () => {
 		const inEmDash = [
 			await host.admin.submitEditorPanel(PANEL, "posts", entry.entry, "test_email", { test_to: "me@example.com" }),
 			await host.admin.submitEditorPanel(PANEL, "posts", entry.entry, "test_email", { test_to: "other@example.com" }),
-			await host.admin.submit("/overview", "send_preview", { preview_to: "me@example.com" }),
 		];
-		expect(inEmDash.map((answer) => answer.toast?.type)).toEqual(["success", "error", "error"]);
-		expect(inEmDash[2].toast?.message).toContain("Try again in");
+		expect(inEmDash.map((answer) => answer.toast?.type)).toEqual(["success", "error"]);
+		expect(inEmDash[1].toast?.message).toContain("Try again in");
 		expect(emails()).toHaveLength(3);
 	});
 
@@ -421,9 +421,14 @@ describe("preview page setting", () => {
 		const after = await host.admin.submit("/overview", "save_preview_page", { preview_path: PATH });
 		expect(after.toast?.type).toBe("success");
 		expect(JSON.stringify(after)).not.toContain("Set up the email preview page");
+		expect(JSON.stringify(after)).toContain("Open appearance");
 		const [brand] = previewLinks(after);
 		expect(brand.pathname).toBe(PATH);
 		expect([...brand.searchParams.keys()]).toEqual(["plugin"]);
+
+		const off = await host.admin.submit("/overview", "save_preview_page", { preview_path: "" });
+		expect(previewLinks(off)).toEqual([]);
+		expect(JSON.stringify(off)).toContain("Set up the email preview page");
 	});
 
 	it("links to the entry from every state of the panel until it is sent", async () => {
@@ -479,9 +484,9 @@ describe("version of the preview page", () => {
 
 	it("still knows pages that count from 1, and what an older plugin stored about them", async () => {
 		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: 4 } });
-		expect(await appearance()).not.toContain(TITLE);
+		expect(await appearance()).toContain("from version 0.14.0 of the plugin");
 		const admin = await user("admin");
-		expect((await preview({ page: "4" }, admin)).update).toBeUndefined();
+		expect((await preview({ page: "4" }, admin)).update?.text).toContain("from version 0.14.0");
 		expect((await preview({ page: "3" }, admin)).update?.text).toContain("from version 0.12.0");
 		expect(await host.inspect.setting("previewPageVersion")).toBe("0.12.0");
 	});

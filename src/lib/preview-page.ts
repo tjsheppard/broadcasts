@@ -13,6 +13,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.9.0", change: "A cleaner design, with every colour, font and corner shown next to its name. The page also tells you when there is a newer version of it." },
     { version: "0.12.0", change: "Choose your logo and icon from the media library, and save them with your colours, font and corners without going back to the settings." },
     { version: "0.14.0", change: "A button that sends the email you are looking at to your own address, so you can see it in your inbox." },
+    { version: "0.15.0", change: "A field for your footer message, which is no longer in the settings, and your media folders when you choose a logo or icon." },
 ];
 
 /** The plugin version that last changed the page. */

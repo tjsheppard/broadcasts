@@ -637,36 +637,14 @@ describe("admin pages", () => {
 		expect(await webPageToggle()).toBe("true");
 	});
 
-	it("saves the branding and footer, and rejects an unknown colour", async () => {
-		host = await createEnv();
-		const branding = await host.admin.submit("/overview", "save_branding", { base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" });
-		expect(branding.toast?.type).toBe("success");
-		const footer = await host.admin.submit("/overview", "save_footer", {
-			footer_text: "Custom footer",
-		});
-		expect(footer.toast?.type).toBe("success");
-		expect(await host.inspect.setting("baseColor")).toBe("stone");
-		expect(await host.inspect.setting("font")).toBe("serif");
-		expect(await host.inspect.setting("radius")).toBe("large");
-		expect(await host.inspect.setting("accentColor")).toBe("emerald");
-		expect(await host.inspect.setting("footerText")).toBe("Custom footer");
-
-		const bad = await host.admin.submit("/overview", "save_branding", { accent_color: "#fff" });
-		expect(bad.toast?.type).toBe("error");
-		expect(await host.inspect.setting("accentColor")).toBe("emerald");
-		const odd = await host.admin.submit("/overview", "save_branding", { radius: "99px" });
-		expect(odd.toast?.type).toBe("error");
-		expect(await host.inspect.setting("radius")).toBe("large");
-	});
-
 	it("puts every setting under one tab", async () => {
 		host = await createEnv();
 		const tabs = tabsOf(await host.admin.loadPage("/overview"));
 		const expected = {
 			Overview: [],
-			Sending: ["api_key", "from_address", "reply_to", "segment", "topic", "reload"],
+			Sending: ["api_key", "from_address", "reply_to", "sender_address", "segment", "topic", "reload"],
 			Collections: ["collections", "title", "excerpt", "body", "web_page"],
-			Appearance: ["logo_url", "icon_url", "base_color", "accent_color", "font", "radius", "sender_address", "footer_text", "preview_to"],
+			Appearance: ["preview_path"],
 			Advanced: ["clear_broadcasts", "reset_settings"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
@@ -681,24 +659,30 @@ describe("admin pages", () => {
 	it("saves one section without touching the others", async () => {
 		host = await createEnv();
 		const keys = ["fromAddress", "replyTo", "enabledCollections", "defaultSegmentId", "senderAddress", "footerText", "logoUrl"];
-		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" });
+		await host.fixtures.plugin.setting("footerText", "Hello");
+		await host.fixtures.plugin.setting("logoUrl", "/logo.png");
+		const sender = { from_address: "News <news@example.com>", reply_to: "hi@example.com" };
+		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "1 Example Street\nLondon" });
 		await host.admin.submit("/overview", "save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID });
-		await host.admin.submit("/overview", "save_footer", { sender_address: "1 Example Street", footer_text: "Hello" });
-		await host.admin.submit("/overview", "save_branding", { logo_url: "/logo.png" });
 		const read = async () => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await host.inspect.setting(key)])));
 		const before = await read();
-		expect(before).toMatchObject({
+		expect(before).toEqual({
+			fromAddress: "News <news@example.com>",
 			replyTo: "hi@example.com",
 			enabledCollections: ["posts"],
 			defaultSegmentId: SEGMENT_ID,
-			senderAddress: "1 Example Street",
+			senderAddress: "1 Example Street\nLondon",
+			footerText: "Hello",
 			logoUrl: "/logo.png",
 		});
 
-		await host.admin.submit("/overview", "save_branding", { logo_url: "/new.png" });
-		expect(await read()).toEqual({ ...before, logoUrl: "/new.png" });
 		await host.admin.submit("/overview", "save_collections", { collections: [] });
-		expect(await read()).toEqual({ ...before, logoUrl: "/new.png", enabledCollections: [] });
+		expect(await read()).toEqual({ ...before, enabledCollections: [] });
+		// A form from before the postal address was part of it.
+		await host.admin.submit("/overview", "save_sender", sender);
+		expect((await read()).senderAddress).toBe("1 Example Street\nLondon");
+		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "" });
+		expect((await read()).senderAddress).toBe("");
 	});
 
 	it("shows only the API key until Resend accepts one", async () => {
@@ -728,29 +712,6 @@ describe("admin pages", () => {
 		await host.admin.act("/overview", "reload");
 		const last = host.http.requests().at(-1);
 		expect(last?.headers.authorization ?? last?.headers.Authorization).toBe(`Bearer ${API_KEY}`);
-	});
-
-	it("sends a preview email rendered from the saved appearance settings", async () => {
-		host = await createEnv();
-		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
-		await host.admin.submit("/overview", "save_branding", { base_color: "olive", accent_color: "fuchsia", font: "serif", radius: "large" });
-		await host.admin.submit("/overview", "save_footer", { footer_text: "Preview footer" });
-
-		const sent = await host.admin.submit("/overview", "send_preview", { preview_to: "me@example.com" });
-		expect(sent.toast?.type).toBe("success");
-		const requests = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
-		expect(requests.length).toBe(1);
-		const body = JSON.parse(new TextDecoder().decode(requests[0].body));
-		expect(body.to).toEqual(["me@example.com"]);
-		expect(body.subject).toContain("[Preview]");
-		expect(body.html).toContain("Preview footer");
-		expect(body.html).toContain("#c800de");
-		expect(body.html).toContain("font-family:Georgia");
-		expect(body.html).toContain("border-radius:999px");
-
-		const bad = await host.admin.submit("/overview", "send_preview", { preview_to: "nope" });
-		expect(bad.toast).toMatchObject({ type: "error", message: "Enter a valid email address." });
-		expect(host.http.requests().filter((r) => r.url === "https://api.resend.com/emails").length).toBe(1);
 	});
 
 	it("clears broadcasts and saved choices but keeps settings", async () => {
@@ -787,16 +748,16 @@ describe("admin pages", () => {
 		const id = await createEntry();
 		await approveScheduled(id);
 		const saves: Array<[string, Record<string, unknown>]> = [
-			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" }],
+			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com", sender_address: "1 Example Street" }],
 			["save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID }],
 			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content", web_page: false }],
-			["save_branding", { logo_url: "/logo.png", icon_url: "/icon.png", base_color: "stone", accent_color: "emerald", font: "serif", radius: "large" }],
-			["save_footer", { sender_address: "1 Example Street", footer_text: "Hello" }],
 			["save_preview_page", { preview_path: "/email-preview" }],
 		];
 		for (const [action, values] of saves) {
 			expect((await host.admin.submit("/overview", action, values)).toast?.type, action).toBe("success");
 		}
+		const appearance = { logoUrl: "/logo.png", iconUrl: "/icon.png", baseColor: "stone", accentColor: "emerald", font: "serif", radius: "large", footerText: "Hello" };
+		for (const [key, value] of Object.entries(appearance)) await host.fixtures.plugin.setting(key, value);
 		await host.fixtures.plugin.setting("previewPageVersion", 1);
 		await host.fixtures.plugin.setting("showReadOnline", false);
 

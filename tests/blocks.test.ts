@@ -157,7 +157,7 @@ describe("other things an editor can add", () => {
     });
 });
 
-describe("the sample post behind Send preview email", () => {
+describe("the sample post on the preview page", () => {
     it("shows every supported block, whether or not the site address is known", () => {
         const used = new Set(SAMPLE_BODY.map((block) => block._type));
         expect(Object.keys(EXAMPLES).filter((type) => !used.has(type))).toEqual([]);

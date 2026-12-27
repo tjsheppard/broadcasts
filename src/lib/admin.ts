@@ -3,19 +3,17 @@ import type { StorageCollection } from "emdash";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, toEntry } from "./fields.js";
-import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
+import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
-import { isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
 import { describeResendError } from "./resend.js";
 import { previewLink, previewPath } from "./preview.js";
-import { renderSample } from "./sample.js";
-import { clientFor, deleteSelection, dismiss, loadAudience, isSitePath, loadSettings, resetChoices, resetSettings } from "./settings.js";
-import { type BrandingKey, connectBlocks, drawnBranding, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
+import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
+import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
 import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
 
-type Save = (ctx: PluginContext, values: Record<string, unknown>, formId: string) => Promise<Toast>;
+type Save = (ctx: PluginContext, values: Record<string, unknown>) => Promise<Toast>;
 
 /** Each section of the settings tabs saves only its own fields. */
 const SAVES = new Map<string, Save>([
@@ -23,8 +21,6 @@ const SAVES = new Map<string, Save>([
     ["save_sender", saveSender],
     ["save_audience", saveAudience],
     ["save_collections", saveCollections],
-    ["save_branding", saveBranding],
-    ["save_footer", saveFooter],
     ["save_preview_page", savePreviewPage],
 ]);
 
@@ -47,11 +43,7 @@ export async function handleAdmin(
     let sentCursor: string | undefined;
 
     if (input.type === "form_submit" && save) {
-        toast = isAdmin ? await save(ctx, input.values ?? {}, input.block_id ?? "") : fail("Only administrators can change these settings.");
-    } else if (input.type === "form_submit" && input.action_id === "send_preview") {
-        toast = isAdmin
-            ? await sendPreview(ctx, routeCtx.user, input.values ?? {})
-            : fail("Only administrators can send a preview email.");
+        toast = isAdmin ? await save(ctx, input.values ?? {}) : fail("Only administrators can change these settings.");
     } else if (input.type === "block_action") {
         if (input.action_id === "reload") forceReload = true;
         else if (input.action_id === "clear_broadcasts") {
@@ -72,7 +64,7 @@ export async function handleAdmin(
         }
     }
 
-    const blocks = await broadcastsPage(ctx, { isAdmin, forceReload, sentCursor, userEmail: routeCtx.user?.email, routeCtx });
+    const blocks = await broadcastsPage(ctx, { isAdmin, forceReload, sentCursor, routeCtx });
     return toast ? { blocks, toast } : { blocks };
 }
 
@@ -90,13 +82,12 @@ interface PageOptions {
     isAdmin: boolean;
     forceReload: boolean;
     sentCursor?: string;
-    userEmail?: string;
     routeCtx: SandboxedRouteContext;
 }
 
 /** Everything is a tab of one page. Editors see the broadcasts only, as the settings are for administrators. */
 async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise<Block[]> {
-    const { isAdmin, forceReload, sentCursor, userEmail, routeCtx } = options;
+    const { isAdmin, forceReload, sentCursor, routeCtx } = options;
     const header: Block[] = [
         { type: "header", text: "Resend Broadcasts" },
         {
@@ -115,8 +106,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
 
     const { panels, problem } = await settingsTabs(ctx, settings, client, {
         forceReload,
-        userEmail,
-        brandPreview: previewLink(routeCtx, ctx, settings, "Preview your brand"),
+        appearance: previewLink(routeCtx, ctx, settings, "Open appearance"),
         maxValues: MAX_VALUES - LISTS * MIN_ROWS * VALUES_PER_ROW,
     });
     const rows = Math.floor((MAX_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
@@ -165,6 +155,8 @@ async function saveSender(ctx: PluginContext, values: Record<string, unknown>): 
     if (replyTo && !EMAIL_RE.test(replyTo)) return fail("The reply-to address must be an email, or Name <email>.");
     await ctx.settings.set("fromAddress", from);
     await ctx.settings.set("replyTo", replyTo);
+    // A form that was opened before the address moved here does not have it.
+    if (typeof values.sender_address === "string") await ctx.settings.set("senderAddress", str(values.sender_address, 500));
     return ok("Sender saved.");
 }
 
@@ -198,42 +190,6 @@ async function saveCollections(ctx: PluginContext, values: Record<string, unknow
     return ok("Collections saved.");
 }
 
-async function saveBranding(ctx: PluginContext, values: Record<string, unknown>, formId: string): Promise<Toast> {
-    const logoUrl = str(values.logo_url, 500);
-    const iconUrl = str(values.icon_url, 500);
-    for (const [name, url] of [["logo", logoUrl], ["icon", iconUrl]]) {
-        if (url && !/^https:\/\//i.test(url) && !isSitePath(url)) return fail(`The ${name} must be an https URL, or a path starting with a single /.`);
-    }
-    const accentColor = str(values.accent_color, 20);
-    const baseColor = str(values.base_color, 20);
-    const font = str(values.font, 20);
-    const radius = str(values.radius, 20);
-    if (accentColor && !isAccentColor(accentColor)) return fail("Choose an accent colour from the list.");
-    if (baseColor && !isBaseColor(baseColor)) return fail("Choose a base colour from the list.");
-    if (font && !isFont(font)) return fail("Choose a font from the list.");
-    if (radius && !isRadius(radius)) return fail("Choose a corner radius from the list.");
-
-    const current = await loadSettings(ctx);
-    const drawn = drawnBranding(formId);
-    const save = async (key: BrandingKey, value: string) => {
-        const changedElsewhere = value === drawn[key] && value !== current[key];
-        if (!changedElsewhere) await ctx.settings.set(key, value);
-    };
-    await save("logoUrl", logoUrl);
-    await save("iconUrl", iconUrl);
-    if (baseColor) await save("baseColor", baseColor);
-    if (accentColor) await save("accentColor", accentColor);
-    if (font) await save("font", font);
-    if (radius) await save("radius", radius);
-    return ok("Branding saved.");
-}
-
-async function saveFooter(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
-    await ctx.settings.set("senderAddress", str(values.sender_address, 500));
-    await ctx.settings.set("footerText", str(values.footer_text, 500));
-    return ok("Footer saved.");
-}
-
 async function savePreviewPage(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     const path = previewPath(str(values.preview_path));
     if (path === null) return fail("Enter only the path of the page on this site, such as /email-preview.");
@@ -241,21 +197,6 @@ async function savePreviewPage(ctx: PluginContext, values: Record<string, unknow
     if (path !== (await ctx.settings.get<string>("previewPath"))) await ctx.settings.set("previewPageVersion", "");
     await ctx.settings.set("previewPath", path);
     return ok(path ? "Email preview page saved." : "Email previews are off.");
-}
-
-async function sendPreview(
-    ctx: PluginContext,
-    user: SandboxedRouteContext["user"],
-    values: Record<string, unknown>,
-): Promise<Toast> {
-    const settings = await loadSettings(ctx);
-    return sendTestEmail(ctx, settings, {
-        kind: "Preview",
-        to: values.preview_to,
-        user,
-        subject: "A sample email",
-        render: renderSample(ctx, settings),
-    });
 }
 
 async function saveMapping(ctx: PluginContext, slug: string, values: Record<string, unknown>): Promise<Toast> {

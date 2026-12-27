@@ -21,9 +21,9 @@ export interface RenderInput {
     siteName: string;
     /** Language of the entry, so screen readers and translation tools treat the email correctly. */
     locale?: string;
-    /** Absolute logo image URL for the email header; the site name is shown as text when absent. */
+    /** Absolute logo image URL for the email header; without one the icon is shown, or the site name as text when both are absent. */
     logoUrl?: string | null;
-    /** Absolute image URL that takes the place of the logo or site name on phones, in the centre. */
+    /** Absolute image URL that takes the place of the logo on phones, in the centre. Without a logo it is shown everywhere. */
     iconUrl?: string | null;
     /** Postal address of the sender, shown in the footer. May span several lines. */
     senderAddress?: string;
@@ -116,7 +116,7 @@ td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:${t.outlookFont}!important}
 
 const LOGO_HEIGHT = 48;
 
-/** Phones show the icon in the centre, with the link to the web version under it. Apps that ignore this keep the logo. */
+/** Phones show the icon in the centre, with the link to the web version under it. Apps that ignore this keep the header of a computer. */
 const ICON_CSS = `
 .em-wide{display:none!important}
 .em-icon{display:block!important;margin:0 auto!important}
@@ -127,6 +127,12 @@ const ICON_CSS = `
 function logo(src: string, alt: string): string {
     const source = `src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"`;
     return `${exceptOutlook(`<img ${source} class="em-logo em-wide" style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:200px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
+}
+
+/** Beside a logo the icon is only for phones. Classic Outlook has none, and may show hidden pictures, so it does not get that one. */
+function icon(src: string, alt: string, radius: string, onlyPhones: boolean): string {
+    const source = `src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" height="${LOGO_HEIGHT}"`;
+    return `${exceptOutlook(`<img ${source} class="em-icon" style="display:${onlyPhones ? "none" : "block"};border:0;height:${LOGO_HEIGHT}px;width:auto;max-width:200px;border-radius:${radius};">`)}${onlyPhones ? "" : outlookOnly(`<img ${source} border="0">`)}`;
 }
 
 export function renderEmail(input: RenderInput): RenderResult {
@@ -182,13 +188,13 @@ export function renderEmail(input: RenderInput): RenderResult {
         : "";
 
     const siteLink = safeUrl(siteUrl, siteUrl);
-    const icon = input.iconUrl
-        ? exceptOutlook(`<img src="${escapeHtml(input.iconUrl)}" alt="${escapeHtml(input.siteName)}" height="${LOGO_HEIGHT}" class="em-icon" style="display:none;border:0;height:${LOGO_HEIGHT}px;width:auto;max-width:200px;border-radius:${theme.radius.image};">`)
-        : "";
-    const wide = input.logoUrl
-        ? logo(input.logoUrl, input.siteName)
-        : `<span class="em-head em-wide" style="${theme.font}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`;
-    const brand = `${wide}${icon}`;
+    const pictures = [
+        input.logoUrl ? logo(input.logoUrl, input.siteName) : "",
+        input.iconUrl ? icon(input.iconUrl, input.siteName, theme.radius.image, Boolean(input.logoUrl)) : "",
+    ].join("");
+    const brand =
+        pictures ||
+        `<span class="em-head" style="${theme.font}font-size:18px;font-weight:700;color:${theme.head};">${escapeHtml(input.siteName)}</span>`;
     const home = siteLink
         ? `<a href="${escapeHtml(siteLink)}" style="text-decoration:none;">${brand}</a>`
         : brand;
@@ -238,7 +244,7 @@ export function renderEmail(input: RenderInput): RenderResult {
 ${darkModeCss(theme)}
 .em-link:hover{border-bottom-width:2px!important}
 @media (max-width:480px){
-.em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}${icon && ICON_CSS}
+.em-float{float:none!important;width:100%!important;max-width:100%!important;margin:0 0 16px!important}${input.iconUrl ? ICON_CSS : ""}
 }
 @media (max-width:360px){
 .em-logo{max-width:120px!important}

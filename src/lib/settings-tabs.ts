@@ -1,10 +1,8 @@
 import type { Block } from "@emdash-cms/blocks";
 import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
-import { colourGuide } from "./colour-guide.js";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
-import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeResendError, type ResendClient } from "./resend.js";
@@ -54,7 +52,7 @@ function accountRow(connected: boolean): Block {
 function senderRow(settings: Settings): Block {
     return row(
         "Sender",
-        "Who your emails come from. The domain must be verified in Resend.",
+        "Who your emails come from. The domain must be verified in Resend. The postal address goes in the footer, as many countries require one in every marketing email.",
         form("sender", "save_sender", "Save sender", [
             {
                 type: "text_input",
@@ -64,6 +62,14 @@ function senderRow(settings: Settings): Block {
                 initial_value: settings.fromAddress,
             },
             { type: "text_input", action_id: "reply_to", label: "Reply-to (optional)", initial_value: settings.replyTo },
+            {
+                type: "text_input",
+                action_id: "sender_address",
+                label: "Postal address",
+                placeholder: "Company name\nStreet, City, Postcode, Country",
+                multiline: true,
+                initial_value: settings.senderAddress,
+            },
         ]),
     );
 }
@@ -151,25 +157,6 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
 // Appearance
 // ---------------------------------------------------------------------------
 
-const BRANDING_KEYS = ["logoUrl", "iconUrl", "baseColor", "accentColor", "font", "radius"] as const;
-export type BrandingKey = (typeof BRANDING_KEYS)[number];
-
-/**
- * Says which choices the branding form was drawn with. They can be changed on the preview page while this form stays open,
- * and saving the form, for example for another font, must not put the old ones back.
- */
-const brandingFormId = (settings: Settings) => `branding:${JSON.stringify(BRANDING_KEYS.map((key) => settings[key]))}`;
-
-/** The choices that `brandingFormId` put in the id of a form, if it is one. */
-export function drawnBranding(formId: string): Partial<Record<BrandingKey, string>> {
-    try {
-        const values = JSON.parse(formId.slice("branding:".length)) as string[];
-        return Object.fromEntries(BRANDING_KEYS.map((key, index) => [key, values[index]]));
-    } catch {
-        return {};
-    }
-}
-
 /** Something to do in the site's project: a prompt to copy for an AI assistant, or a guide to follow instead. */
 const siteTask = (title: string, description: string, prompt: string, link: string, guide: string): Block => ({
     type: "empty",
@@ -180,104 +167,63 @@ const siteTask = (title: string, description: string, prompt: string, link: stri
     actions: [{ type: "link", label: link, target: { kind: "external", url: guide }, appearance: "secondary" }],
 });
 
-/** Explains how to turn previews on until the site has a preview page. Afterwards it says when that page is out of date. */
-function previewPageRow(ctx: PluginContext, settings: Settings): Block {
-    const guide = previewGuideUrl(ctx);
-    const update = pageUpdate(ctx, settings);
-    let task: Block | null = null;
-    if (!settings.previewPath) {
-        task = siteTask(
-            "Set it up with an AI assistant",
-            "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
-            `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
-            "Set it up yourself",
-            guide,
-        );
-    } else if (update) {
-        task = siteTask(
-            update.title,
-            `${update.text} Copy this into an AI assistant that can open your site's project. This message goes away once you open the updated page.`,
-            update.prompt,
-            "Update it yourself",
-            update.guide,
-        );
-    }
-    return row(
-        "Email preview page",
-        settings.previewPath
-            ? "The page on this site that shows emails before they are sent. Clear it to turn previews off."
-            : "Lets editors see an entry as an email in one click, on desktop and mobile, in light and dark mode. Your site needs one extra page first, which you can add yourself or with an AI assistant.",
-        form("preview_page", "save_preview_page", "Save preview page", [
-            {
-                type: "text_input",
-                action_id: "preview_path",
-                label: "Path of the page",
-                placeholder: "/email-preview",
-                initial_value: settings.previewPath,
-            },
-        ]),
-        task ? [task] : [],
-    );
-}
+/** The address the guide uses. */
+const PAGE_PATH = "/email-preview";
 
-function appearanceRows(ctx: PluginContext, settings: Settings, userEmail: string | undefined, brandPreview: Link[]): Block[] {
-    const siteName = ctx.site.name || "this site";
+const pathForm = (path: string, label: string): Block =>
+    form("preview_page", "save_preview_page", label, [
+        { type: "text_input", action_id: "preview_path", label: "Path of the page", placeholder: PAGE_PATH, initial_value: path },
+    ]);
+
+/**
+ * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
+ * this tab explains how to add it. Afterwards it opens it, and says when it is out of date.
+ */
+function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): Block[] {
+    const guide = previewGuideUrl(ctx);
+    if (!settings.previewPath) {
+        return [
+            row(
+                "1. Add the page to your site",
+                "You choose your logo, icon, colours, font, corners and footer message on a page of your own site, next to a live preview. Editors also use it to see an entry as an email. EmDash does not let a plugin show a page like that, so your site needs one extra file. Until then, your emails keep the look they have.",
+                siteTask(
+                    "Set it up with an AI assistant",
+                    "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
+                    `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
+                    "Set it up yourself",
+                    guide,
+                ),
+            ),
+            row("2. Turn it on", "Do this once your site is deployed with the page.", pathForm(PAGE_PATH, "Turn on")),
+        ];
+    }
+    const update = pageUpdate(ctx, settings);
     return [
         row(
-            "Branding",
-            `Your logo sits at the top of every email, on the left. Without one, your site name is shown. On phones, your icon takes its place in the centre. ${brandPreview.length > 0 ? "To choose both from your media library, open Preview your brand." : "Once the email preview page below is set up, you can choose both from your media library there."} The base colour is for backgrounds, text and borders. The accent colour is for buttons and the lines under links. The corner radius goes from square to very round, with pill-shaped buttons. Every choice stays readable in light and dark mode.`,
-            form(brandingFormId(settings), "save_branding", "Save branding", [
-                {
-                    type: "text_input",
-                    action_id: "logo_url",
-                    label: "Logo address (optional, PNG or JPG)",
-                    placeholder: "https://example.com/logo.png or /_emdash/api/media/file/…",
-                    initial_value: settings.logoUrl,
-                },
-                {
-                    type: "text_input",
-                    action_id: "icon_url",
-                    label: "Icon address (optional, square PNG or JPG)",
-                    placeholder: "https://example.com/icon.png or /_emdash/api/media/file/…",
-                    initial_value: settings.iconUrl,
-                },
-                { type: "select", action_id: "base_color", label: "Base colour", options: BASE_OPTIONS, initial_value: settings.baseColor },
-                { type: "select", action_id: "accent_color", label: "Accent colour", options: ACCENT_OPTIONS, initial_value: settings.accentColor },
-                { type: "select", action_id: "font", label: "Font", options: FONT_OPTIONS, initial_value: settings.font },
-                { type: "select", action_id: "radius", label: "Corner radius", options: RADIUS_OPTIONS, initial_value: settings.radius },
-            ]),
-            [...(brandPreview.length > 0 ? [{ type: "actions" as const, elements: brandPreview }] : []), colourGuide()],
+            "Email appearance",
+            "Your logo, icon, colours, font, corners and footer message, next to a live preview that you can also send to yourself. It opens in a new tab.",
+            { type: "actions", elements: links.map((link) => ({ ...link, appearance: "primary" as const })) },
         ),
+        ...(update
+            ? [
+                  row(
+                      update.title,
+                      `${update.text} This message goes away once you open the updated page.`,
+                      siteTask(
+                          "Update it with an AI assistant",
+                          "Copy this into an assistant that can open your site's project.",
+                          update.prompt,
+                          "Update it yourself",
+                          update.guide,
+                      ),
+                  ),
+              ]
+            : []),
         row(
-            "Footer",
-            "Many countries require a postal address in every marketing email. Your message replaces the line saying why someone received it.",
-            form("footer", "save_footer", "Save footer", [
-                {
-                    type: "text_input",
-                    action_id: "sender_address",
-                    label: "Postal address",
-                    placeholder: "Company name\nStreet, City, Postcode, Country",
-                    multiline: true,
-                    initial_value: settings.senderAddress,
-                },
-                {
-                    type: "text_input",
-                    action_id: "footer_text",
-                    label: "Message (optional)",
-                    placeholder: `You are receiving this email because you subscribed to ${siteName}.`,
-                    multiline: true,
-                    initial_value: settings.footerText,
-                },
-            ]),
+            "Page address",
+            "Where the page is on this site. Clear it to turn the page and the previews of entries off. Your emails keep the look you saved.",
+            pathForm(settings.previewPath, "Save address"),
         ),
-        row(
-            "Preview",
-            "Sends a sample post using the branding and footer you have saved.",
-            form("preview", "send_preview", "Send preview email", [
-                { type: "text_input", action_id: "preview_to", label: "Send to", placeholder: userEmail ?? "name@example.com" },
-            ]),
-        ),
-        previewPageRow(ctx, settings),
     ];
 }
 
@@ -329,9 +275,8 @@ export const connectBlocks = (): Block[] => [
 
 interface TabOptions {
     forceReload: boolean;
-    userEmail: string | undefined;
-    /** Link to the sample email on the site's preview page, if it has one. */
-    brandPreview: Link[];
+    /** Link to the page of the site where the look is set, if it has one. */
+    appearance: Link[];
     /** The most values the tabs may use between them, as EmDash refuses to show a page with too many. */
     maxValues: number;
 }
@@ -340,7 +285,7 @@ export async function settingsTabs(
     ctx: PluginContext,
     settings: Settings,
     client: ResendClient,
-    { forceReload, userEmail, brandPreview, maxValues }: TabOptions,
+    { forceReload, appearance: links, maxValues }: TabOptions,
 ): Promise<{ panels: TabPanel[]; problem: Block | null }> {
     const collections = (await schema(ctx).listCollections()).filter((c) => !c.hidden);
     let lists: AudienceLists | null = null;
@@ -353,7 +298,7 @@ export async function settingsTabs(
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
     const sending = panel("Sending", [accountRow(true), senderRow(settings), audienceRow(settings, lists)]);
-    const appearance = panel("Appearance", appearanceRows(ctx, settings, userEmail, brandPreview));
+    const appearance = panel("Appearance", appearanceRows(ctx, settings, links));
     const advanced: TabPanel = { label: "Advanced", blocks: RESETS };
 
     const collectionRows = [collectionsRow(collections, settings)];
