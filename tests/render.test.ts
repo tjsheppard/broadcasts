@@ -98,7 +98,7 @@ describe("renderEmail", () => {
             { _type: "image", url: "/c.png", alignment: "center", displayWidth: 300 },
             { _type: "image", url: "/d.png", alignment: "wide" },
         ]);
-        expect(html).toContain("clear:both;width:300px;max-width:100%;margin:0 auto 16px;");
+        expect(html).toContain("clear:both;max-width:300px;margin:0 auto 16px;");
         expect(html).toContain('<div style="clear:both;margin:0 0 16px;"><img src="https://example.com/d.png"');
         expect(html).not.toContain('style="float:');
     });
@@ -244,11 +244,10 @@ describe("template options", () => {
         expect(html).toContain("color:#155dfc;text-decoration:underline");
     });
 
-    it("includes dark-mode styles, the colour-scheme meta tags and no Outlook-only markup", () => {
-        const { html } = renderEmail(input({ fields: { title: "Hello", excerpt: "", body: [{ _type: "embed" }] } }));
+    it("includes dark-mode styles and the colour-scheme meta tags", () => {
+        const { html } = renderEmail(input());
         expect(html).toContain('<meta name="color-scheme" content="light dark">');
         expect(html).toContain("@media (prefers-color-scheme:dark)");
-        expect(html).not.toContain("mso");
     });
 
     it("replaces the default footer line with the custom message, escaped", () => {

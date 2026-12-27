@@ -13,7 +13,7 @@ reviewed and approved the exact email. Unofficial; not affiliated with Resend.
    footer's site name use the site name and URL from EmDash's general settings.
    Each enabled collection gets a card mapping its fields to Subject, Preview text (the grey snippet shown after the subject in an inbox) and Body. They are auto-detected and can be overridden; save each card separately.
    The **Email appearance** section has its own save button: an optional logo (a PNG or JPG; without one the header shows the site name), a base colour for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default Zinc), an accent colour for links and the button (Tailwind Red through Slate; default Blue), the sender's postal address (shown in every email footer; many countries require it), a footer message that replaces the default "you subscribed" line, and a toggle for the "Read this on the web" link. Emails include dark-mode styles and an Outlook-safe button.
-   Save the appearance, then use **Send preview email** below it to receive a sample post rendered with your saved settings.
+   Save the appearance, then use **Send preview email** below it to receive a sample post rendered with your saved settings. It contains one of every supported block, so you can check them all in an inbox at once. Its placeholder pictures load from placehold.co.
 3. Open an entry of an enabled collection: the **Send as broadcast** panel appears in the editor sidebar.
 
 ## Workflow
@@ -22,7 +22,7 @@ reviewed and approved the exact email. Unofficial; not affiliated with Resend.
   in grey) and press **Save subject and preview text**. They appear in the inbox list only; switch on
   **Show subject and preview text at the top of the email** (saves immediately) to also put them at
   the top of the body (the subject as a heading, the preview text beneath it). The full entry is
-  always sent; at the first block that cannot be rendered in email (embeds, custom components) the
+  always sent; at the first block that cannot be rendered in email (raw HTML, custom components) the
   email stops and shows a **Continue reading on the web** button.
 - Step 1: **Send test email** (uses your saved choices) to see the real email in your inbox.
 - Step 2, scheduled entry: **Schedule broadcast**. The email sends when the scheduler publishes the entry.
@@ -54,10 +54,16 @@ sent again if re-published.
 
 ## Limits
 
-- Body rendering supports paragraphs, headings, lists (nested), quotes, links, images, rules and
-  basic marks. Left- and right-aligned images wrap the text beside them on desktop and stack on mobile. Other blocks are left out and flagged as a warning before approval.
-- Emails target modern email clients. Classic Outlook for Windows (the Word rendering engine) is
-  not supported and may show images at full size and ignore layout; the panel says so too.
+- The email supports every block in EmDash's editor except raw HTML, plus the blocks that WordPress
+  imports create. Left- and right-aligned images wrap the text beside them on desktop and stack on mobile.
+- Some blocks are simplified, and the panel says so before approval: videos and embeds become links,
+  columns are stacked, and cover text sits below its image.
+- Raw HTML and custom blocks end the email with the **Continue reading on the web** button, or are left
+  out when the entry has no public URL.
+- Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
+  and layout with square corners, Arial, and no dark-mode colours of our own. This has not been checked in
+  the real app yet, so the panel still tells editors it is not supported.
+- Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
 - The panel is a Block Kit form, so it cannot render the HTML email; send a test email to see it.
 - Only users with publish rights can use the panel; only admins can change settings.

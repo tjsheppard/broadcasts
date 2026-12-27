@@ -4,41 +4,150 @@ import { renderEmail, safeUrl, type RenderResult } from "./render.js";
 import { effectiveSiteUrl } from "./settings.js";
 import type { Settings } from "./types.js";
 
-const block = (key: string, text: string, style = "normal") => ({
-    _type: "block",
-    _key: key,
-    style,
-    children: [{ _type: "span", text }],
-});
+type Json = Record<string, unknown>;
 
-const item = (key: string, text: string) => ({
+const LINK = "https://example.com";
+const LINK_DEF = [{ _key: "link", _type: "link", href: LINK }];
+
+const span = (text: string, ...marks: string[]) => ({ _type: "span", text, marks });
+const rich = (children: unknown[], extra: Json = {}): Json => ({
     _type: "block",
-    _key: key,
     style: "normal",
-    listItem: "bullet",
-    level: 1,
-    children: [{ _type: "span", text }],
+    markDefs: LINK_DEF,
+    children,
+    ...extra,
+});
+const text = (value: string, extra: Json = {}) => rich([span(value)], extra);
+const heading = (value: string, style = "h2") => text(value, { style });
+const bullet = (value: string, level = 1) => text(value, { listItem: "bullet", level });
+const number = (value: string, level = 1, listStart = 1) =>
+    text(value, { listItem: "number", level, listStart, listId: `n${level}-${listStart}` });
+
+/** PNGs, because every email client shows them. Their labels say what the reader should see. */
+const picture = (label: string, width: number, height: number) => ({
+    asset: { url: `https://placehold.co/${width}x${height}/94a3b8/ffffff/png?text=${encodeURIComponent(label)}` },
+    alt: label,
+    width,
+    height,
+});
+const image = (label: string, width: number, height: number, extra: Json = {}): Json => ({
+    _type: "image",
+    ...picture(label, width, height),
+    ...extra,
 });
 
-const SAMPLE_BODY = [
+const cell = (value: string, extra: Json = {}) => ({ _type: "tableCell", content: [span(value)], ...extra });
+const row = (...cells: unknown[]) => ({ _type: "tableRow", cells });
+
+const WRAPPED =
+    "This text sits beside the image on a computer and below it on most phones. It is long enough to run past the bottom of the picture, so you can check that the lines carry on underneath it at the full width of the email, with a clear gap between the words and the image all the way round. If the lines never return to the full width, or run into the picture, the email app is not handling it well.";
+
+/** One of everything the editor offers, so a single preview shows how each part looks in an inbox. */
+export const SAMPLE_BODY: Json[] = [
+    rich([
+        span("This sample post uses everything your emails can show. Text can be "),
+        span("bold", "strong"),
+        span(", "),
+        span("italic", "em"),
+        span(", "),
+        span("underlined", "underline"),
+        span(", "),
+        span("struck through", "strike-through"),
+        span(", "),
+        span("code", "code"),
+        span(" or "),
+        span("a link", "link"),
+        span(", with subscript as in H"),
+        span("2", "subscript"),
+        span("O and superscript as in m"),
+        span("2", "superscript"),
+        span("."),
+    ]),
+
+    heading("Headings and text"),
+    heading("A smaller heading", "h3"),
+    heading("The smallest heading", "h4"),
+    text("Body copy uses your base colour for text and your accent colour for links."),
+    text("This paragraph is centred.", { textAlign: "center" }),
+    text("This paragraph is aligned right.", { textAlign: "right" }),
+
+    heading("Lists"),
+    bullet("First point"),
+    bullet("Second point, with more beneath it"),
+    bullet("An indented point", 2),
+    bullet("Indented once more", 3),
+    bullet("Third point"),
+    number("Step one"),
+    number("Step two"),
+    number("An indented step", 2),
+    text("This list starts at five:"),
+    number("Step five", 1, 5),
+    number("Step six", 1, 5),
+
+    heading("Quotes"),
+    text("A quote looks like this.", { style: "blockquote" }),
+    text("It can run to a second paragraph.", { style: "blockquote" }),
+    { _type: "pullquote", text: "A pull quote stands out from the text around it.", citation: "Someone worth quoting" },
+
+    heading("Images"),
+    image("Full width", 1200, 500, { caption: "A full-width image with a caption" }),
+    image("Left", 480, 360, { alignment: "left", displayWidth: 160 }),
+    text(WRAPPED),
+    image("Right", 480, 360, { alignment: "right", displayWidth: 160 }),
+    text(WRAPPED),
+    image("Centred, with a link", 600, 300, { alignment: "center", displayWidth: 300, link: { href: LINK } }),
+    { _type: "gallery", images: [1, 2, 3].map((n) => picture(`Gallery ${n}`, 600, 400)) },
+
+    heading("Dividers"),
+    text("A line, then dots, then a space:"),
+    { _type: "break", style: "lineBreak" },
+    { _type: "break", style: "dots" },
+    { _type: "break", style: "space" },
+
+    heading("Table"),
     {
-        _type: "block",
-        _key: "intro",
-        style: "normal",
-        markDefs: [{ _key: "l1", _type: "link", href: "https://example.com" }],
-        children: [
-            { _type: "span", text: "This is a sample post, so you can see how your emails look. It has " },
-            { _type: "span", text: "bold text", marks: ["strong"] },
-            { _type: "span", text: " and " },
-            { _type: "span", text: "a link", marks: ["l1"] },
-            { _type: "span", text: "." },
+        _type: "table",
+        rows: [
+            row(...["Event", "Date", "Price"].map((name) => cell(name, { isHeader: true }))),
+            row(cell("Workshop", { rowspan: 2 }), cell("3 March"), cell("£20", { textAlign: "right" })),
+            row(cell("10 March"), cell("£25", { textAlign: "right" })),
+            row(cell("One cell across all three columns", { colspan: 3, textAlign: "center" })),
         ],
     },
-    block("h", "A section heading", "h2"),
-    block("p2", "Body copy uses your base colour for text and your accent colour for links."),
-    item("i1", "First point"),
-    item("i2", "Second point"),
-    block("q", "A quote looks like this.", "blockquote"),
+
+    heading("Code"),
+    { _type: "code", filename: "hello.js", code: 'function hello(name) {\n    return "Hello, " + name;\n}' },
+
+    heading("Buttons"),
+    { _type: "button", text: "A button", url: LINK },
+    {
+        _type: "buttons",
+        buttons: [
+            { text: "One of a pair", url: LINK },
+            { text: "Outlined", url: LINK, style: "outline" },
+        ],
+    },
+
+    heading("Videos, embeds and files"),
+    text("Email cannot play these, so each one becomes a link."),
+    { _type: "video", asset: { url: `${LINK}/video.mp4` }, caption: "A video" },
+    { _type: "embed", url: "https://vimeo.com/76979871", caption: "An embedded video" },
+    { _type: "iframe", src: `${LINK}/map`, title: "An embedded page" },
+    { _type: "file", url: `${LINK}/programme.pdf`, filename: "programme.pdf" },
+
+    heading("Columns and covers"),
+    {
+        _type: "columns",
+        columns: [
+            { content: [text("The first column comes first.")] },
+            { content: [text("The second column sits beneath it.")] },
+        ],
+    },
+    {
+        _type: "cover",
+        backgroundImage: picture("Cover image", 1200, 400).asset.url,
+        content: [text("Text placed over a cover image appears below it.")],
+    },
 ];
 
 const SAMPLE_FIELDS: EntryFields = {

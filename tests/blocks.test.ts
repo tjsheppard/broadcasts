@@ -1,0 +1,317 @@
+import { describe, expect, it } from "vitest";
+// @ts-expect-error Vite reads this as text: the list of blocks the installed EmDash renders on the site.
+import emdashComponentsSource from "../node_modules/emdash/src/components/index.ts?raw";
+import { renderEmail } from "../src/lib/render";
+import { SAMPLE_BODY } from "../src/lib/sample";
+import { modernView } from "./views";
+
+type Json = Record<string, unknown>;
+
+const SITE = "https://example.com";
+const ENTRY = `${SITE}/posts/hello`;
+
+const span = (text: string, marks: string[] = []) => ({ _type: "span", text, marks });
+const p = (text: string, extra: Json = {}) => ({ _type: "block", style: "normal", children: [span(text)], ...extra });
+const bullet = (text: string, level = 1) => p(text, { listItem: "bullet", level });
+const number = (text: string, listId: string, listStart = 1, level = 1) =>
+    p(text, { listItem: "number", level, listId, listStart });
+const media = (name: string) => ({ _ref: name, url: `/_emdash/api/media/file/${name}` });
+
+function render(body: unknown[], entryUrl: string | null = ENTRY) {
+    return renderEmail({
+        subject: "Hello",
+        preheader: "",
+        fields: { title: "Hello", excerpt: "", body },
+        entryUrl,
+        siteUrl: SITE,
+        siteName: "Example",
+    });
+}
+
+/** The body's tags and text as most clients read them, without styling. */
+function structure(html: string): string {
+    const body = modernView(html).slice(modernView(html).indexOf("20px 32px 16px"));
+    return body
+        .slice(body.indexOf(">") + 1, body.indexOf('<p class="em-muted" style="margin:0 0 8px;'))
+        .replace(/ (style|class)="[^"]*"/g, "")
+        .trim();
+}
+
+const cell = (text: string, extra: Json = {}) => ({ _type: "tableCell", content: [span(text)], ...extra });
+const row = (...cells: unknown[]) => ({ _type: "tableRow", cells });
+
+/** One example of every block type EmDash can render, with something each email must contain. */
+const EXAMPLES: Record<string, { block: Json; html: string; text: string }> = {
+    image: { block: { asset: media("a.png"), alt: "Alt" }, html: 'alt="Alt"', text: "[Image: Alt]" },
+    code: { block: { code: "let a;", filename: "a.js" }, html: "let a;", text: "a.js:\nlet a;" },
+    embed: {
+        block: { url: "https://www.youtube.com/watch?v=abcdefghijk", caption: "Talk" },
+        html: 'href="https://www.youtube.com/watch?v=abcdefghijk"',
+        text: "Talk\nWatch the video: https://www.youtube.com/watch?v=abcdefghijk",
+    },
+    gallery: {
+        block: { images: [{ asset: media("a.png"), alt: "A" }, { asset: media("b.png"), alt: "B" }] },
+        html: 'alt="B"',
+        text: "[Image: A]\n[Image: B]",
+    },
+    columns: {
+        block: { columns: [{ content: [p("Left")] }, { content: [p("Right")] }] },
+        html: ">Right</p>",
+        text: "Left\n\nRight",
+    },
+    break: { block: { style: "lineBreak" }, html: "<hr", text: "---" },
+    iframe: { block: { src: "https://maps.example.org/x", title: "Map" }, html: "View on maps.example.org", text: "Map\n" },
+    video: { block: { asset: media("v.mp4"), caption: "Our film" }, html: "Our film", text: `Watch the video: ${ENTRY}` },
+    table: { block: { rows: [row(cell("One"), cell("Two"))] }, html: ">Two</td>", text: "One | Two" },
+    button: { block: { text: "Join", url: "/join" }, html: `href="${SITE}/join"`, text: `Join: ${SITE}/join` },
+    buttons: {
+        block: { buttons: [{ text: "Join", url: "/join" }, { text: "Give", url: "/give", style: "outline" }] },
+        html: ">Give</a>",
+        text: `Join: ${SITE}/join\nGive: ${SITE}/give`,
+    },
+    cover: { block: { backgroundImage: "/c.jpg", content: [p("Over")] }, html: ">Over</p>", text: "Over" },
+    file: { block: { url: "/files/My%20report.pdf" }, html: "Download My report.pdf", text: "Download My report.pdf:" },
+    pullquote: { block: { text: "Wow", citation: "Sam" }, html: "&mdash; Sam", text: "> Wow\n> — Sam" },
+};
+
+/** Raw HTML can hold anything, so the email deliberately stops there. */
+const STOPS_THE_EMAIL = ["htmlBlock"];
+/** Only exists while EmDash renders a page; it is never stored. */
+const NOT_STORED = ["blockquoteGroup"];
+
+function emdashBlockTypes(): string[] {
+    const map = /emdashComponents = \{[\s\S]*?\ttype: \{([\s\S]*?)\n\t\},/.exec(emdashComponentsSource)?.[1] ?? "";
+    return [...map.matchAll(/^\s*(\w+):/gm)].map((match) => match[1]);
+}
+
+describe("block coverage", () => {
+    const types = emdashBlockTypes();
+
+    it("knows what to do with every block the installed EmDash can render", () => {
+        expect(types.length).toBeGreaterThan(10);
+        expect([...types].sort()).toEqual([...Object.keys(EXAMPLES), ...STOPS_THE_EMAIL, ...NOT_STORED].sort());
+    });
+
+    it.each(Object.entries(EXAMPLES))("renders %s and carries on", (type, { block, html, text }) => {
+        const result = render([p("before"), { _type: type, _key: "k", ...block }, p("after")]);
+        expect(result.errors).toEqual([]);
+        expect(result.html).toContain(html);
+        expect(result.text).toContain(text);
+        expect(result.html).toContain(">after</p>");
+        expect(result.html).not.toContain("Continue reading");
+    });
+
+    it.each(["htmlBlock", "someCustomBlock"])("stops at %s and links to the entry", (type) => {
+        const result = render([p("before"), { _type: type, html: "<p>x</p>" }, p("after")]);
+        expect(result.html).toContain("Continue reading on the web");
+        expect(result.html).not.toContain(">after</p>");
+        expect(result.warnings.join(" ")).toContain(type);
+    });
+});
+
+describe("the sample post behind Send preview email", () => {
+    it("shows every supported block, whether or not the site address is known", () => {
+        const used = new Set(SAMPLE_BODY.map((block) => block._type));
+        expect(Object.keys(EXAMPLES).filter((type) => !used.has(type))).toEqual([]);
+        for (const entryUrl of [ENTRY, null]) {
+            const { html, errors } = render(SAMPLE_BODY, entryUrl);
+            expect(errors).toEqual([]);
+            expect(html).toContain("Text placed over a cover image");
+            expect(html).not.toContain("Continue reading");
+            // Gmail hides the end of an email from 102 KB, which would hide the blocks being checked.
+            expect(new TextEncoder().encode(html).length).toBeLessThan(80_000);
+        }
+    });
+});
+
+describe("lists", () => {
+    it("keeps a numbered list separate from the bulleted list before it", () => {
+        const { html, text } = render([bullet("a"), number("one", "x"), number("two", "x")]);
+        expect(structure(html)).toBe("<ul><li>a</li></ul>\n<ol><li>one</li><li>two</li></ol>");
+        expect(text).toContain("- a\n\n1. one\n2. two");
+    });
+
+    it("starts at the chosen number, and separates neighbouring numbered lists", () => {
+        const { html, text } = render([number("a", "x"), number("b", "y", 5), number("c", "y", 5)]);
+        expect(structure(html)).toBe('<ol><li>a</li></ol>\n<ol start="5"><li>b</li><li>c</li></ol>');
+        expect(text).toContain("1. a\n\n5. b\n6. c");
+    });
+
+    it("carries on numbering when a paragraph interrupts a list", () => {
+        const { html } = render([number("a", "x"), number("b", "x"), p("aside"), number("c", "x")]);
+        expect(structure(html)).toContain('<ol start="3"><li>c</li></ol>');
+    });
+
+    it("keeps every item when a list begins with an indented one", () => {
+        const { html, text } = render([bullet("deep", 2), bullet("top", 1)]);
+        expect(structure(html)).toBe("<ul><li>deep</li></ul>\n<ul><li>top</li></ul>");
+        expect(text).toContain("top");
+    });
+
+    it("nests lists of another type inside the item above", () => {
+        const { html, text } = render([bullet("a"), number("one", "x", 1, 2), bullet("sub", 2), bullet("b")]);
+        expect(structure(html)).toBe("<ul><li>a<ol><li>one</li></ol><ul><li>sub</li></ul></li><li>b</li></ul>");
+        expect(text).toContain("- a\n  1. one\n  - sub\n- b");
+    });
+});
+
+describe("text formatting", () => {
+    it("keeps text alignment on paragraphs and headings, ignoring unknown values", () => {
+        const { html } = render([
+            p("mid", { textAlign: "center" }),
+            p("head", { style: "h2", textAlign: "right" }),
+            p("bad", { textAlign: "center;color:red" }),
+        ]);
+        expect(html).toMatch(/<p[^>]*text-align:center;">mid/);
+        expect(html).toMatch(/<h2[^>]*text-align:right;">head/);
+        expect(html).not.toContain("color:red");
+    });
+
+    it("renders subscript, superscript and phone links", () => {
+        const { html, text } = render([
+            {
+                ...p(""),
+                children: [span("H"), span("2", ["subscript"]), span("x"), span("3", ["superscript"]), span("020 1", ["t"])],
+                markDefs: [{ _key: "t", _type: "link", href: "tel:0201" }],
+            },
+        ]);
+        expect(html).toMatch(/<sub[^>]*>2<\/sub>x<sup[^>]*>3<\/sup>/);
+        expect(html).toContain('href="tel:0201"');
+        expect(text).toContain("020 1 (tel:0201)");
+    });
+
+    it("lets a long address wrap, so it cannot stretch the email past a phone's screen", () => {
+        expect(render([p(`${SITE}/${"a".repeat(200)}`)]).html).toMatch(/class="em-card"[^>]*word-break:break-word;/);
+    });
+
+    it("joins the paragraphs of one quote", () => {
+        const { html, text } = render([p("q1", { style: "blockquote" }), p("q2", { style: "blockquote" }), p("after")]);
+        expect(structure(html)).toBe("<blockquote><p>q1</p><p>q2</p></blockquote>\n<p>after</p>");
+        expect(text).toContain("> q1\n>\n> q2\n\nafter");
+    });
+});
+
+describe("images", () => {
+    const img = (extra: Json) => ({ _type: "image", asset: media("a.png"), ...extra });
+
+    it("links an image, in both the current and the imported form", () => {
+        for (const link of [{ href: "https://t.org/x" }, "https://t.org/x"]) {
+            const { html, text } = render([img({ alt: "A", link })]);
+            expect(html).toMatch(/<a href="https:\/\/t\.org\/x"[^>]*><img /);
+            expect(text).toContain("[Image: A] (https://t.org/x)");
+        }
+        expect(render([img({ link: { href: "javascript:alert(1)" } })]).html).not.toContain("javascript:");
+    });
+
+    it("uses the size set in the editor and never enlarges a small image", () => {
+        const resized = render([img({ width: 1600, height: 800, displayWidth: 300 })]).html;
+        expect(resized).toContain('width="300"');
+        expect(resized).toContain("clear:both;max-width:300px;margin:0 0 16px;");
+        expect(render([img({ width: 1600, height: 800, displayHeight: 100 })]).html).toContain('width="200"');
+        expect(render([img({ width: 120, height: 60 })]).html).toContain('width="120"');
+        expect(render([img({ width: 1600 })]).html).toContain('width="536"');
+    });
+
+    it("finds seeded media by storage key, and blocks sending when another provider gives no address", () => {
+        const seeded = render([{ _type: "image", asset: { id: "01A", meta: { storageKey: "x/y z.png" } } }]);
+        expect(seeded.html).toContain(`${SITE}/_emdash/api/media/file/x/y%20z.png`);
+        const external = render([{ _type: "image", asset: { _ref: "abc", provider: "cloudflare-images" } }]);
+        expect(external.errors.join(" ")).toContain("no public URL");
+    });
+
+    it("lays a gallery out two to a row", () => {
+        const images = ["a", "b", "c"].map((name) => ({ asset: media(`${name}.png`), alt: name, caption: `cap ${name}` }));
+        const { html } = render([{ _type: "gallery", images }]);
+        expect(html.match(/width="260"/g)).toHaveLength(3);
+        const gallery = structure(html);
+        expect(gallery.match(/<tr>/g)).toHaveLength(2);
+        expect(gallery).toContain("cap c");
+    });
+});
+
+describe("tables", () => {
+    it("keeps headers, merged cells, alignment, widths and links", () => {
+        const { html, text } = render([
+            {
+                _type: "table",
+                rows: [
+                    row(cell("H1", { isHeader: true, colwidth: [100] }), cell("H2", { isHeader: true, colwidth: [300] })),
+                    row(cell("tall", { rowspan: 9 }), cell("right", { textAlign: "right" })),
+                    row({ content: [span("link", ["l"])], markDefs: [{ _key: "l", _type: "link", href: "/x" }] }),
+                    row(cell("wide", { colspan: 2 })),
+                ],
+            },
+        ]);
+        expect(html).toMatch(/<th width="25%"[^>]*>H1<\/th><th width="75%"/);
+        // Clamped to the rows that are left.
+        expect(html).toContain('<td rowspan="3"');
+        expect(html).toContain('<td colspan="2"');
+        expect(html).toMatch(/align="right"[^>]*text-align:right;[^>]*>right/);
+        expect(html).toContain(`href="${SITE}/x"`);
+        expect(text).toContain(`H1 | H2\ntall | right\nlink (${SITE}/x)\nwide`);
+    });
+
+    it("reads imported tables: a header flag on the table, and plain-text cells", () => {
+        const { html } = render([
+            { _type: "table", hasHeaderRow: true, rows: [row({ content: "Name" }, "Age"), row({ content: "Sam" }, "<9>")] },
+        ]);
+        expect(structure(html).match(/<th/g)).toHaveLength(2);
+        expect(html).toContain("&lt;9&gt;");
+    });
+
+    it("warns about a table too wide for phones, and leaves out an empty one", () => {
+        const wide = render([{ _type: "table", rows: [row(..."abcde".split("").map((c) => cell(c)))] }]);
+        expect(wide.warnings.join(" ")).toContain("5 columns");
+        const empty = render([p("x"), { _type: "table", rows: [row(cell(""))] }]);
+        expect(empty.warnings).toEqual([]);
+        expect(structure(empty.html)).toBe("<p>x</p>");
+    });
+});
+
+describe("other blocks", () => {
+    it("keeps the indentation of code, and shows placeholders as written", () => {
+        const { html, text } = render([{ _type: "code", code: "if (a < b) {\n\treturn;\r\n}\n\n{{{contact.email}}}" }]);
+        expect(html).toContain("if (a &lt; b) &#123;<br>&nbsp;&nbsp;&nbsp;&nbsp;return;<br>}<br><br>");
+        expect(html).not.toContain("{{{contact.email}}}");
+        expect(text).toContain("    return;\n}");
+    });
+
+    it("tells the editor when content is simplified, once per kind", () => {
+        const video = { _type: "video", asset: media("v.mp4") };
+        const result = render([
+            video,
+            video,
+            { _type: "columns", columns: [{ content: [p("a")] }, { content: [p("b")] }] },
+            { _type: "cover", backgroundImage: "/c.webp", content: [p("c")] },
+            { _type: "image", asset: media("d.webp") },
+        ]);
+        expect(result.warnings).toHaveLength(4);
+        expect(result.warnings.join(" ")).toContain("WebP");
+    });
+
+    it("links a video to its file when the entry has no address", () => {
+        const result = render([{ _type: "video", asset: media("v.mp4") }], null);
+        expect(result.html).toContain(`href="${SITE}/_emdash/api/media/file/v.mp4"`);
+    });
+
+    it("skips empty blocks, and leaves another plugin's video block to the website", () => {
+        const empty = render([p("x"), { _type: "video", _key: "v" }, { _type: "code", code: " " }, { _type: "htmlBlock", html: "" }, p("y")]);
+        expect(structure(empty.html)).toBe("<p>x</p>\n<p>y</p>");
+        expect(render([p("x"), { _type: "video", _key: "v", videoId: "1" }]).html).toContain("Continue reading");
+    });
+
+    it("cuts the whole email when a column holds something unsupported", () => {
+        const result = render([
+            { _type: "columns", columns: [{ content: [p("a"), { _type: "custom" }] }, { content: [p("b")] }] },
+            p("after"),
+        ]);
+        expect(result.html).toContain(">a</p>");
+        expect(result.html).not.toContain(">b</p>");
+        expect(result.html).not.toContain(">after</p>");
+        expect(result.html).toContain("Continue reading on the web");
+    });
+
+    it("does not count a divider on its own as content", () => {
+        expect(render([{ _type: "break" }]).errors.join(" ")).toContain("no body content");
+    });
+});
