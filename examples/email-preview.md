@@ -38,7 +38,7 @@ Access only guards the addresses you add. If the site also answers on a `workers
 
 Most updates of the plugin are done once you install them in EmDash. Some have one step left, which is to replace this page with a new copy. Administrators then see **One step left** in **Resend Broadcasts** and on the page itself. Everything keeps working until you have done it. Only updates that end in .0, such as 0.21.0, can have that step.
 
-There is one version number, the one of the plugin. The corner of the page shows it with **Up to date**, **One step left** or the number of a newer version. EmDash looks up whether there is a newer version. For a plugin that was not installed from its registry it does not know, and then the page only shows the version. Editors only see the version too, as they cannot update anything.
+There is one version number, the one of the plugin. EmDash shows it on its plugins page, with any newer version. The preview page only says something when an update has a step left: administrators see a message above the sample email.
 
 1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
 2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
@@ -64,6 +64,7 @@ These are the updates that had this step:
 | 0.22.0 | A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. A logo or icon can be any size, also as WebP, as emails use a small copy, and you choose whether they load it from your media library or from the plugin. The page also checks whether your site can make the pictures in entries smaller |
 | 0.23.0 | The choice of where emails load your logo and icon from is now in the Advanced tab, and copies in your media library go in a Broadcasts folder. The footer message has moved to the Sending tab |
 | 0.24.0 | EmDash notices that you have replaced the page without you opening it, and the corner has just the name of the plugin and its version |
+| 0.26.0 | After a test email the send button counts down until you can send the next, and shows the time and date of the last one. The name and version are gone from the corner, and the preview of an entry has the picture an inbox puts beside the sender |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
@@ -105,7 +106,7 @@ That button cannot be used to email other people, or by visitors:
 
 - It needs the same EmDash login and rights as the preview, and other websites cannot press it for you.
 - It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help.
-- Each person can send one email every 30 seconds, and 20 in 24 hours. Broadcasts do not count.
+- Each person can send one email a minute, and 20 in 24 hours. The button counts down until the next one can go, and shows when the last one went. Broadcasts do not count.
 
 ## Your logo and icon
 

@@ -5,6 +5,7 @@ import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, toEntry, OPTIONAL_ROLES, ROLE_LABELS } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
+import { checkDomain, senderDomains } from "./bimi.js";
 import { afterDeploy, pageUpdate } from "./preview-page.js";
 import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath, pageCheck } from "./preview.js";
@@ -58,6 +59,8 @@ export async function handleAdmin(
                 await resetSettings(ctx);
             }
             toast = isAdmin ? ok("Settings reset. Your broadcasts were kept.") : fail("Only administrators can reset the settings.");
+        } else if (input.action_id === "check_domain" && typeof input.value === "string") {
+            toast = isAdmin ? await lookUpDomain(ctx, input.value) : fail("Only administrators can check a domain.");
         } else if (input.action_id === "retry" && typeof input.value === "string") {
             toast = await retry(ctx, input.value);
         } else if (input.action_id === "clear" && typeof input.value === "string") {
@@ -162,6 +165,18 @@ async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Pro
     }
     await ctx.settings.set("apiKey", apiKey);
     return ok(current.apiKey ? "API key saved." : `Connected to ${current.provider.name}.`);
+}
+
+async function lookUpDomain(ctx: PluginContext, domain: string): Promise<Toast> {
+    const settings = await loadSettings(ctx);
+    // Only the domains emails come from, so the button cannot be used to look up anything else.
+    if (!senderDomains(settings).includes(domain)) return fail("That is not a domain you send from.");
+    try {
+        await checkDomain(ctx, settings, domain);
+        return ok(`Checked ${domain}.`);
+    } catch {
+        return fail("The domain could not be looked up. Try again.");
+    }
 }
 
 const FOOTER_LENGTH = 1000;

@@ -2,7 +2,7 @@ import type { BlockResponse } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { describeError } from "./providers/provider.js";
 import { testCopy, type RenderResult } from "./render.js";
-import { countTestEmail } from "./send-limit.js";
+import { countTestEmail, noteTestSent } from "./send-limit.js";
 import { clientFor, senderFor } from "./settings.js";
 import type { Settings } from "./types.js";
 import { NO_FROM_ADDRESS, noApiKey } from "./ui.js";
@@ -62,8 +62,9 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
             subject: `[${email.kind}] ${email.subject}`,
             ...testCopy(email.render, settings.provider.unsubscribeUrl),
         });
-        return ok(`${email.kind} email sent to ${to}.`);
     } catch (error) {
         return fail(describeError(error));
     }
+    await noteTestSent(ctx, user.id);
+    return ok(`${email.kind} email sent to ${to}.`);
 }

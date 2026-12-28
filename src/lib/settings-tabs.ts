@@ -5,13 +5,14 @@ import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES } from "./fields.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
-import { afterDeploy, pageUpdate, previewGuideUrl } from "./preview-page.js";
+import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
+import { afterDeploy, pageUpdate, previewGuideUrl, readmeUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
 import { hasWebPage, isSitePath, loadAudience, showsTitle } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
-import { banner, countValues, divided, fmtDate, NONE_VALUE } from "./ui.js";
+import { banner, countValues, divided, fmtDate, fmtTime, NONE_VALUE } from "./ui.js";
 
 export const MAPPING_ACTION = "save_mapping:";
 export const DELIVERY_ACTION = "save_delivery:";
@@ -83,6 +84,25 @@ function senderRow(settings: Settings): Block {
                 initial_value: settings.senderAddress,
             },
         ]),
+    );
+}
+
+/** Whether each domain emails come from is set up to show a logo in inboxes. */
+function logoRow(ctx: PluginContext, domains: string[], checks: DomainCheck[]): Block {
+    return row(
+        "Sender logo (BIMI)",
+        "Some inboxes show a sender's logo beside their emails. That is set up on the domain you send from, not in this plugin. Check what your domain has.",
+        domains.flatMap((domain): Block[] => {
+            const check = checks.find((item) => item.domain === domain);
+            return [
+                { type: "context", text: check ? `${domain}: ${describeCheck(check)} Checked ${fmtTime(check.at)}.` : `${domain}: not checked yet.` },
+                {
+                    type: "actions",
+                    elements: [{ type: "button", action_id: "check_domain", value: domain, label: check ? `Check ${domain} again` : `Check ${domain}`, style: "secondary" }],
+                },
+            ];
+        }),
+        [{ type: "actions", elements: [{ type: "link", label: "How to set it up", target: { kind: "external", url: readmeUrl(ctx, "sender-logo-bimi") }, appearance: "inline" }] }],
     );
 }
 
@@ -433,7 +453,9 @@ export async function settingsTabs(
     }
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
-    const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings)]);
+    const domains = senderDomains(settings);
+    const logo = domains.length > 0 ? [logoRow(ctx, domains, await domainChecks(ctx))] : [];
+    const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), ...logo]);
     const history = await pictureHistory(ctx, settings);
     const appearance = panel("Appearance", appearanceRows(ctx, settings, links, history));
     const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };

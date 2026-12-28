@@ -1,8 +1,30 @@
 import type { PluginContext } from "emdash/plugin";
 
-const SECONDS_BETWEEN = 30;
+const SECONDS_BETWEEN = 60;
 const PER_DAY = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const limitKey = (userId: string) => `state:test-emails:${userId}`;
+const secondsLeft = (sent: number[], now: number) => Math.max(0, Math.ceil(((sent.at(-1) ?? 0) + SECONDS_BETWEEN * 1000 - now) / 1000));
+
+/** How many seconds this person still has to wait before the next test email. */
+export async function testEmailWait(ctx: PluginContext, userId: string): Promise<number> {
+    return secondsLeft((await ctx.kv.get<number[]>(limitKey(userId))) ?? [], Date.now());
+}
+
+const lastKey = (userId: string) => `state:last-test:${userId}`;
+
+/** When this person last sent a test email that went out. */
+export const lastTestAt = (ctx: PluginContext, userId: string) => ctx.kv.get<string>(lastKey(userId));
+
+/** Keeps that time. The email has gone by now, so a failure here is only logged. */
+export async function noteTestSent(ctx: PluginContext, userId: string): Promise<void> {
+    try {
+        await ctx.kv.set(lastKey(userId), new Date().toISOString());
+    } catch (error) {
+        ctx.log.warn("Could not keep the time of a test email", { error: String(error) });
+    }
+}
 
 /**
  * Counts a test or preview email this person sends, or says why they cannot send one yet. The editor panel and the
@@ -10,11 +32,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Of two requests at the same moment only one gets through.
  */
 export async function countTestEmail(ctx: PluginContext, userId: string): Promise<string | null> {
-    const key = `state:test-emails:${userId}`;
+    const key = limitKey(userId);
     const now = Date.now();
     const stored = await ctx.kv.getVersioned<number[]>(key);
     const sent = (stored?.value ?? []).filter((at) => at > now - DAY_MS);
-    const wait = Math.ceil(((sent.at(-1) ?? 0) + SECONDS_BETWEEN * 1000 - now) / 1000);
+    const wait = secondsLeft(sent, now);
     if (wait > 0) return `You just sent a test email. Try again in ${wait} ${wait === 1 ? "second" : "seconds"}.`;
     if (sent.length >= PER_DAY) {
         return `You have sent ${PER_DAY} test emails in 24 hours, which is the most one person can send. Try again later.`;

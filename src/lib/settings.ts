@@ -174,6 +174,8 @@ export async function resetSettings(ctx: PluginContext): Promise<void> {
         if (key !== "apiKey" && key !== "choicesResetAt") await ctx.settings.delete(key);
     }
     await ctx.kv.delete("cache:audience");
+    // What was looked up about the sender's domains, in bimi.ts.
+    await ctx.kv.delete("state:domains");
     // Last, so that the page still offers the reset if something above fails.
     await ctx.settings.delete("apiKey");
 }

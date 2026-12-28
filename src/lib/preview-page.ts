@@ -26,6 +26,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.22.0", change: "A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. Your logo and icon can be any size, as emails use a small copy. You choose whether that is kept in your media library or in the plugin. Pictures in entries are made smaller too." },
     { version: "0.23.0", change: "The choice of where emails load your logo and icon from is now in the Advanced tab, copies in your media library go in a Broadcasts folder, and the footer message has moved to the Sending tab." },
     { version: "0.24.0", change: "EmDash notices that you have replaced this page without you opening it, and the corner has just the name of the plugin and its version." },
+    { version: "0.26.0", change: "After a test email the send button counts down until you can send the next, and shows when the last one went. The name and version are gone from the corner, and the preview of an entry has the picture an inbox puts beside the sender." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -49,6 +50,9 @@ const LISTING = "https://plugins.emdashcms.com/plugins/@shepp.dev/resend-broadca
 /** The guide of the installed version, so it cannot change after the plugin is installed. */
 export const previewGuideUrl = (ctx: PluginContext) =>
     `${REPO}/blob/${encodeURIComponent(`resend-broadcasts@${ctx.plugin.version}`)}/examples/email-preview.md`;
+
+/** A part of the README of the installed version. */
+export const readmeUrl = (ctx: PluginContext, part: string) => `${REPO}/blob/${encodeURIComponent(`resend-broadcasts@${ctx.plugin.version}`)}/README.md#${part}`;
 
 /** The plugin version a copy of the page is from, going by what it says about itself. */
 export function pageVersion(value: unknown): string {

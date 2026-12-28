@@ -24,9 +24,10 @@
 	//
 	// content:read    read the saved entry for the panel, hooks and the overview
 	// schema:read     list collections and detect the title/body/image fields
-	// network:request call the Resend API (api.resend.com) only
+	// network:request call the Resend API (api.resend.com), and look up the public DNS records of the
+	//                 sender's domain for the sender logo (cloudflare-dns.com)
 	"capabilities": ["content:read", "network:request", "schema:read"],
-	"allowedHosts": ["api.resend.com"],
+	"allowedHosts": ["api.resend.com", "cloudflare-dns.com"],
 
 	"storage": {
 		// One broadcast record per entry, keyed `${collection}:${entryId}`.

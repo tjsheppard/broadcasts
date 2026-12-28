@@ -1,6 +1,7 @@
 import { pluginResponse, type PluginResponse } from "emdash/plugin";
 import type { Block } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
+import { domainChecks, domainOf } from "./bimi.js";
 import { content, frugal } from "./ctx.js";
 import { toEntry } from "./fields.js";
 import { sendTestEmail, str } from "./forms.js";
@@ -9,6 +10,7 @@ import { copyUrl, keepEarlier } from "./pictures.js";
 import { prepare } from "./prepare.js";
 import { answersChecks, about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
+import { lastTestAt, testEmailWait } from "./send-limit.js";
 import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings, senderFor } from "./settings.js";
 import { getCollectionInfo, getRecord } from "./state.js";
@@ -61,13 +63,15 @@ interface TextField {
  * What examples/email-preview.astro shows. Site owners keep their own copy of that page, and an old copy has to keep
  * working, so only ever add to this. `problem` is shown in place of the email. The page asks again with the picked value
  * of each of the `choices`, `images` and `texts` in its query string. An `update` is shown above the email, and
- * `about` in the corner, also when there is a problem.
+ * `about` names the plugin for the browser tab, also when there is a problem.
  */
 interface Email {
     title: string;
     description: string;
     note: string;
     from?: string;
+    /** The logo inboxes can put beside an email from this sender, when the domain is set up for it. */
+    senderLogo?: string;
     html: { light: string; dark: string };
     choices?: Choice[];
     images?: Picture[];
@@ -78,6 +82,8 @@ interface Email {
     icon?: string;
     /** The reader's own address, which is the only one the page can send this email to. */
     sendTo?: string;
+    /** The reader's last test email, and the seconds until they can send the next. */
+    test?: { sentAt: string | null; wait: number };
     /** Whether the site is known to resize pictures, for the page to check. Editors cannot change it, so they do not get this. */
     resizer?: boolean | null;
     update?: PageUpdate;
@@ -173,9 +179,19 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     preview.about = about(ctx, version, admin);
     preview.icon ??= settings.iconUrl;
     preview.sendTo = routeCtx.user?.email;
+    if (routeCtx.user) {
+        const [sentAt, wait] = await Promise.all([lastTestAt(ctx, routeCtx.user.id), testEmailWait(ctx, routeCtx.user.id)]);
+        preview.test = { sentAt, wait };
+    }
     if (admin) preview.resizer = settings.resizer;
+    const domain = shown.collection ? domainOf(preview.from ?? "") : null;
+    if (domain) {
+        const check = (await domainChecks(ctx)).find((item) => item.domain === domain);
+        // Inboxes pay no attention to the record of a domain whose DMARC policy is not enforced.
+        if (check?.enforced && check.logo) preview.senderLogo = check.logo;
+    }
 
-    // Editors cannot change the site, so they are not told. Nor is anyone looking at an entry, where the corner says it.
+    // Editors cannot change the site, so they are not told. Nor is anyone looking at an entry, which is about that email only.
     const update = admin && !shown.collection ? pageUpdate(ctx, settings) : null;
     if (!update) return preview;
     // The first version of the page only knows how to show a note.
@@ -187,7 +203,10 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
  * Emails what the page shows to the person who presses the button. The address comes from their login and never from the
  * request, so nobody can use this to email someone else.
  */
-export async function handleSendToMe(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string; sentTo?: string }> {
+export async function handleSendToMe(
+    routeCtx: SandboxedRouteContext,
+    rawCtx: PluginContext,
+): Promise<{ problem?: string; sentTo?: string; sentAt?: string; wait?: number }> {
     const { user } = routeCtx;
     if (!user?.email) return { problem: "Your EmDash account has no email address." };
     const ctx = frugal(rawCtx);
@@ -201,7 +220,9 @@ export async function handleSendToMe(routeCtx: SandboxedRouteContext, rawCtx: Pl
         subject: shown.subject,
         render: shown.render,
     });
-    return type === "success" ? { sentTo: user.email } : { problem: message };
+    const wait = await testEmailWait(ctx, user.id);
+    if (type !== "success") return { problem: message, wait };
+    return { sentTo: user.email, sentAt: (await lastTestAt(ctx, user.id)) ?? undefined, wait };
 }
 
 /** The entry that is asked for, or the brand when none is. */

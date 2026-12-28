@@ -64,8 +64,7 @@ new copy. Administrators then see **One step left** in **Resend Broadcasts** and
 finish it. Everything keeps working until then. Only updates that end in .0, such as 0.21.0, can have that step.
 
 The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
-EmDash** at the top closes the page, and warns you when you have changes that are not saved. The corner has the name of
-the plugin, its version and whether it is up to date.
+EmDash** at the top closes the page, and warns you when you have changes that are not saved.
 
 ## Workflow
 
@@ -131,6 +130,30 @@ your media library, which is the default, those emails do not need the plugin. I
 and icon once it is removed or switched off. **Advanced** says when emails you have sent need the plugin, and changing the
 choice there only helps new emails. Scheduled broadcasts are sent by the plugin, so they do not go out without it.
 
+## Sender logo (BIMI)
+
+Some inboxes show a sender's logo beside their emails. The plugin cannot put it there: an inbox looks it up from the
+domain you send from, using a standard called [BIMI](https://bimigroup.org). **Sending** shows what your domain has, and
+the preview of an entry shows the logo once it is set up. To look up those two public DNS records, the plugin asks to
+reach `cloudflare-dns.com`.
+
+To set it up, with whoever looks after your domain:
+
+1. **Enforce DMARC.** The policy has to be `p=quarantine` or `p=reject`, for all email. This affects every email from the
+   domain, so start with `p=none` and its reports, and tighten it once all your services pass.
+2. **Make the logo.** A square SVG in the [SVG Tiny PS](https://bimigroup.org/creating-bimi-svg-logo-files/) format, at
+   an `https` address.
+3. **Get a certificate**, if you want Gmail to show it: a
+   [VMC or CMC](https://knowledge.workspace.google.com/admin/security/set-up-bimi), which is paid. A VMC needs a
+   trademarked logo. A CMC needs a logo you have used for a year.
+4. **Add the DNS record**, a `TXT` record named `default._bimi`:
+   `v=BIMI1; l=https://example.com/logo.svg; a=https://example.com/certificate.pem`. Leave out `a=` without a certificate.
+5. **Check it** in **Sending**. An inbox can take a few days to show the logo, and each decides for itself.
+
+Two inboxes have their own way too. Apple Mail can show a logo you
+[register with Apple](https://support.apple.com/en-gb/guide/business/abcb761b19d2/web), and Proton Mail
+[uses the icon of the sender's website](https://proton.me/support/sender-images).
+
 ## Limits
 
 - The email supports every block in EmDash's editor, the blocks that WordPress imports create, and those of
@@ -148,8 +171,9 @@ choice there only helps new emails. Scheduled broadcasts are sent by the plugin,
   EmDash can resize pictures, emails load JPG, PNG and WebP at 1,200 pixels wide instead of the original.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them. A resized WebP is
   sent as PNG, so it does show.
-- Each person can send one test email every 30 seconds, and 20 in 24 hours. The button on the preview page and
+- Each person can send one test email a minute, and 20 in 24 hours. The button on the preview page and
   **Send test** share that limit. Broadcasts do not count.
+- The button on the preview page counts down until the next test can go, and shows the date and time of the last one.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
 - The preview shows the email as a modern app would. Email apps differ, so send a test before a broadcast goes out.
 - Only users with publish rights can use the panel; only admins can change settings.

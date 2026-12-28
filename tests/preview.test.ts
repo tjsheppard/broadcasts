@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import type { PluginContext } from "emdash/plugin";
+import { domainOf, lookUp, registeredDomain } from "../src/lib/bimi";
 import { pageCheck, previewPath } from "../src/lib/preview";
 import { isOlder, PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
 import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { countTestEmail } from "../src/lib/send-limit";
-import { createEnv, json, paragraph, SEGMENT_ID } from "./helpers";
+import { createEnv, endTestEmailWait, json, paragraph, SEGMENT_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
 afterEach(async () => {
@@ -580,7 +581,7 @@ describe("send to me", () => {
 
 		const other = "victim@example.org";
 		const response = await send({ ...entry, to: other, email: other, sendTo: other, user: { email: other } }, editor);
-		expect(response.data).toEqual({ sentTo: "editor@example.com" });
+		expect(response.data).toEqual({ sentTo: "editor@example.com", sentAt: expect.any(String), wait: 60 });
 		expect(emails()).toHaveLength(1);
 		expect(emails()[0]).toMatchObject({ to: ["editor@example.com"], subject: "[Preview] Hello" });
 		expect(emails()[0].html).toContain("Body text");
@@ -658,6 +659,72 @@ describe("send to me", () => {
 		expect(inEmDash.map((answer) => answer.toast?.type)).toEqual(["success", "error"]);
 		expect(inEmDash[1].toast?.message).toContain("Try again in");
 		expect(emails()).toHaveLength(3);
+	});
+
+	it("says when the last test email went and how long is left", async () => {
+		host = await createEnv();
+		await respond();
+		const entry = { collection: "posts", entry: await createEntry() };
+		const admin = await user("admin");
+		const shown = async () => ((await preview(entry, admin)) as Preview & { test?: { sentAt: string | null; wait: number } }).test;
+		expect(await shown()).toEqual({ sentAt: null, wait: 0 });
+
+		const first = (await send(entry, admin)).data as { sentAt: string; wait: number };
+		expect(first.wait).toBeGreaterThan(58);
+		expect((await shown())?.sentAt).toBe(first.sentAt);
+		// Asked again too soon, which is not an attempt.
+		expect((await send(entry, admin)).data).toMatchObject({ problem: expect.stringContaining("Try again in"), wait: expect.any(Number) });
+
+		await endTestEmailWait(host);
+		await host.http.respond("https://api.resend.com/emails", json({ message: "Domain is not verified" }, 403));
+		expect((await send(entry, admin)).data?.problem).toBeTruthy();
+		// The refused one is not the last that went.
+		expect((await shown())?.sentAt).toBe(first.sentAt);
+	});
+
+	it("says whether the sender's domain can show a logo, and shows it in the preview of an entry", async () => {
+		host = await createEnv();
+		const entry = { collection: "posts", entry: await createEntry() };
+		const admin = await user("admin");
+		const dns = (name: string) => `https://cloudflare-dns.com/dns-query?name=${name}&type=TXT`;
+		const records = async (dmarc: string) => {
+			await host.http.respond(dns("_dmarc.example.com"), json({ Status: 0, Answer: [{ type: 16, data: dmarc }] }));
+			// A long record arrives in parts.
+			await host.http.respond(dns("default._bimi.example.com"), json({ Status: 0, Answer: [{ type: 16, data: '"v=BIMI1; l=https://example.com/lo" "go.svg; a=https://example.com/c.pem"' }] }));
+		};
+		const sending = async () => JSON.stringify((await host.admin.loadPage("/overview")).blocks);
+		const logo = async () => ((await preview(entry, admin)) as Preview & { senderLogo?: string }).senderLogo;
+		expect(await sending()).toContain("example.com: not checked yet.");
+
+		await records('"v=DMARC1; p=none;"');
+		await host.admin.act("/overview", "check_domain", { value: "example.com" });
+		expect(await sending()).toContain("Its DMARC policy is none");
+		expect(await logo()).toBeUndefined();
+
+		await records('"v=DMARC1; p=reject;"');
+		await host.admin.act("/overview", "check_domain", { value: "example.com" });
+		expect(await sending()).toContain("Inboxes that support BIMI can show your logo");
+		expect(await logo()).toBe("https://example.com/logo.svg");
+
+		const other = await host.admin.act("/overview", "check_domain", { value: "elsewhere.com" });
+		expect(other.toast?.type).toBe("error");
+	});
+
+	it("reads the records of the registered domain for a domain under it", async () => {
+		expect(["news@example.com", "News <hi@News.Example.co.uk>", "nobody"].map(domainOf)).toEqual(["example.com", "news.example.co.uk", null]);
+		expect(["news.example.co.uk", "a.b.example.com", "example.org.uk"].map(registeredDomain)).toEqual(["example.co.uk", "example.com", "example.org.uk"]);
+		const answers: Record<string, string> = { "_dmarc.example.co.uk": '"v=DMARC1; p=reject; sp=none"', "default._bimi.example.co.uk": '"v=BIMI1; l=http://example.co.uk/logo.svg"' };
+		const client = {
+			fetch: async (url: string) => {
+				const data = answers[new URL(url).searchParams.get("name")!];
+				return new Response(JSON.stringify(data ? { Status: 0, Answer: [{ type: 16, data }] } : { Status: 3 }));
+			},
+		};
+		// The policy for domains under it counts, and a logo has to be at an https address.
+		const check = await lookUp(client, "news.example.co.uk");
+		expect(check).toMatchObject({ policy: "none", enforced: false });
+		expect(check.logo).toBeUndefined();
+		expect(await lookUp(client, "example.co.uk")).toMatchObject({ policy: "reject", enforced: true });
 	});
 
 	it("allows 20 emails in 24 hours", async () => {
@@ -822,7 +889,7 @@ describe("version of the preview page", () => {
 		expect(await host.inspect.setting("previewPageVersion")).toBe("0.12.0");
 	});
 
-	it("keeps the big message off the email of an entry, where the corner says it", async () => {
+	it("keeps the big message off the email of an entry", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
 		const entry = { collection: "posts", entry: await createEntry(), page: "0.23.0" };
 		const admin = await user("admin");
