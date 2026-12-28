@@ -2,7 +2,7 @@ import type { PluginContext, SandboxedPlugin } from "emdash/plugin";
 import { handleAdmin } from "./lib/admin.js";
 import { toEntry } from "./lib/fields.js";
 import { handlePanel } from "./lib/panel.js";
-import { handlePreview, handleSaveBrand, handleSendToMe } from "./lib/preview.js";
+import { handlePageCheck, handlePreview, handleSaveBrand, handleSendToMe } from "./lib/preview.js";
 import { handlePicture, handleResizer, handleSavePicture, handleStoredPicture } from "./lib/pictures.js";
 import { loadSettings } from "./lib/settings.js";
 import {
@@ -102,7 +102,16 @@ const plugin: SandboxedPlugin = {
 		"preview/stored": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleStoredPicture },
 		// It also finds out whether the site can resize the pictures in entries. Re-checked for admin role inside.
 		"preview/resizer": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleResizer },
-		// The copies that are kept here, for inboxes. The only route that needs no login, and it can only read them.
+		// The preview page sends a browser here to say which version it is. It takes a secret instead of a login.
+		"page-check": {
+			public: true,
+			methods: ["GET"],
+			request: { body: "none" },
+			response: "raw",
+			cacheControl: "no-store",
+			handler: handlePageCheck,
+		},
+		// The copies that are kept here, for inboxes. It needs no login, and can only read them.
 		picture: {
 			public: true,
 			methods: ["GET", "HEAD"],

@@ -25,6 +25,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.21.0", change: "One version number in the corner, which also says when an update has a step left." },
     { version: "0.22.0", change: "A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. Your logo and icon can be any size, as emails use a small copy. You choose whether that is kept in your media library or in the plugin. Pictures in entries are made smaller too." },
     { version: "0.23.0", change: "The choice of where emails load your logo and icon from is now in the Advanced tab, copies in your media library go in a Broadcasts folder, and the footer message has moved to the Sending tab." },
+    { version: "0.24.0", change: "EmDash notices that you have replaced this page without you opening it, and the corner has just the name of the plugin and its version." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -63,7 +64,7 @@ export interface About {
     page: string;
     code: string;
     report: string;
-    /** For pages from before 0.18.1, which list the links by name. */
+    /** The links are for pages from before 0.24.0. `links` is for those from before 0.18.1, which list them by name. */
     links: Array<{ label: string; url: string }>;
 }
 
@@ -92,7 +93,7 @@ export function about(ctx: PluginContext, page: string, admin: boolean): About {
 export interface PageUpdate {
     title: string;
     text: string;
-    /** For an AI assistant that can open the site's project. */
+    /** For the AI assistant of the site owner, which can open the site's project. */
     prompt: string;
     /** Steps for doing it by hand. */
     guide: string;
@@ -106,7 +107,7 @@ export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate |
     const guide = previewGuideUrl(ctx);
     return {
         title: `Version ${ctx.plugin.version}: one step left`,
-        text: `The plugin is updated. To finish, replace the email preview page of your site with the new one. Until then, everything keeps working as before. New on the page: ${changes.join(" ")}`,
+        text: `Use your AI assistant to complete the installation of the latest update, which replaces the email preview page of your site. Until then, everything keeps working as before. New on the page: ${changes.join(" ")}`,
         prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Resend Broadcasts plugin in this EmDash site, following "Update the page" in ${guide}`,
         guide: `${guide}#update-the-page`,
     };

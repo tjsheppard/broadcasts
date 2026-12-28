@@ -7,7 +7,7 @@ import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js"
 import { previewLink, type Link } from "./preview.js";
 import { prepare, type Prepared, type ResolvedAudience } from "./prepare.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
-import { clientFor, deleteSelection, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
+import { clientFor, deleteSelection, effectiveSiteUrl, loadAudience, loadSettings, saveSelection, senderFor } from "./settings.js";
 import {
     approveEntry,
     getCollectionInfo,
@@ -169,6 +169,7 @@ async function runAction(
                 kind: "Test",
                 to: values.test_to,
                 user: env.user,
+                collection: collection.slug,
                 subject: prep.subject,
                 render: prep.render,
             });
@@ -324,7 +325,7 @@ const RESET_BUTTON: Button = {
     style: "secondary",
     confirm: {
         title: "Reset this entry's broadcast?",
-        text: "The segment and topic go back to your defaults, and the subject and preview text to the ones from the entry. The entry itself does not change, and nothing is sent.",
+        text: "The segment and topic go back to the defaults of its collection, and the subject and preview text to the ones from the entry. The entry itself does not change, and nothing is sent.",
         confirm: "Reset to defaults",
         deny: "Cancel",
     },
@@ -428,7 +429,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
     const groups: Block[][] = [[...notices, ...email]];
     if (errors.length === 0) groups.push([test]);
     if (!isLive) groups.push([context("Publish or schedule this entry to send the broadcast.")]);
-    else if (!env.settings.fromAddress) groups.push([banner(NO_FROM_ADDRESS, "alert")]);
+    else if (!senderFor(env.settings, env.collection.slug).from) groups.push([banner(NO_FROM_ADDRESS, "alert")]);
     else if (blockers.length === 0) groups.push(sendBlocks(env.entry, prep.subject, audience, failed, provider));
     return divided(groups);
 }

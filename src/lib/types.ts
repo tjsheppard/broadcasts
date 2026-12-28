@@ -22,16 +22,30 @@ export interface PictureCopy {
     file?: string;
 }
 
+export interface Audience {
+    segmentId?: string;
+    topicId?: string;
+}
+
+/** An empty address means the one for every collection. */
+export interface Sender {
+    fromAddress: string;
+    replyTo: string;
+}
+
 export interface Settings {
     /** The service that sends the emails. Resend is the only one, so there is nothing to choose or save yet. */
     provider: Provider;
     apiKey: string | null;
     enabledCollections: string[];
     fieldMaps: Record<string, FieldMap>;
-    defaultSegmentId: string | null;
-    defaultTopicId: string | null;
+    /** Who the emails of a collection go to unless an editor picks others, by collection slug. */
+    audiences: Record<string, Audience>;
+    /** Who emails come from, for every collection without its own in `senders`. */
     fromAddress: string;
     replyTo: string;
+    /** Collections whose emails come from someone else, by collection slug. See `senderFor`. */
+    senders: Record<string, Sender>;
     logoUrl: string;
     /** Signs off the email in the footer, or takes the place of a missing logo. */
     iconUrl: string;

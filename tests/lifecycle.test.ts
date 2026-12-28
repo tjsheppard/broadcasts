@@ -301,12 +301,12 @@ describe("approval and sending", () => {
 	});
 
 	it("opens on Review with the default audience, and back on Edit when it is deleted in Resend", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		const id = await createEntry();
 		const panel = await loadPanel(id);
 		expect(panel).toContain("To Subscribers");
 		expect(panel).toContain("Publish or schedule this entry");
-		await host.fixtures.plugin.setting("defaultSegmentId", "seg_deleted");
+		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: "seg_deleted" } });
 		const gone = await loadPanel(id);
 		expect(gone).toContain("no longer exists in Resend");
 		expect(gone).toContain('"action_id":"save"');
@@ -316,13 +316,13 @@ describe("approval and sending", () => {
 	const editPanel = async (id: string) => JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "edit")).blocks);
 
 	it("resets an entry to the defaults, which it then follows when they change", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		const id = await createEntry({ title: "From the entry" });
 		// There is nothing to reset yet.
 		expect(await editPanel(id)).not.toContain('"action_id":"reset"');
 
 		await savePanel(id, { topic: TOPIC_ID, subject: "My own", preheader: "Mine too" });
-		await host.fixtures.plugin.setting("defaultTopicId", TOPIC_ID);
+		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } });
 		await savePanel(id, { subject: "My own" });
 		expect(await loadPanel(id)).not.toContain("topic: Weekly");
 		expect(await editPanel(id)).toContain('"action_id":"reset"');
@@ -360,7 +360,7 @@ describe("approval and sending", () => {
 	});
 
 	it("still asks Resend about a failed attempt after a reset", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		const { id, name } = await failedEntry();
 		expect(JSON.stringify((await resetPanel(id)).blocks)).toContain("Send broadcast now");
 		await respondList([{ id: "bc_first", name, status: "sent" }]);
@@ -434,6 +434,58 @@ describe("approval and sending", () => {
 		await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", show_title: false });
 		expect(await host.inspect.setting("showTitles")).toEqual({ posts: false });
 		expect(await sentHtml()).not.toContain("<h1");
+	});
+});
+
+describe("sender and audience of a collection", () => {
+	const from = "Events <events@example.com>";
+	const body = (request: { body: Uint8Array | ArrayBuffer }) => JSON.parse(new TextDecoder().decode(request.body));
+
+	it("sends from the collection's own address to its own segment and topic", async () => {
+		host = await createEnv();
+		await respondBroadcast();
+		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" });
+		await host.admin.submit("/overview", "save_delivery:posts", { collection_from: from, collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID });
+		const id = await createEntry();
+		expect(await loadPanel(id)).toContain("To Subscribers (topic: Weekly)");
+
+		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "someone@example.com" });
+		expect(body(host.http.requests().filter((r) => r.url === "https://api.resend.com/emails")[0]).from).toBe(from);
+
+		const at = new Date(Date.now() + 60_000).toISOString();
+		await host.actions.content.schedule("posts", id, at);
+		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		await runScheduler(at);
+		// The reply-to it has none of its own for is the usual one.
+		expect(body(broadcastRequests()[0])).toMatchObject({ from, reply_to: "hi@example.com", segment_id: SEGMENT_ID, topic_id: TOPIC_ID });
+	});
+
+	it("needs no From address in the Sending tab, and refuses one that is not an email", async () => {
+		host = await createEnv({ settings: { fromAddress: "" } });
+		const id = await createEntry();
+		await host.actions.content.publish("posts", id);
+		const values = { collection_from: from, collection_reply_to: "", segment: SEGMENT_ID, topic: "__none__" };
+		for (const wrong of [{ collection_from: "nobody" }, { collection_reply_to: "nobody" }, { segment: "seg_deleted" }]) {
+			expect((await host.admin.submit("/overview", "save_delivery:posts", { ...values, ...wrong })).toast?.type).toBe("error");
+		}
+		expect(await host.inspect.setting("senders")).toBeFalsy();
+		expect(await loadPanel(id)).toContain('"action_id":"save"');
+
+		expect((await host.admin.submit("/overview", "save_delivery:posts", values)).toast?.type).toBe("success");
+		expect(await loadPanel(id)).toContain('"action_id":"send_now"');
+	});
+});
+
+describe("fields of a collection", () => {
+	it("needs a field for the subject, preview text and body, but not for the featured image", async () => {
+		host = await createEnv();
+		const fields = { title: "title", excerpt: "excerpt", image: "__none__", body: "content" };
+		expect((await host.admin.submit("/overview", "save_mapping:posts", fields)).toast?.type).toBe("success");
+		for (const role of ["title", "excerpt", "body"]) {
+			expect((await host.admin.submit("/overview", "save_mapping:posts", { ...fields, [role]: "__none__" })).toast?.message, role).toContain("Choose a field for the");
+		}
+		expect(await host.inspect.setting("fieldMaps")).toEqual({ posts: { ...fields, image: null } });
 	});
 });
 
@@ -722,7 +774,7 @@ describe("admin pages", () => {
 		expect(linked).toContain("Continue reading on the web");
 
 		const saved = await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false });
-		expect(saved.toast).toMatchObject({ type: "success", message: "Posts settings saved." });
+		expect(saved.toast).toMatchObject({ type: "success", message: "Posts content saved." });
 		expect(await host.inspect.setting("webPages")).toEqual({ posts: false });
 		expect(await webPageToggle()).toBe("false");
 		const plain = await testEmail(id);
@@ -755,8 +807,8 @@ describe("admin pages", () => {
 		const tabs = tabsOf(await host.admin.loadPage("/overview"));
 		const expected = {
 			Overview: [],
-			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address", "segment", "topic", "reload"],
-			Collections: ["collections", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
+			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address"],
+			Collections: ["collections", "reload", "collection_from", "collection_reply_to", "segment", "topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
 			Appearance: ["preview_path"],
 			Advanced: ["picture_home", "clear_broadcasts", "reset_settings"],
 		};
@@ -771,19 +823,20 @@ describe("admin pages", () => {
 
 	it("saves one section without touching the others", async () => {
 		host = await createEnv();
-		const keys = ["fromAddress", "replyTo", "enabledCollections", "defaultSegmentId", "senderAddress", "footerText", "logoUrl"];
+		const keys = ["fromAddress", "replyTo", "enabledCollections", "audiences", "senders", "senderAddress", "footerText", "logoUrl"];
 		await host.fixtures.plugin.setting("footerText", "Hello");
 		await host.fixtures.plugin.setting("logoUrl", "/logo.png");
 		const sender = { from_address: "News <news@example.com>", reply_to: "hi@example.com" };
 		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "1 Example Street\nLondon" });
-		await host.admin.submit("/overview", "save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID });
+		await host.admin.submit("/overview", "save_delivery:posts", { collection_from: "Events <events@example.com>", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const read = async () => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await host.inspect.setting(key)])));
 		const before = await read();
 		expect(before).toEqual({
 			fromAddress: "News <news@example.com>",
 			replyTo: "hi@example.com",
 			enabledCollections: ["posts"],
-			defaultSegmentId: SEGMENT_ID,
+			audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } },
+			senders: { posts: { fromAddress: "Events <events@example.com>", replyTo: "" } },
 			senderAddress: "1 Example Street\nLondon",
 			footerText: "Hello",
 			logoUrl: "/logo.png",
@@ -870,8 +923,8 @@ describe("admin pages", () => {
 		await approveScheduled(id);
 		const saves: Array<[string, Record<string, unknown>]> = [
 			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com", sender_address: "1 Example Street" }],
-			["save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID }],
-			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content", web_page: false, collection_footer: "Posts only" }],
+			["save_delivery:posts", { collection_from: "", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID }],
+			["save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false, collection_footer: "Posts only" }],
 			["save_preview_page", { preview_path: "/email-preview" }],
 		];
 		for (const [action, values] of saves) {
@@ -890,7 +943,7 @@ describe("admin pages", () => {
 			expect(JSON.stringify(page)).toContain('"has_value":false');
 		}
 		const keys = [
-			"apiKey", "fromAddress", "replyTo", "defaultSegmentId", "defaultTopicId", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
+			"apiKey", "fromAddress", "replyTo", "audiences", "senders", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
 			"accentColor", "font", "radius", "senderAddress", "footerText", "footerTexts", "webPages", "showTitles", "showReadOnline", "previewPath", "previewPageVersion",
 		];
 		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();

@@ -20,8 +20,8 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const stored = new Map(all.map((item) => [item.key, item.value]));
     const enabledCollections = stored.get("enabledCollections");
     const fieldMaps = stored.get("fieldMaps") as Record<string, FieldMap> | undefined;
-    const defaultSegmentId = stored.get("defaultSegmentId") as string | undefined;
-    const defaultTopicId = stored.get("defaultTopicId") as string | undefined;
+    const audiences = stored.get("audiences") as Settings["audiences"] | undefined;
+    const senders = stored.get("senders") as Settings["senders"] | undefined;
     const fromAddress = stored.get("fromAddress") as string | undefined;
     const replyTo = stored.get("replyTo") as string | undefined;
     const logoUrl = stored.get("logoUrl") as string | undefined;
@@ -46,8 +46,8 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
         enabledCollections: Array.isArray(enabledCollections) ? enabledCollections : [],
         fieldMaps: fieldMaps && typeof fieldMaps === "object" ? fieldMaps : {},
-        defaultSegmentId: defaultSegmentId || null,
-        defaultTopicId: defaultTopicId || null,
+        audiences: audiences && typeof audiences === "object" ? audiences : {},
+        senders: senders && typeof senders === "object" ? senders : {},
         fromAddress: fromAddress ?? "",
         replyTo: replyTo ?? "",
         logoUrl: logoUrl ?? "",
@@ -73,6 +73,12 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
 
 /** A path on this site, such as that of a file in the media library, and not the address of another one. */
 export const isSitePath = (value: string) => /^\/(?![/\\])/.test(value);
+
+/** Who the emails of a collection come from. Without a collection, as for the sample email, who they usually come from. */
+export const senderFor = (settings: Settings, slug?: string) => ({
+    from: (slug && settings.senders[slug]?.fromAddress) || settings.fromAddress,
+    replyTo: (slug && settings.senders[slug]?.replyTo) || settings.replyTo,
+});
 
 /** Whether emails link to the entry on the site. EmDash gives entries of a collection that is not routable no address. */
 export function hasWebPage(settings: Settings, collection: CollectionSchemaInfo): boolean {

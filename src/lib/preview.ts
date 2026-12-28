@@ -1,3 +1,4 @@
+import { pluginResponse, type PluginResponse } from "emdash/plugin";
 import type { Block } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal } from "./ctx.js";
@@ -9,7 +10,7 @@ import { prepare } from "./prepare.js";
 import { about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import type { RenderResult } from "./render.js";
-import { isSitePath, loadSettings } from "./settings.js";
+import { isSitePath, loadSettings, senderFor } from "./settings.js";
 import { getCollectionInfo, getRecord } from "./state.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { isAdmin } from "./ui.js";
@@ -87,6 +88,8 @@ type Preview = Problem | Email;
 
 /** What the page shows, and the same email as it can be sent. */
 interface Shown {
+    /** The collection of the entry shown; none for the sample email. */
+    collection?: string;
     preview: Email;
     subject: string;
     render: Pick<RenderResult, "html" | "text" | "errors">;
@@ -96,6 +99,39 @@ interface Shown {
 export function previewPath(value: string): string | null {
     const path = value === "" || value.startsWith("/") ? value : `/${value}`;
     return /^(\/(?!\/|_emdash(\/|$))[^\s?#\\:]*)?$/.test(path) ? path : null;
+}
+
+/** The secret that lets the answer of the page in, as the route that takes it needs no login. */
+const CHECK_KEY = "state:page-check";
+
+/** One transparent pixel. */
+const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
+
+/**
+ * A plugin cannot see the pages of its site, so while the page may be out of date the settings show it as a picture. A page
+ * from 0.24.0 on sends the browser on to `handlePageCheck` with its version, and nobody has to open it for that.
+ */
+export async function pageCheck(ctx: PluginContext, settings: Settings): Promise<Block[]> {
+    const version = settings.previewPageVersion;
+    if (!settings.previewPath || (version && !isOlder(version, PAGE_VERSION))) return [];
+    let secret = await ctx.kv.get<string>(CHECK_KEY);
+    if (!secret) {
+        secret = crypto.randomUUID();
+        await ctx.kv.set(CHECK_KEY, secret);
+    }
+    // The time makes the browser ask again each time.
+    const query = new URLSearchParams({ plugin: ctx.plugin.id, check: secret, at: String(Date.now()) });
+    return [{ type: "image", url: `${settings.previewPath}?${query}`, alt: "" }];
+}
+
+/** Takes the answer of the page to `pageCheck`. A browser gets here by loading a picture, which cannot send a login header. */
+export async function handlePageCheck(routeCtx: SandboxedRouteContext, ctx: PluginContext): Promise<PluginResponse> {
+    const { check, page } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    const secret = await ctx.kv.get<string>(CHECK_KEY);
+    if (!secret || check !== secret) return pluginResponse({ status: 404 });
+    const version = pageVersion(page);
+    if (version !== (await ctx.settings.get("previewPageVersion"))) await ctx.settings.set("previewPageVersion", version);
+    return pluginResponse({ headers: { "content-type": "image/png" }, body: { kind: "bytes", value: PIXEL } });
 }
 
 /**
@@ -138,8 +174,8 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     preview.sendTo = routeCtx.user?.email;
     if (admin) preview.resizer = settings.resizer;
 
-    // Editors cannot change the site, so they are not told.
-    const update = admin ? pageUpdate(ctx, settings) : null;
+    // Editors cannot change the site, so they are not told. Nor is anyone looking at an entry, where the corner says it.
+    const update = admin && !shown.collection ? pageUpdate(ctx, settings) : null;
     if (!update) return preview;
     // The first version of the page only knows how to show a note.
     if (version === FIRST_PAGE) return { ...preview, note: `${update.title}. See the Appearance tab of Resend Broadcasts. ${preview.note}` };
@@ -160,6 +196,7 @@ export async function handleSendToMe(routeCtx: SandboxedRouteContext, rawCtx: Pl
     const { message, type } = await sendTestEmail(ctx, settings, {
         kind: "Preview",
         user,
+        collection: shown.collection,
         subject: shown.subject,
         render: shown.render,
     });
@@ -186,7 +223,8 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
     const approved = record && approvedNote(record, entry);
     if (approved) {
         return {
-            preview: { title: record.subject, description: record.preheader, note: approved, from: settings.fromAddress, html: bothModes(record.html) },
+            preview: { title: record.subject, description: record.preheader, note: approved, from: senderFor(settings, slug).from, html: bothModes(record.html) },
+            collection: slug,
             subject: record.subject,
             render: { html: record.html, text: record.text, errors: [] },
         };
@@ -197,9 +235,10 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
             title: subject || "No subject",
             description: preheader,
             note: "This is the last saved version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.",
-            from: settings.fromAddress,
+            from: senderFor(settings, slug).from,
             html: bothModes(render.html),
         },
+        collection: slug,
         subject,
         render,
     };

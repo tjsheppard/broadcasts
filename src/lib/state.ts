@@ -5,7 +5,7 @@ import { contentHash, resolveFieldMap } from "./fields.js";
 import { countSent, picturesInUse } from "./pictures.js";
 import type { Prepared } from "./prepare.js";
 import { describeError, ProviderError, type FoundBroadcast, type Provider } from "./providers/provider.js";
-import { clientFor } from "./settings.js";
+import { clientFor, senderFor } from "./settings.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { NO_FROM_ADDRESS, noApiKey } from "./ui.js";
 
@@ -114,7 +114,7 @@ export async function approveEntry(
 ): Promise<ApproveResult> {
     const errors = [...prep.render.errors, ...prep.render.sendErrors];
     if (!settings.apiKey) errors.push(noApiKey(settings));
-    if (!settings.fromAddress) errors.push(NO_FROM_ADDRESS);
+    if (!senderFor(settings, prep.collection.slug).from) errors.push(NO_FROM_ADDRESS);
     if (!prep.audience) errors.push("Choose a segment.");
     if (errors.length > 0 || !prep.audience) return { ok: false, errors };
 
@@ -339,14 +339,15 @@ export async function sendRecord(
 
     const client = clientFor(ctx, settings);
     if (!client) return fail(`No ${provider.name} API key is configured.`);
-    if (!settings.fromAddress) return fail("No From address is configured.");
+    const sender = senderFor(settings, collection.slug);
+    if (!sender.from) return fail("No From address is configured.");
 
     try {
         const created = await client.sendBroadcast({
             segmentId: claimed.segmentId,
             topicId: claimed.topicId,
-            from: settings.fromAddress,
-            replyTo: settings.replyTo || undefined,
+            from: sender.from,
+            replyTo: sender.replyTo || undefined,
             subject: claimed.subject,
             html: claimed.html,
             text: claimed.text,

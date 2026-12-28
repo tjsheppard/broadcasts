@@ -3,7 +3,7 @@ import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { describeError } from "./providers/provider.js";
 import { testCopy, type RenderResult } from "./render.js";
 import { countTestEmail } from "./send-limit.js";
-import { clientFor } from "./settings.js";
+import { clientFor, senderFor } from "./settings.js";
 import type { Settings } from "./types.js";
 import { NO_FROM_ADDRESS, noApiKey } from "./ui.js";
 
@@ -34,6 +34,8 @@ interface TestEmail {
     /** The address typed into the form. Without one, the email goes to the person who sends it. */
     to?: unknown;
     user: SandboxedRouteContext["user"];
+    /** The collection of the entry that is sent, whose sender it goes out as. */
+    collection?: string;
     subject: string;
     render: Pick<RenderResult, "html" | "text" | "errors">;
 }
@@ -44,7 +46,8 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
     const { user } = email;
     if (!user) return fail("Sign in to send an email.");
     if (!client) return fail(noApiKey(settings));
-    if (!settings.fromAddress) return fail(NO_FROM_ADDRESS);
+    const { from } = senderFor(settings, email.collection);
+    if (!from) return fail(NO_FROM_ADDRESS);
     const to = str(email.to, 254) || user.email;
     if (!to) return fail("Your account has no email address. Enter one to send this to.");
     if (!RECIPIENT_RE.test(to)) return fail("Enter a valid email address.");
@@ -54,7 +57,7 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
     if (refused) return fail(refused);
     try {
         await client.sendEmail({
-            from: settings.fromAddress,
+            from,
             to,
             subject: `[${email.kind}] ${email.subject}`,
             ...testCopy(email.render, settings.provider.unsubscribeUrl),

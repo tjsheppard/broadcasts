@@ -80,7 +80,7 @@ const emails = (): Array<{ to: string[]; subject: string; html: string; text: st
 
 /** Every link in a panel or page that leads to the preview page. */
 function previewLinks(view: unknown): URL[] {
-	return [...JSON.stringify(view).matchAll(/"url":"([^"]*\/email-preview\?[^"]*)"/g)].map(([, url]) => new URL(url));
+	return [...JSON.stringify(view).matchAll(/"url":"(https?:[^"]*\/email-preview\?[^"]*)"/g)].map(([, url]) => new URL(url));
 }
 
 describe("email preview", () => {
@@ -111,7 +111,7 @@ describe("email preview", () => {
 	});
 
 	it("points to Resend once the broadcast is sent, as the entry may have changed", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
 		const id = await createEntry();
 		await host.actions.content.publish("posts", id);
@@ -125,7 +125,7 @@ describe("email preview", () => {
 	});
 
 	it("shows a scheduled broadcast as it was approved, even when the branding changes", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
 		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
@@ -345,14 +345,14 @@ describe("copies of the logo and icon", () => {
 
 		// EmDash shows a picture as large as its file, so the tab gets the size that the email shows.
 		const tab = JSON.stringify(await host.admin.act("/overview", "refresh"));
-		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url).filter((url) => !url.includes("show="));
+		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url).filter((url) => !url.includes("show=") && !url.includes("check="));
 		const loaded = [];
 		for (const url of shown) loaded.push(Buffer.from(await (await load(url)).arrayBuffer()).toString("base64"));
 		expect(loaded).toEqual([files(1)[40], files(2)[32]]);
 	});
 
 	it("keeps the copy of a sent or approved email when the logo changes, or everything is reset", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, pictureHome: "plugin" } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } }, logoUrl: LOGO, pictureHome: "plugin" } });
 		const admin = await user("admin");
 		await copy({ url: LOGO, files: files(1) }, admin);
 		const id = await createEntry();
@@ -374,7 +374,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("sends the copies in the media library unless the plugin is chosen, and never the original once there is a copy", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, iconUrl: ICON } });
+		host = await createEnv({ settings: { previewPath: PATH, audiences: { posts: { segmentId: SEGMENT_ID } }, logoUrl: LOGO, iconUrl: ICON } });
 		const admin = await user("admin");
 		const design = { base: "zinc", accent: "teal", font: "sans", radius: "small", logo: LOGO, icon: ICON };
 		const PLUGIN = "/_emdash/api/plugins/";
@@ -452,7 +452,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("shows earlier logos and icons with the broadcasts they went out in, whatever is cleared", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, iconUrl: ICON } });
+		host = await createEnv({ settings: { previewPath: PATH, audiences: { posts: { segmentId: SEGMENT_ID } }, logoUrl: LOGO, iconUrl: ICON } });
 		const admin = await user("admin");
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const saved = { base: "zinc", accent: "teal", font: "sans", radius: "small", icon: ICON };
@@ -503,7 +503,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("says to keep the pictures of an email in the media library, only when it has any", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID, resizer: true } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } }, resizer: true } });
 		const KEEP = "Keep the pictures of this entry";
 		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
 		const plain = await createEntry();
@@ -532,7 +532,6 @@ describe("copies of the logo and icon", () => {
 
 		expect((await press("preview/resizer", { works: true }, admin)).data).toEqual({});
 		expect((await entry(editor)).html.light).toContain("/_image?");
-		expect(JSON.stringify(await host.admin.act("/overview", "refresh"))).toContain("Made smaller for emails");
 
 		await press("preview/resizer", { works: false }, admin);
 		expect((await entry(editor)).html.light).not.toContain("/_image?");
@@ -604,7 +603,7 @@ describe("send to me", () => {
 	});
 
 	it("sends a scheduled broadcast as it was approved, and nothing once it is sent", async () => {
-		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		await respond();
 		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
 		const id = await createEntry();
@@ -821,6 +820,37 @@ describe("version of the preview page", () => {
 		expect((await preview({ page: "4" }, admin)).update?.text).not.toContain("sends the email you are looking at");
 		expect((await preview({ page: "3" }, admin)).update?.text).toContain("sends the email you are looking at");
 		expect(await host.inspect.setting("previewPageVersion")).toBe("0.12.0");
+	});
+
+	it("keeps the big message off the email of an entry, where the corner says it", async () => {
+		host = await createEnv({ settings: { previewPath: PATH } });
+		const entry = { collection: "posts", entry: await createEntry(), page: "0.23.0" };
+		const admin = await user("admin");
+		const shown = await preview(entry, admin);
+		expect(shown.update).toBeUndefined();
+		expect(shown.about?.newerPage).toBe(PAGE_VERSION);
+		expect((await preview({ page: "0.23.0" }, admin)).update?.title).toContain(TITLE);
+	});
+
+	it("learns from the page that it was replaced, without anyone opening it, and only with the secret", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: "0.23.0" } });
+		const load = async () => (await host.admin.loadPage("/overview")).blocks;
+		const picture = (await load()).find((block) => block.type === "image") as { url: string; alt: string };
+		const asked = new URL(picture.url, "https://example.com");
+		expect(asked.pathname).toBe(PATH);
+		expect(asked.searchParams.get("plugin")).toBeTruthy();
+		// What a page from 0.24.0 on sends the browser to.
+		const answer = (check: string) =>
+			host.actions.routes.request("page-check", { method: "GET", url: `https://example.com/?${new URLSearchParams({ check, page: PAGE_VERSION })}` });
+
+		expect((await answer("guess")).status).toBe(404);
+		expect(await host.inspect.setting("previewPageVersion")).toBe("0.23.0");
+		const response = await answer(asked.searchParams.get("check")!);
+		expect(response.headers.get("content-type")).toBe("image/png");
+		expect(await host.inspect.setting("previewPageVersion")).toBe(PAGE_VERSION);
+		const after = await load();
+		expect(after.some((block) => block.type === "image")).toBe(false);
+		expect(JSON.stringify(after)).not.toContain(TITLE);
 	});
 
 	it("does not tell editors, who cannot change the site", async () => {

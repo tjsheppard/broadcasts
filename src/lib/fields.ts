@@ -5,6 +5,9 @@ import type { EntryLike, FieldMap, FieldRole } from "./types.js";
 export const FIELD_ROLES: FieldRole[] = ["title", "excerpt", "image", "body"];
 
 /** Shown in the Collections tab: title feeds the subject, excerpt the inbox preview text, image the top of the email. */
+/** The parts of an email that a collection can do without. Each of the others needs a field. */
+export const OPTIONAL_ROLES: ReadonlySet<FieldRole> = new Set(["image"]);
+
 export const ROLE_LABELS: Record<FieldRole, string> = {
     title: "Subject",
     excerpt: "Preview text",

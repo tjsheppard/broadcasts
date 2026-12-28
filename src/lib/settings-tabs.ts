@@ -2,7 +2,7 @@ import type { Block } from "@emdash-cms/blocks";
 import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
-import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
+import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES } from "./fields.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
@@ -14,6 +14,7 @@ import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { banner, countValues, divided, fmtDate, NONE_VALUE } from "./ui.js";
 
 export const MAPPING_ACTION = "save_mapping:";
+export const DELIVERY_ACTION = "save_delivery:";
 export const PICTURE_HOME_ACTION = "save_picture_home";
 
 export type TabPanel = Extract<Block, { type: "tab" }>["panels"][number];
@@ -56,7 +57,7 @@ function accountRow({ name, apiKeysUrl, apiKeyPlaceholder }: Provider, connected
 function senderRow(settings: Settings): Block {
     return row(
         "Sender",
-        `Who your emails come from. The domain must be verified in ${settings.provider.name}. The footer text and postal address go at the bottom of every email. Use the text for something like a disclaimer or a charity number. Many countries require the address in marketing email.`,
+        `Who your emails come from, unless a collection has its own sender. The domain must be verified in ${settings.provider.name}. The footer text and postal address go at the bottom of every email. Use the text for something like a disclaimer or a charity number. Many countries require the address in marketing email.`,
         form("sender", "save_sender", "Save sender", [
             {
                 type: "text_input",
@@ -85,35 +86,37 @@ function senderRow(settings: Settings): Block {
     );
 }
 
-function audienceRow(settings: Settings, lists: AudienceLists | null): Block {
-    const select = (actionId: string, label: string, items: Array<{ id: string; name: string }>, saved: string | null) => ({
+// ---------------------------------------------------------------------------
+// Collections
+// ---------------------------------------------------------------------------
+
+/** Who the emails of a collection come from and go to. */
+function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists: AudienceLists | null): Block {
+    const select = (actionId: string, label: string, items: Array<{ id: string; name: string }>, saved: string | undefined) => ({
         type: "select" as const,
         action_id: actionId,
         label,
         options: [{ label: "No default", value: NONE_VALUE }, ...items.map((item) => ({ label: item.name, value: item.id }))],
         initial_value: saved && items.some((item) => item.id === saved) ? saved : NONE_VALUE,
     });
+    const sender = settings.senders[collection.slug];
+    const audience = settings.audiences[collection.slug];
     return row(
-        "Default audience",
-        "Chosen for you on each new broadcast. Editors can change it before sending.",
-        lists
-            ? form("audience", "save_audience", "Save audience", [
-                  select("segment", "Segment", lists.segments, settings.defaultSegmentId),
-                  select("topic", "Topic", lists.topics, settings.defaultTopicId),
-              ])
-            : { type: "context", text: `Your segments and topics appear here once they load from ${settings.provider.name}.` },
-        [
-            {
-                type: "actions",
-                elements: [{ type: "button", action_id: "reload", label: `Reload from ${settings.provider.name}`, style: "secondary" }],
-            },
-        ],
+        "Who it is from and to",
+        "Leave From and Reply-to empty to use the ones in the Sending tab. Editors can change the segment and topic for each entry.",
+        form(`delivery:${collection.slug}`, `${DELIVERY_ACTION}${collection.slug}`, `Save ${collection.label} sender and audience`, [
+            { type: "text_input", action_id: "collection_from", label: "From (optional)", placeholder: settings.fromAddress, initial_value: sender?.fromAddress ?? "" },
+            { type: "text_input", action_id: "collection_reply_to", label: "Reply-to (optional)", placeholder: settings.replyTo, initial_value: sender?.replyTo ?? "" },
+            ...(lists
+                ? [
+                      select("segment", "Default segment (optional)", lists.segments, audience?.segmentId),
+                      select("topic", "Default topic (optional)", lists.topics, audience?.topicId),
+                  ]
+                : []),
+        ]),
+        lists ? [] : [{ type: "context", text: `The default segment and topic appear here once they load from ${settings.provider.name}.` }],
     );
 }
-
-// ---------------------------------------------------------------------------
-// Collections
-// ---------------------------------------------------------------------------
 
 function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings): Block {
     if (collections.length === 0) {
@@ -133,10 +136,12 @@ function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings)
                 initial_value: settings.enabledCollections.filter((slug) => collections.some((c) => c.slug === slug)),
             },
         ]),
+        // For the segments and topics that each collection below can pick from.
+        [{ type: "actions", elements: [{ type: "button", action_id: "reload", label: `Reload from ${settings.provider.name}`, style: "secondary" }] }],
     );
 }
 
-function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: boolean, title: boolean, footer: string): Block {
+function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: boolean, title: boolean, footer: string): Block {
     const selects = FIELD_ROLES.map((role) => {
         const allowed = typesForRole(role);
         const options = collection.fields
@@ -145,17 +150,21 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
         return {
             type: "select" as const,
             action_id: role,
-            label: ROLE_LABELS[role],
-            options: [{ label: "None", value: NONE_VALUE }, ...options],
+            label: OPTIONAL_ROLES.has(role) ? `${ROLE_LABELS[role]} (optional)` : ROLE_LABELS[role],
+            // A field that has to be set only offers to be empty while it is.
+            options: [
+                ...(OPTIONAL_ROLES.has(role) ? [{ label: "None", value: NONE_VALUE }] : map[role] ? [] : [{ label: "Choose a field", value: NONE_VALUE }]),
+                ...options,
+            ],
             initial_value: map[role] ?? NONE_VALUE,
         };
     });
     return row(
-        collection.label,
+        "What goes in it",
         collection.routable
             ? "Which field fills each part of the email, and whether it links to the entry on your site, at the top and the end. The subtitle is the preview text field. The footer text is only for these emails, above the text for every email."
             : "Which field fills each part of the email. The subtitle is the preview text field. It has no link to the entry, because this collection is not routable in EmDash. The footer text is only for these emails, above the text for every email.",
-        form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} settings`, [
+        form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} content`, [
             ...selects,
             { type: "toggle" as const, action_id: "show_title", label: "Show title and subtitle at the top", initial_value: title },
             ...(collection.routable
@@ -170,7 +179,7 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
 // Appearance
 // ---------------------------------------------------------------------------
 
-/** Something to do in the site's project: a prompt to copy for an AI assistant, or a guide to follow instead. */
+/** Something to do in the site's project: a prompt to copy for your AI assistant, or a guide to follow instead. */
 const siteTask = (title: string, description: string, prompt: string, link: string, guide: string): Block => ({
     type: "empty",
     size: "sm",
@@ -209,22 +218,18 @@ function design(ctx: PluginContext, settings: Settings): Block[] {
         return [{ type: "context", text }, { type: "image", url: swatchUrl(ctx, { show, value }), alt: text }];
     };
     return [
-        // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. The empty third
-        // column keeps an original small, until the preview page has made its copy.
+        // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. Two columns, as
+        // below, so that the icon lines up with what is under it. It has half of one, which keeps an original small until the
+        // preview page has made its copy.
         {
             type: "columns",
             columns: [
                 picture(ctx, "logo", settings.logoUrl, copyUrl(ctx, settings, settings.logoUrl, LOGO_HEIGHT)),
-                picture(ctx, "icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)),
-                [],
+                [{ type: "columns", columns: [picture(ctx, "icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)), []] }],
             ],
         },
         { type: "columns", columns: [choice("Base colour", BASE_OPTIONS, "base", settings.baseColor), choice("Accent colour", ACCENT_OPTIONS, "accent", settings.accentColor)] },
         { type: "columns", columns: [choice("Font", FONT_OPTIONS, "font", settings.font), choice("Corner radius", RADIUS_OPTIONS, "radius", settings.radius)] },
-        // Not known before the preview page has looked.
-        ...(settings.resizer === null
-            ? []
-            : [{ type: "fields" as const, fields: [{ label: "Pictures in entries", value: settings.resizer ? "Made smaller for emails" : "Sent at their original size" }] }]),
     ];
 }
 
@@ -266,8 +271,8 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
                 "1. Add the page to your site",
                 "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also use it to see an entry as an email. EmDash does not let a plugin show a page like that, so your site needs one extra file. Until then, your emails keep the look they have.",
                 siteTask(
-                    "Set it up with an AI assistant",
-                    "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
+                    "Set it up with your AI assistant",
+                    "Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open.",
                     `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
                     "Set it up yourself",
                     guide,
@@ -282,10 +287,10 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
             ? [
                   row(
                       update.title,
-                      `${update.text} Once it is deployed, open the page and this message goes away.`,
+                      `${update.text} Once it is deployed, reload this page and press Check again.`,
                       siteTask(
-                          "Finish it with an AI assistant",
-                          "Copy this into an assistant that can open your site's project.",
+                          "Finish it with your AI assistant",
+                          "Copy this into your AI assistant, with your site's project open.",
                           update.prompt,
                           "Finish it yourself",
                           update.guide,
@@ -425,32 +430,37 @@ export async function settingsTabs(
     }
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
-    const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), audienceRow(settings, lists)]);
+    const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings)]);
     const history = await pictureHistory(ctx, settings);
     const appearance = panel("Appearance", appearanceRows(ctx, settings, links, history));
     const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };
 
-    const collectionRows = [collectionsRow(collections, settings)];
+    const enabledRow = collectionsRow(collections, settings);
+    const groups: Block[][] = [[enabledRow]];
     const noRoom: string[] = [];
-    let room = maxValues - countValues([sending, appearance, advanced, collectionRows]);
+    let room = maxValues - countValues([sending, appearance, advanced, enabledRow]);
     for (const slug of settings.enabledCollections) {
         const collection = collections.find((c) => c.slug === slug);
         if (!collection) continue;
-        const mapping = mappingRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]), hasWebPage(settings, collection), showsTitle(settings, collection), settings.footerTexts[slug] ?? "");
-        const size = countValues([mapping, { type: "divider" }]);
+        const group: Block[] = [
+            { type: "header", text: collection.label },
+            deliveryRow(collection, settings, lists),
+            contentRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]), hasWebPage(settings, collection), showsTitle(settings, collection), settings.footerTexts[slug] ?? ""),
+        ];
+        const size = countValues([group, { type: "divider" }]);
         if (size > room) {
             noRoom.push(collection.label);
             continue;
         }
         room -= size;
-        collectionRows.push(mapping);
+        groups.push(group);
     }
     if (noRoom.length > 0) {
-        collectionRows.push({
+        groups.push([{
             type: "context",
             text: `There is no room to show the settings of: ${noRoom.join(", ")}. They still work with the settings they have. To change those, turn off some other collections first.`,
-        });
+        }]);
     }
 
-    return { problem, panels: [sending, panel("Collections", collectionRows), appearance, advanced] };
+    return { problem, panels: [sending, { label: "Collections", blocks: divided(groups) }, appearance, advanced] };
 }

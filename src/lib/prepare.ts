@@ -5,6 +5,7 @@ import { emailPictures } from "./pictures.js";
 import { firstSentence, renderEmail, safeUrl, type RenderResult } from "./render.js";
 import { effectiveSiteUrl, getSelection, hasWebPage, showsTitle } from "./settings.js";
 import type {
+    Audience,
     AudienceLists,
     EntryLike,
     FieldMap,
@@ -67,14 +68,14 @@ export async function resolveEntryUrl(
 }
 
 export function resolveAudience(
-    settings: Settings,
+    defaults: Audience = {},
     selection: Selection,
     lists: AudienceLists | null,
 ): ResolvedAudience | null {
-    const segmentId = selection.segmentId ?? settings.defaultSegmentId;
+    const segmentId = selection.segmentId ?? defaults.segmentId;
     if (!segmentId) return null;
     const topicId =
-        selection.topicId === undefined ? settings.defaultTopicId : selection.topicId || null;
+        selection.topicId === undefined ? defaults.topicId : selection.topicId;
     return {
         segmentId,
         segmentName: lists?.segments.find((s) => s.id === segmentId)?.name ?? segmentId,
@@ -138,7 +139,7 @@ export async function prepare(
         preheader,
         defaultSubject,
         defaultPreheader,
-        audience: resolveAudience(settings, selection, lists),
+        audience: resolveAudience(settings.audiences[collection.slug], selection, lists),
         render,
     };
 }

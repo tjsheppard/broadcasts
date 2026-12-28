@@ -63,6 +63,7 @@ These are the updates that had this step:
 | 0.21.0 | One version number in the corner, which also says when an update has a step left |
 | 0.22.0 | A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. A logo or icon can be any size, also as WebP, as emails use a small copy, and you choose whether they load it from your media library or from the plugin. The page also checks whether your site can make the pictures in entries smaller |
 | 0.23.0 | The choice of where emails load your logo and icon from is now in the Advanced tab, and copies in your media library go in a Broadcasts folder. The footer message has moved to the Sending tab |
+| 0.24.0 | EmDash notices that you have replaced the page without you opening it, and the corner has just the name of the plugin and its version |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
@@ -75,7 +76,7 @@ If you were asked to update the page, follow these rules:
 3. Replace the whole file with [`email-preview.astro`](./email-preview.astro) from the same version as this guide, and keep the name and place of the site's file. Do not merge the two by hand.
 4. If the site owner had made changes of their own, list them and ask whether to make them again in the new file.
 5. Follow rules 5 to 8 below.
-6. Finish by telling the site owner to deploy, and then to open the page once.
+6. Finish by telling the site owner to deploy, and then to reload **Resend Broadcasts** in EmDash and press **Check again**.
 
 If you were asked to set this page up, follow these rules:
 

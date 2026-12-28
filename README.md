@@ -15,11 +15,13 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 2. Open **Resend Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
    and the tabs appear once it works. Only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
-   - **Sending**: the API key, a verified From address, an optional reply-to address, footer text and a postal
-     address for the bottom of every email (many countries require the address), and the default segment and topic.
-   - **Collections**: which collections may send, and for each one which fields fill the Subject, Preview text (the grey
+   - **Sending**: the API key, a verified From address, an optional reply-to address, and footer text and a postal
+     address for the bottom of every email (many countries require the address).
+   - **Collections**: which collections may send. For each one, **Who it is from and to** sets the default segment and
+     topic, and a From or reply-to address of its own if it should not use the ones in **Sending**. **What goes in it**
+     sets which fields fill the Subject, Preview text (the grey
      snippet shown after the subject in an inbox), Featured image and Body. Fields are detected automatically and can be
-     changed. The featured image is the picture at the top of the email, under your logo. It comes from an image field
+     changed. The subject, preview text and body each need a field, and the featured image is optional. The featured image is the picture at the top of the email, under your logo. It comes from an image field
      such as `featured_image`, and an entry without one goes out as before. **Show title and subtitle at the top** puts
      the entry's title and preview text field above the body, and is on unless you turn it off. **Entries have a web
      page** adds a link to the entry at the top and the end of its email. Turn it off for a collection whose entries
@@ -37,7 +39,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 
 How your emails look is set on a page of your own site, because EmDash does not let a plugin show an HTML page. Copy
 [one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the **Appearance** tab. The
-[guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets an AI assistant do it. Without
+[guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets your AI assistant do it. Without
 the page, emails still go out, in the default look.
 
 Administrators open the page with **Open appearance**. Next to a sample email with one of every supported block, they set:
@@ -62,13 +64,13 @@ new copy. Administrators then see **One step left** in **Resend Broadcasts** and
 finish it. Everything keeps working until then. Only updates that end in .0, such as 0.21.0, can have that step.
 
 The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
-EmDash** at the top closes the page, and warns you when you have changes that are not saved. The corner has the version,
-whether it is up to date, and links to the plugin's page, GitHub and a new issue with the version filled in.
+EmDash** at the top closes the page, and warns you when you have changes that are not saved. The corner has the name of
+the plugin, its version and whether it is up to date.
 
 ## Workflow
 
-The **Send as broadcast** panel has two views. It opens on **Review** when there is a default segment or a
-saved choice, and on **Edit** otherwise.
+The **Send as broadcast** panel has two views. It opens on **Review** when the collection has a default segment or the
+entry has a saved choice, and on **Edit** otherwise.
 
 - **Edit**: choose the segment, an optional topic, the subject and the preview text (leave either text empty to
   use the default shown in grey), then press **Save and review**. The subject and preview text are for the inbox.
