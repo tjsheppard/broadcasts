@@ -5,9 +5,9 @@ import { content, frugal } from "./ctx.js";
 import { toEntry } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { previewLink, type Link } from "./preview.js";
-import { prepare, type Prepared, type ResolvedAudience } from "./prepare.js";
+import { prepare, resolveAudience, type Prepared, type ResolvedAudience } from "./prepare.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
-import { clientFor, deleteSelection, effectiveSiteUrl, loadAudience, loadSettings, saveSelection, senderFor } from "./settings.js";
+import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection, senderFor } from "./settings.js";
 import {
     approveEntry,
     getCollectionInfo,
@@ -16,7 +16,7 @@ import {
     revokeApproval,
     sendRecord,
 } from "./state.js";
-import type { AudienceLists, BroadcastRecord, EntryLike, Settings } from "./types.js";
+import type { Audience, AudienceLists, BroadcastRecord, EntryLike, Selection, Settings } from "./types.js";
 import {
     audienceLabel,
     banner,
@@ -28,6 +28,9 @@ import {
     NONE_VALUE,
     KEEP_PICTURES,
 } from "./ui.js";
+
+/** How old the segments and topics offered in the Edit view can be. */
+const LISTS_FRESH_MS = 60_000;
 
 type Button = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "button" }>;
 
@@ -89,7 +92,7 @@ export async function handlePanel(
     const isAction = input.type === "block_action" || input.type === "form_submit";
 
     const { lists, error: listError } = await fetchLists(ctx, client, input.action_id === "reload");
-    const preview = previewLink(routeCtx, ctx, settings, "Preview email", ref);
+    const preview = previewLink(routeCtx, ctx, settings, "Preview and test", ref);
     const env: PanelEnv = { ctx, settings, client, collection, entry, user: routeCtx.user, lists, listError, preview };
 
     let toast: Toast | undefined;
@@ -101,15 +104,13 @@ export async function handlePanel(
     const fresh = isAction ? toEntry(await content(ctx).get(ref.collection, ref.id)) : entry;
     env.entry = fresh ?? entry;
 
-    const editing =
-        isAction &&
-        (input.action_id === "edit" || input.action_id === "reload" || (input.action_id === "save" && toast?.type === "error"));
+    const editing = isAction && (input.action_id === "edit" || (input.action_id === "save" && toast?.type === "error"));
     const blocks = await renderPanel(env, editing);
     return toast ? { blocks, toast } : { blocks };
 }
 
-/** Buttons that only switch between the Edit and Review views. */
-const VIEW_ACTIONS = new Set(["edit", "cancel_edit"]);
+/** Buttons that only switch between views. */
+const VIEW_ACTIONS = new Set(["edit"]);
 
 async function runAction(
     env: PanelEnv,
@@ -121,13 +122,10 @@ async function runAction(
 
     switch (action) {
         case "reload":
-            return env.listError ? fail(env.listError) : ok("Segments and topics reloaded.");
+            return env.listError ? fail(env.listError) : ok("Segments and topics refreshed.");
 
         case "save":
             return saveChoices(env, values);
-
-        case "reset":
-            return resetChoices(env);
 
         case "revoke":
             await revokeApproval(ctx, collection.slug, entry.id);
@@ -180,45 +178,45 @@ async function runAction(
     }
 }
 
-/** Saves the Edit form. */
+/**
+ * Saves the Edit form. Only what differs from the defaults is kept, so choosing a default again makes the entry follow it,
+ * also when it changes later.
+ */
 async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Promise<Toast> {
     const { ctx, collection, entry, lists } = env;
     if (!lists) return fail(env.listError ?? noApiKey(env.settings));
-    const segmentId = str(values.segment, 100) || NONE_VALUE;
-    const topicId = str(values.topic, 100) || NONE_VALUE;
-    if (segmentId === NONE_VALUE) return fail("Choose a segment.");
-    if (!lists.segments.some((item) => item.id === segmentId)) return fail("That segment no longer exists.");
-    if (topicId !== NONE_VALUE && !lists.topics.some((item) => item.id === topicId)) return fail("That topic no longer exists.");
+    const defaults = env.settings.audiences[collection.slug] ?? {};
+    // The form has no field for what is locked.
+    const segmentId = defaults.lockSegment ? (defaults.segmentId ?? "") : str(values.segment, 100).replace(NONE_VALUE, "");
+    const topicId = defaults.lockTopic ? (defaults.topicId ?? "") : str(values.topic, 100).replace(NONE_VALUE, "");
+    const gone = (what: string, locked?: boolean) =>
+        fail(locked ? `The ${what} set for this collection no longer exists. Ask an administrator to choose another.` : `That ${what} no longer exists.`);
+    if (!segmentId) return fail("Choose a segment.");
+    if (!lists.segments.some((item) => item.id === segmentId)) return gone("segment", defaults.lockSegment);
+    if (topicId && !lists.topics.some((item) => item.id === topicId)) return gone("topic", defaults.lockTopic);
 
     const prep = await prepare(ctx, env.settings, collection, entry, lists);
     const subject = str(values.subject, 200);
     if (!subject && !prep.defaultSubject) return fail("Enter a subject.");
     const preheader = str(values.preheader, 200);
 
-    await saveSelection(ctx, env.settings, collection.slug, entry.id, {
-        segmentId,
-        topicId: topicId === NONE_VALUE ? "" : topicId,
+    const choices: Selection = {
+        ...(defaults.lockSegment || segmentId === defaults.segmentId ? {} : { segmentId }),
+        ...(defaults.lockTopic || topicId === (defaults.topicId ?? "") ? {} : { topicId }),
         ...(subject && subject !== prep.defaultSubject ? { subject } : {}),
         ...(preheader && preheader !== prep.defaultPreheader ? { preheader } : {}),
-    });
-    // Changing the choices invalidates any earlier approval.
-    await revokeApproval(ctx, collection.slug, entry.id);
-    return ok("Broadcast saved.");
-}
+    };
+    await saveSelection(ctx, env.settings, collection.slug, entry.id, choices);
 
-/** Forgets what was saved with the Edit form, so the entry follows the defaults again, also when those change. */
-async function resetChoices({ ctx, collection, entry }: PanelEnv): Promise<Toast> {
-    const record = await getRecord(ctx, collection.slug, entry.id);
-    // The button is not there then, but the panel may have been open since before.
-    if (record?.status === "approved" || record?.status === "sending" || record?.status === "sent") {
-        return fail("This broadcast has been scheduled or sent since, so nothing was reset.");
-    }
-    // As with other choices, an earlier approval no longer counts.
-    if (record && !(await revokeApproval(ctx, collection.slug, entry.id))) {
-        return fail("This broadcast changed while it was being reset. Try again.");
-    }
-    await deleteSelection(ctx, collection.slug, entry.id);
-    return ok("This entry uses the defaults again.");
+    // Changing what goes out invalidates any earlier approval. Saving it as it is does not.
+    const before = prep.audience;
+    const changed =
+        before?.segmentId !== segmentId ||
+        (before.topicId ?? "") !== topicId ||
+        prep.subject !== (choices.subject ?? prep.defaultSubject) ||
+        prep.preheader !== (choices.preheader ?? prep.defaultPreheader);
+    if (changed) await revokeApproval(ctx, collection.slug, entry.id);
+    return ok("Broadcast saved.");
 }
 
 // ---------------------------------------------------------------------------
@@ -261,13 +259,20 @@ async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     }
 
     const prep = await prepare(ctx, settings, collection, entry, lists);
-    const audience = currentAudience(prep, lists);
-    if (editing || !audience) return editView(prep, lists, settings.provider.name, audience !== null, env.preview);
+    const defaults = settings.audiences[collection.slug] ?? {};
+    let shown = lists;
+    let audience = currentAudience(prep.audience, shown);
+    // The Edit view offers these lists, so they should not be old. There is no button to fetch them again.
+    if ((editing || !audience) && Date.now() - shown.fetchedAt > LISTS_FRESH_MS) {
+        shown = (await fetchLists(ctx, env.client, true)).lists ?? shown;
+        audience = currentAudience(resolveAudience(defaults, prep.selection, shown), shown);
+    }
+    if (editing || !audience) return editView(prep, shown, defaults, collection.label, prep.audience !== null && !audience);
     return reviewView(env, prep, audience, record);
 }
 
 /** The chosen or default audience, or null when there is none or it has been deleted at the provider. */
-function currentAudience({ audience }: Prepared, lists: AudienceLists): ResolvedAudience | null {
+function currentAudience(audience: ResolvedAudience | null, lists: AudienceLists): ResolvedAudience | null {
     if (!audience || !lists.segments.some((item) => item.id === audience.segmentId)) return null;
     if (audience.topicId && !lists.topics.some((item) => item.id === audience.topicId)) return null;
     return audience;
@@ -289,7 +294,7 @@ function progressView(record: BroadcastRecord, provider: Provider, preview: Link
                 ? [
                       actions({
                           type: "link",
-                          label: `View in ${provider.name}`,
+                          label: "View sent broadcast",
                           target: { kind: "external", url: provider.broadcastUrl(record.broadcastId) },
                           appearance: "secondary",
                       }),
@@ -318,42 +323,41 @@ function progressView(record: BroadcastRecord, provider: Provider, preview: Link
 
 const sendsWhen = (at: string | null | undefined) => `Sends when this entry publishes${at ? `, on ${fmtTime(at)}` : ""}.`;
 
-const RESET_BUTTON: Button = {
-    type: "button",
-    action_id: "reset",
-    label: "Reset to defaults",
-    style: "secondary",
-    confirm: {
-        title: "Reset this entry's broadcast?",
-        text: "The segment and topic go back to the defaults of its collection, and the subject and preview text to the ones from the entry. The entry itself does not change, and nothing is sent.",
-        confirm: "Reset to defaults",
-        deny: "Cancel",
-    },
-};
-
 /** One form, so nothing is saved until its button is pressed, and nothing can be sent before it is saved. */
-function editView(prep: Prepared, lists: AudienceLists, provider: string, canCancel: boolean, preview: Link[]): Block[] {
-    const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved?: string) => ({
+function editView(prep: Prepared, lists: AudienceLists, defaults: Audience, collection: string, gone: boolean): Block[] {
+    const { audience, selection } = prep;
+    const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, standard?: string, saved?: string) => ({
         type: "select" as const,
         action_id: actionId,
         label,
-        options: [{ label: none, value: NONE_VALUE }, ...items.map((item) => ({ label: item.name, value: item.id }))],
+        options: [{ label: none, value: NONE_VALUE }, ...items.map((item) => ({ label: item.id === standard ? `${item.name} (default)` : item.name, value: item.id }))],
         initial_value: saved && items.some((item) => item.id === saved) ? saved : NONE_VALUE,
     });
-    const { audience, selection } = prep;
-    const isGone = audience !== null && !canCancel;
-    const hasChoices = Object.keys(selection).length > 0;
+    const name = (items: Array<{ id: string; name: string }>, id?: string) => items.find((item) => item.id === id)?.name;
+    const locked = [
+        ...(defaults.lockSegment ? [`segment ${name(lists.segments, defaults.segmentId) ?? "(deleted)"}`] : []),
+        ...(defaults.lockTopic ? [defaults.topicId ? `topic ${name(lists.topics, defaults.topicId) ?? "(deleted)"}` : "no topic"] : []),
+    ];
+    const lockedGone =
+        (defaults.lockSegment && !name(lists.segments, defaults.segmentId)) ||
+        (defaults.lockTopic && defaults.topicId && !name(lists.topics, defaults.topicId));
     return [
-        ...(isGone
-            ? [banner(`The segment or topic chosen before no longer exists in ${provider}. Choose another.`, "alert")]
-            : []),
+        ...(lockedGone
+            ? [banner(`The segment or topic set for ${collection} no longer exists. Ask an administrator to choose another.`, "alert")]
+            : gone
+              ? [banner("The segment or topic chosen before no longer exists. Choose another.", "alert")]
+              : []),
+        ...(locked.length > 0 ? [context(`Set for every entry in ${collection}: ${locked.join(", ")}.`)] : []),
         {
             type: "form",
-            // EmDash keeps showing what was in the form, also after a reset or when an option is gone. A new id redraws it.
-            block_id: isGone ? "choices:gone" : hasChoices ? "choices" : "choices:defaults",
+            // EmDash keeps showing what was in the form, also when an option is gone. A new id redraws it.
+            block_id: gone ? "choices:gone" : "choices",
             fields: [
-                select("segment", "Segment", "Choose a segment", lists.segments, audience?.segmentId),
-                select("topic", "Topic (optional)", "No topic", lists.topics, audience?.topicId),
+                ...(defaults.lockSegment ? [] : [select("segment", "Segment", "Choose a segment", lists.segments, defaults.segmentId, audience?.segmentId)]),
+                // Without a default topic, none is the default, which only needs saying when there is a default segment.
+                ...(defaults.lockTopic
+                    ? []
+                    : [select("topic", "Topic (optional)", defaults.segmentId && !defaults.topicId ? "No topic (default)" : "No topic", lists.topics, defaults.topicId, audience?.topicId)]),
                 {
                     type: "text_input",
                     action_id: "subject",
@@ -371,12 +375,6 @@ function editView(prep: Prepared, lists: AudienceLists, provider: string, canCan
             ],
             submit: { label: "Save and review", action_id: "save" },
         },
-        actions(
-            ...(canCancel ? [{ type: "button", action_id: "cancel_edit", label: "Cancel", style: "secondary" } as const] : []),
-            { type: "button", action_id: "reload", label: `Reload from ${provider}`, style: "secondary" },
-            ...preview,
-            ...(hasChoices ? [RESET_BUTTON] : []),
-        ),
     ];
 }
 
@@ -391,7 +389,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
 
     const notices: Block[] = [];
     if (record?.status === "failed") {
-        notices.push(banner(record.error ?? `${provider} did not accept the broadcast.`, "error", "Not sent"));
+        notices.push(banner(record.error ?? "The broadcast was not accepted.", "error", "Not sent"));
     } else if (record?.status === "lapsed") {
         notices.push(banner("The entry changed after this was scheduled. Review it and schedule it again.", "alert", "Unscheduled"));
     }
@@ -410,28 +408,31 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
     }
     for (const warning of warnings) email.push(banner(warning, "default"));
     if (prep.render.usesLibrary) email.push(context(KEEP_PICTURES));
-    email.push(...links(env.preview));
 
-    const test: Block = {
-        type: "form",
-        block_id: "test",
-        fields: [
-            {
-                type: "text_input",
-                action_id: "test_to",
-                label: "Send a test to",
-                placeholder: env.user?.email ?? "name@example.com",
-            },
-        ],
-        submit: { label: "Send test", action_id: "test_email" },
-    };
+    // Tests are sent from the preview page. A site that has none keeps a way to send one from here.
+    const test: Block[] =
+        env.preview.length > 0 || errors.length > 0
+            ? []
+            : [{
+                  type: "form",
+                  block_id: "test",
+                  fields: [
+                      {
+                          type: "text_input",
+                          action_id: "test_to",
+                          label: "Send a test to",
+                          placeholder: env.user?.email ?? "name@example.com",
+                      },
+                  ],
+                  submit: { label: "Send test", action_id: "test_email" },
+              }];
 
-    const groups: Block[][] = [[...notices, ...email]];
-    if (errors.length === 0) groups.push([test]);
-    if (!isLive) groups.push([context("Publish or schedule this entry to send the broadcast.")]);
-    else if (!senderFor(env.settings, env.collection.slug).from) groups.push([banner(NO_FROM_ADDRESS, "alert")]);
-    else if (blockers.length === 0) groups.push(sendBlocks(env.entry, prep.subject, audience, failed, provider));
-    return divided(groups);
+    let send: Block[];
+    if (!isLive) send = [context("Publish or schedule this entry to send the broadcast."), ...links(env.preview)];
+    else if (!senderFor(env.settings, env.collection.slug).from) send = [banner(NO_FROM_ADDRESS, "alert"), ...links(env.preview)];
+    else if (blockers.length > 0) send = links(env.preview);
+    else send = sendBlocks(env.entry, prep.subject, audience, failed, provider, env.preview);
+    return divided([[...notices, ...email], test, send].filter((group) => group.length > 0));
 }
 
 function sendBlocks(
@@ -440,17 +441,18 @@ function sendBlocks(
     audience: ResolvedAudience,
     failed: BroadcastRecord | null,
     provider: string,
+    preview: Link[],
 ): Block[] {
     if (failed) {
         return [
-            actions({
+            actions(...preview, {
                 type: "button",
                 action_id: "retry",
                 label: "Retry broadcast",
                 style: "primary",
                 confirm: {
                     title: "Retry this broadcast?",
-                    text: `This sends “${failed.subject}” to ${audienceLabel(failed)}, unless ${provider} already sent it the first time.`,
+                    text: `This sends “${failed.subject}” to ${audienceLabel(failed)}, unless it already went out the first time.`,
                     confirm: "Retry broadcast",
                     deny: "Cancel",
                     style: "danger",
@@ -461,7 +463,7 @@ function sendBlocks(
     if (entry.status === "scheduled") {
         return [
             context(sendsWhen(entry.scheduledAt)),
-            actions({
+            actions(...preview, {
                 type: "button",
                 action_id: "approve",
                 label: "Schedule broadcast",
@@ -477,7 +479,7 @@ function sendBlocks(
     }
     return [
         context("This entry is published, so the broadcast sends straight away."),
-        actions({
+        actions(...preview, {
             type: "button",
             action_id: "send_now",
             label: "Send broadcast now",

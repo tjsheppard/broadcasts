@@ -25,6 +25,10 @@ export interface PictureCopy {
 export interface Audience {
     segmentId?: string;
     topicId?: string;
+    /** Editors cannot choose another segment for an entry of the collection. */
+    lockSegment?: boolean;
+    /** The same for the topic. Without a `topicId`, its emails have none. */
+    lockTopic?: boolean;
 }
 
 /** An empty address means the one for every collection. */

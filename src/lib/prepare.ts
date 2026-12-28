@@ -72,10 +72,11 @@ export function resolveAudience(
     selection: Selection,
     lists: AudienceLists | null,
 ): ResolvedAudience | null {
-    const segmentId = selection.segmentId ?? defaults.segmentId;
+    // What an administrator has locked wins over what was chosen for the entry before.
+    const segmentId = defaults.lockSegment ? defaults.segmentId : (selection.segmentId ?? defaults.segmentId);
     if (!segmentId) return null;
     const topicId =
-        selection.topicId === undefined ? defaults.topicId : selection.topicId;
+        defaults.lockTopic || selection.topicId === undefined ? defaults.topicId : selection.topicId;
     return {
         segmentId,
         segmentName: lists?.segments.find((s) => s.id === segmentId)?.name ?? segmentId,

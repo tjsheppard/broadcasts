@@ -4,8 +4,7 @@ import type { BroadcastRecord, Settings } from "./types.js";
 
 export const NONE_VALUE = "__none__";
 
-export const noApiKey = ({ provider }: Settings) =>
-    `${provider.name} is not connected. An administrator can add an API key in Resend Broadcasts.`;
+export const noApiKey = (_settings: Settings) => "Sending is not set up yet. An administrator can add an API key in Resend Broadcasts.";
 export const NO_FROM_ADDRESS = "There is no From address. An administrator can add one in the Sending tab of Resend Broadcasts.";
 
 /** `Role.ADMIN` from @emdash-cms/auth. */

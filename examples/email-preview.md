@@ -11,7 +11,7 @@ Without the page, emails still go out, but there are no previews and the look ca
 3. Deploy your site.
 4. In the EmDash admin, open **Resend Broadcasts → Appearance**, check that the path is `/email-preview` and select **Turn on**.
 
-**Preview email** now shows in the **Send as broadcast** panel of every entry, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
+**Preview and test** now shows in the **Send as broadcast** panel of every entry, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
 
 To use another address, rename the file and enter that address instead. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
 
@@ -43,7 +43,7 @@ There is one version number, the one of the plugin. The corner of the page shows
 1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
 2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
-4. Open the page once from **Preview email** or **Open appearance**. The plugin then knows that the step is done, and the message is gone.
+4. Open the page once from **Preview and test** or **Open appearance**. The plugin then knows that the step is done, and the message is gone.
 
 If you changed something in your copy, make that change again in the new one.
 
@@ -104,8 +104,8 @@ The page itself holds no content. It asks the plugin for the email, using the re
 That button cannot be used to email other people, or by visitors:
 
 - It needs the same EmDash login and rights as the preview, and other websites cannot press it for you.
-- It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help. To send to another address, use **Send test** on an entry.
-- Each person can send one email every 30 seconds, and 20 in 24 hours. **Send test** in EmDash counts towards the same limit, and broadcasts do not.
+- It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help.
+- Each person can send one email every 30 seconds, and 20 in 24 hours. Broadcasts do not count.
 
 ## Your logo and icon
 

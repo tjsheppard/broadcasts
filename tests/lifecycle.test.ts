@@ -281,7 +281,6 @@ describe("approval and sending", () => {
 
 		const first = await loadPanel(id);
 		expect(first).toContain('"action_id":"save"');
-		expect(first).not.toContain('"action_id":"cancel_edit"');
 		expect(first).not.toContain('"action_id":"approve"');
 
 		const unsaved = await savePanel(id, { segment: "__none__" });
@@ -296,8 +295,8 @@ describe("approval and sending", () => {
 		const edit = JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "edit")).blocks);
 		expect(edit).toContain(`"initial_value":"${TOPIC_ID}"`);
 		expect(edit).not.toContain('"action_id":"approve"');
-		const cancelled = JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "cancel_edit")).blocks);
-		expect(cancelled).toContain('"action_id":"approve"');
+		// Saving it as it is changes nothing, and goes back to Review.
+		expect(JSON.stringify((await savePanel(id, { topic: TOPIC_ID })).blocks)).toContain('"action_id":"approve"');
 	});
 
 	it("opens on Review with the default audience, and back on Edit when it is deleted in Resend", async () => {
@@ -308,61 +307,56 @@ describe("approval and sending", () => {
 		expect(panel).toContain("Publish or schedule this entry");
 		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: "seg_deleted" } });
 		const gone = await loadPanel(id);
-		expect(gone).toContain("no longer exists in Resend");
+		expect(gone).toContain("no longer exists");
 		expect(gone).toContain('"action_id":"save"');
 	});
 
-	const resetPanel = (id: string) => host.admin.actEditorPanel(PANEL, "posts", id, "reset");
 	const editPanel = async (id: string) => JSON.stringify((await host.admin.actEditorPanel(PANEL, "posts", id, "edit")).blocks);
 
-	it("resets an entry to the defaults, which it then follows when they change", async () => {
+	it("follows a default again, also when it changes later, once it is chosen again", async () => {
 		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
-		const id = await createEntry({ title: "From the entry" });
-		// There is nothing to reset yet.
-		expect(await editPanel(id)).not.toContain('"action_id":"reset"');
+		const id = await createEntry();
+		await savePanel(id, { topic: TOPIC_ID, subject: "My own" });
+		expect(await loadPanel(id)).toContain("topic: Weekly");
+		const edit = await editPanel(id);
+		expect(edit).toContain('"label":"Subscribers (default)"');
+		expect(edit).toContain('"label":"No topic (default)"');
+		for (const gone of ["cancel_edit", "reload", "reset"]) expect(edit).not.toContain(`"action_id":"${gone}"`);
 
-		await savePanel(id, { topic: TOPIC_ID, subject: "My own", preheader: "Mine too" });
+		await savePanel(id, { topic: "__none__", subject: "" });
 		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } });
-		await savePanel(id, { subject: "My own" });
-		expect(await loadPanel(id)).not.toContain("topic: Weekly");
-		expect(await editPanel(id)).toContain('"action_id":"reset"');
-
-		const { toast, blocks } = await resetPanel(id);
-		expect(toast).toMatchObject({ type: "success", message: "This entry uses the defaults again." });
-		expect(JSON.stringify(blocks)).toContain("To Subscribers (topic: Weekly)");
-		expect(JSON.stringify(blocks)).toContain("From the entry");
-		expect(JSON.stringify(blocks)).not.toContain("My own");
-		expect(await editPanel(id)).not.toContain('"action_id":"reset"');
-	});
-
-	it("goes back to an empty Edit form when there are no defaults", async () => {
-		host = await createEnv();
-		const id = await createEntry();
-		await savePanel(id, { subject: "My own" });
-		const before = /"block_id":"(choices[^"]*)"/.exec(await editPanel(id))?.[1];
-		const after = JSON.stringify((await resetPanel(id)).blocks);
-		expect(after).toContain('"action_id":"save"');
+		const after = await loadPanel(id);
+		expect(after).toContain("To Subscribers (topic: Weekly)");
 		expect(after).not.toContain("My own");
-		// The same id would leave the old words in the form.
-		expect(/"block_id":"(choices[^"]*)"/.exec(after)?.[1]).not.toBe(before);
+		expect(await editPanel(id)).toContain('"label":"Weekly (default)"');
 	});
 
-	it("does not reset a broadcast that is scheduled or sent", async () => {
+	it("keeps what an administrator has locked, whatever was chosen for the entry before", async () => {
 		host = await createEnv();
-		await respondBroadcast();
 		const id = await createEntry();
-		const at = await approveScheduled(id);
-		expect((await resetPanel(id)).toast?.type).toBe("error");
-		expect((await record(id))?.status).toBe("approved");
-		await runScheduler(at);
-		expect((await resetPanel(id)).toast?.type).toBe("error");
-		expect(await record(id)).toMatchObject({ status: "sent", subject: "Hello" });
+		await savePanel(id, { topic: TOPIC_ID });
+		const values = { collection_from: "", collection_reply_to: "", segment: "__none__", topic: "__none__", lock_segment: true, lock_topic: true };
+		expect((await host.admin.submit("/overview", "save_delivery:posts", values)).toast?.message).toBe("Choose the segment to lock.");
+		expect((await host.admin.submit("/overview", "save_delivery:posts", { ...values, segment: SEGMENT_ID })).toast?.type).toBe("success");
+
+		const review = await loadPanel(id);
+		expect(review).toContain("To Subscribers");
+		expect(review).not.toContain("Weekly");
+		const edit = await editPanel(id);
+		expect(edit).toContain("Set for every entry in Posts: segment Subscribers, no topic.");
+		expect(edit).not.toContain('"action_id":"segment"');
+		expect(edit).not.toContain('"action_id":"topic"');
+		// A form from before the lock cannot get round it.
+		const saved = JSON.stringify((await savePanel(id, { segment: "seg_other", topic: TOPIC_ID, subject: "Mine" })).blocks);
+		expect(saved).toContain("To Subscribers");
+		expect(saved).not.toContain("Weekly");
+		expect(saved).toContain("Mine");
 	});
 
-	it("still asks Resend about a failed attempt after a reset", async () => {
+	it("still asks Resend about a failed attempt after the choices change", async () => {
 		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		const { id, name } = await failedEntry();
-		expect(JSON.stringify((await resetPanel(id)).blocks)).toContain("Send broadcast now");
+		expect(JSON.stringify((await savePanel(id, { subject: "Changed" })).blocks)).toContain("Send broadcast now");
 		await respondList([{ id: "bc_first", name, status: "sent" }]);
 		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
 		expect(response.toast?.message).toContain("already sent");
@@ -474,6 +468,26 @@ describe("sender and audience of a collection", () => {
 
 		expect((await host.admin.submit("/overview", "save_delivery:posts", values)).toast?.type).toBe("success");
 		expect(await loadPanel(id)).toContain('"action_id":"send_now"');
+	});
+});
+
+describe("entry panel on a site with a preview page", () => {
+	it("leaves tests to that page, and puts it next to the send button", async () => {
+		host = await createEnv({ settings: { previewPath: "/email-preview" } });
+		const id = await createEntry();
+		const view = async (action: string) => (await host.admin.actEditorPanel(PANEL, "posts", id, action)).blocks;
+		// Nothing to look at before the choices are saved.
+		expect(await loadPanel(id)).not.toContain("Preview and test");
+		await savePanel(id);
+		const draft = await loadPanel(id);
+		expect(draft).toContain("Preview and test");
+		expect(draft).not.toContain("test_to");
+
+		await host.actions.content.publish("posts", id);
+		const row = (await host.admin.loadEditorPanel(PANEL, "posts", id)).blocks.find((block) => block.type === "actions") as { elements: Array<{ label: string }> };
+		expect(row.elements.map((element) => element.label)).toEqual(["Preview and test", "Send broadcast now"]);
+		const editing = JSON.stringify(await view("edit"));
+		expect(editing).not.toContain("Preview and test");
 	});
 });
 
@@ -808,7 +822,7 @@ describe("admin pages", () => {
 		const expected = {
 			Overview: [],
 			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address"],
-			Collections: ["collections", "reload", "collection_from", "collection_reply_to", "segment", "topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
+			Collections: ["collections", "reload", "collection_from", "collection_reply_to", "segment", "lock_segment", "topic", "lock_topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
 			Appearance: ["preview_path"],
 			Advanced: ["picture_home", "clear_broadcasts", "reset_settings"],
 		};

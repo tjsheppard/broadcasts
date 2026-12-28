@@ -18,7 +18,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
    - **Sending**: the API key, a verified From address, an optional reply-to address, and footer text and a postal
      address for the bottom of every email (many countries require the address).
    - **Collections**: which collections may send. For each one, **Who it is from and to** sets the default segment and
-     topic, and a From or reply-to address of its own if it should not use the ones in **Sending**. **What goes in it**
+     topic, whether editors can change them, and a From or reply-to address of its own if it should not use the ones in **Sending**. **What goes in it**
      sets which fields fill the Subject, Preview text (the grey
      snippet shown after the subject in an inbox), Featured image and Body. Fields are detected automatically and can be
      changed. The subject, preview text and body each need a field, and the featured image is optional. The featured image is the picture at the top of the email, under your logo. It comes from an image field
@@ -75,14 +75,17 @@ entry has a saved choice, and on **Edit** otherwise.
 - **Edit**: choose the segment, an optional topic, the subject and the preview text (leave either text empty to
   use the default shown in grey), then press **Save and review**. The subject and preview text are for the inbox.
   The heading inside the email is the entry's own title, which an administrator sets for each collection.
-  - An entry keeps what you save here, even when the defaults change later. **Reset to defaults** forgets it, so the
-    entry follows the defaults again. It is there once an entry has choices of its own.
+  - The collection's default segment and topic are marked **(default)**. An entry keeps what you save here that differs
+    from the defaults. Choose a default again, or empty the subject or preview text, and it follows the default again.
+  - An administrator can lock the segment, the topic or both for a collection. Editors then see what is set instead of
+    choosing it.
 - **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
   email.
-  - **Preview email** opens the last saved version on the site's [preview page](#appearance-and-email-preview), if it has one. For
-    a scheduled broadcast, it shows the email as it was approved. A sent one links to Resend instead.
-  - **Send test** sends the real email to one address. Its unsubscribe link is replaced with a note, because
-    Resend only creates those links for broadcasts.
+  - **Preview and test** opens the last saved version on the site's [preview page](#appearance-and-email-preview), where
+    a button sends it to your own address. For a scheduled broadcast, it shows the email as it was approved. A sent one
+    links to Resend instead. In a test, the unsubscribe link is replaced with a note, because Resend only creates those
+    links for broadcasts.
+  - **Send test** is only there on a site without the preview page, and sends the email to one address.
   - **Schedule broadcast**, on a scheduled entry, sends the email when the entry publishes. **Unschedule** takes
     it off again.
   - **Send broadcast now**, on a published entry, sends it straight away.
@@ -145,8 +148,8 @@ choice there only helps new emails. Scheduled broadcasts are sent by the plugin,
   EmDash can resize pictures, emails load JPG, PNG and WebP at 1,200 pixels wide instead of the original.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them. A resized WebP is
   sent as PNG, so it does show.
-- Each person can send one test email every 30 seconds, and 20 in 24 hours. **Send test** and the button on the
-  preview page share that limit. Broadcasts do not count.
+- Each person can send one test email every 30 seconds, and 20 in 24 hours. The button on the preview page and
+  **Send test** share that limit. Broadcasts do not count.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
 - The preview shows the email as a modern app would. Email apps differ, so send a test before a broadcast goes out.
 - Only users with publish rights can use the panel; only admins can change settings.

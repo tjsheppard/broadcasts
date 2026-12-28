@@ -207,9 +207,13 @@ async function saveDelivery(ctx: PluginContext, slug: string, values: Record<str
         const { segment, topic } = values;
         if (segment !== NONE_VALUE && !lists.segments.some((s) => s.id === segment)) return fail("That segment no longer exists.");
         if (topic !== NONE_VALUE && !lists.topics.some((t) => t.id === topic)) return fail("That topic no longer exists.");
+        const lockSegment = values.lock_segment === true;
+        if (lockSegment && segment === NONE_VALUE) return fail("Choose the segment to lock.");
         audience = {
             ...(segment !== NONE_VALUE ? { segmentId: segment } : {}),
             ...(topic !== NONE_VALUE ? { topicId: topic } : {}),
+            ...(lockSegment ? { lockSegment } : {}),
+            ...(values.lock_topic === true ? { lockTopic: true } : {}),
         };
     }
 

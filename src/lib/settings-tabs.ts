@@ -92,25 +92,28 @@ function senderRow(settings: Settings): Block {
 
 /** Who the emails of a collection come from and go to. */
 function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists: AudienceLists | null): Block {
-    const select = (actionId: string, label: string, items: Array<{ id: string; name: string }>, saved: string | undefined) => ({
+    const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved: string | undefined) => ({
         type: "select" as const,
         action_id: actionId,
         label,
-        options: [{ label: "No default", value: NONE_VALUE }, ...items.map((item) => ({ label: item.name, value: item.id }))],
+        options: [{ label: none, value: NONE_VALUE }, ...items.map((item) => ({ label: item.name, value: item.id }))],
         initial_value: saved && items.some((item) => item.id === saved) ? saved : NONE_VALUE,
     });
     const sender = settings.senders[collection.slug];
     const audience = settings.audiences[collection.slug];
     return row(
         "Who it is from and to",
-        "Leave From and Reply-to empty to use the ones in the Sending tab. Editors can change the segment and topic for each entry.",
+        "Leave From and Reply-to empty to use the ones in the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
         form(`delivery:${collection.slug}`, `${DELIVERY_ACTION}${collection.slug}`, `Save ${collection.label} sender and audience`, [
             { type: "text_input", action_id: "collection_from", label: "From (optional)", placeholder: settings.fromAddress, initial_value: sender?.fromAddress ?? "" },
             { type: "text_input", action_id: "collection_reply_to", label: "Reply-to (optional)", placeholder: settings.replyTo, initial_value: sender?.replyTo ?? "" },
             ...(lists
                 ? [
-                      select("segment", "Default segment (optional)", lists.segments, audience?.segmentId),
-                      select("topic", "Default topic (optional)", lists.topics, audience?.topicId),
+                      select("segment", "Default segment (optional)", "No default", lists.segments, audience?.segmentId),
+                      { type: "toggle" as const, action_id: "lock_segment", label: "Lock this segment", initial_value: audience?.lockSegment === true },
+                      // Locked like this, the emails of the collection never have a topic.
+                      select("topic", "Default topic (optional)", "No topic", lists.topics, audience?.topicId),
+                      { type: "toggle" as const, action_id: "lock_topic", label: "Lock this topic", initial_value: audience?.lockTopic === true },
                   ]
                 : []),
         ]),

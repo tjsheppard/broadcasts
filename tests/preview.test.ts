@@ -760,7 +760,7 @@ describe("preview page setting", () => {
 		expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([340, 64]);
 	});
 
-	it("links to the entry from every state of the panel until it is sent", async () => {
+	it("links to the entry from the panel once its choices are saved, until it is sent", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
 		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
 		const id = await createEntry();
@@ -773,8 +773,8 @@ describe("preview page setting", () => {
 				entry: id,
 			});
 		};
-		// Edit, as no segment is chosen yet.
-		expectLink(await host.admin.loadEditorPanel(PANEL, "posts", id));
+		// Edit, as no segment is chosen yet. There is nothing to test before there is.
+		expect(previewLinks(await host.admin.loadEditorPanel(PANEL, "posts", id))).toEqual([]);
 		const values = { segment: SEGMENT_ID, topic: "__none__", subject: "", preheader: "" };
 		expectLink(await host.admin.submitEditorPanel(PANEL, "posts", id, "save", values));
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
