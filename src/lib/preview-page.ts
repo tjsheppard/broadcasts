@@ -31,6 +31,15 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
 /** The plugin version that last changed the page. */
 export const PAGE_VERSION = PAGE_CHANGES[PAGE_CHANGES.length - 1].version;
 
+/** Whether a page of this version can say which one it is without anyone opening it, which older copies cannot. */
+export const answersChecks = (version: string) => Boolean(version) && !isOlder(version, "0.24.0");
+
+/** What clears the message once a newer page is deployed. */
+export const afterDeploy = (settings: Settings) =>
+    answersChecks(settings.previewPageVersion)
+        ? "Once it is deployed, reload this page and press Check again."
+        : "Once it is deployed, open the preview page once from the Appearance tab.";
+
 /** Copies of the page made up to 0.14.0 count from 1 instead of naming the plugin version. */
 const OLD_NUMBERS = [FIRST_PAGE, "0.9.0", "0.12.0", "0.14.0"];
 

@@ -7,7 +7,7 @@ import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, keepEarlier } from "./pictures.js";
 import { prepare } from "./prepare.js";
-import { about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { answersChecks, about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings, senderFor } from "./settings.js";
@@ -108,12 +108,13 @@ const CHECK_KEY = "state:page-check";
 const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
 
 /**
- * A plugin cannot see the pages of its site, so while the page may be out of date the settings show it as a picture. A page
- * from 0.24.0 on sends the browser on to `handlePageCheck` with its version, and nobody has to open it for that.
+ * A plugin cannot see the pages of its site, so while the page is out of date the settings show it as a picture. A page
+ * from 0.24.0 on sends the browser on to `handlePageCheck` with its version, and nobody has to open it for that. An older
+ * page would show as a broken picture, so only a copy known to answer is asked.
  */
-export async function pageCheck(ctx: PluginContext, settings: Settings): Promise<Block[]> {
+export async function pageCheck(ctx: PluginContext, settings: Settings, latest = PAGE_VERSION): Promise<Block[]> {
     const version = settings.previewPageVersion;
-    if (!settings.previewPath || (version && !isOlder(version, PAGE_VERSION))) return [];
+    if (!settings.previewPath || !answersChecks(version) || !isOlder(version, latest)) return [];
     let secret = await ctx.kv.get<string>(CHECK_KEY);
     if (!secret) {
         secret = crypto.randomUUID();

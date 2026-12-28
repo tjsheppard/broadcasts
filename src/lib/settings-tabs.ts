@@ -5,7 +5,7 @@ import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES } from "./fields.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
-import { pageUpdate, previewGuideUrl } from "./preview-page.js";
+import { afterDeploy, pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
@@ -109,7 +109,7 @@ function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists
             { type: "text_input", action_id: "collection_reply_to", label: "Reply-to (optional)", placeholder: settings.replyTo, initial_value: sender?.replyTo ?? "" },
             ...(lists
                 ? [
-                      select("segment", "Default segment (optional)", "No default", lists.segments, audience?.segmentId),
+                      select("segment", "Default segment (optional)", "Editor chooses each time", lists.segments, audience?.segmentId),
                       { type: "toggle" as const, action_id: "lock_segment", label: "Lock this segment", initial_value: audience?.lockSegment === true },
                       // Locked like this, the emails of the collection never have a topic.
                       select("topic", "Default topic (optional)", "No topic", lists.topics, audience?.topicId),
@@ -290,7 +290,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
             ? [
                   row(
                       update.title,
-                      `${update.text} Once it is deployed, reload this page and press Check again.`,
+                      `${update.text} ${afterDeploy(settings)}`,
                       siteTask(
                           "Finish it with your AI assistant",
                           "Copy this into your AI assistant, with your site's project open.",

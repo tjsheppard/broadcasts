@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import type { PluginContext } from "emdash/plugin";
-import { previewPath } from "../src/lib/preview";
+import { pageCheck, previewPath } from "../src/lib/preview";
 import { isOlder, PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
 import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { countTestEmail } from "../src/lib/send-limit";
@@ -835,10 +835,23 @@ describe("version of the preview page", () => {
 	it("learns from the page that it was replaced, without anyone opening it, and only with the secret", async () => {
 		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: "0.23.0" } });
 		const load = async () => (await host.admin.loadPage("/overview")).blocks;
-		const picture = (await load()).find((block) => block.type === "image") as { url: string; alt: string };
+		// A page from before 0.24.0 cannot answer, and asking it would leave a broken picture.
+		expect((await load()).some((block) => block.type === "image")).toBe(false);
+		expect(JSON.stringify(await load())).toContain("open the preview page once");
+		// The next change of the page is the first that a copy from 0.24.0 can be asked about.
+		const kv = new Map<string, unknown>();
+		const ctx = { plugin: { id: "test" }, kv: { get: async (key: string) => kv.get(key) ?? null, set: async (key: string, value: unknown) => void kv.set(key, value) } } as unknown as PluginContext;
+		const check = (previewPageVersion: string) => pageCheck(ctx, { previewPath: PATH, previewPageVersion } as Settings, "99.0.0");
+		expect(await check("")).toEqual([]);
+		expect(await check("0.23.0")).toEqual([]);
+		expect(await check("99.0.0")).toEqual([]);
+		const [picture] = (await check("0.24.0")) as Array<{ url: string }>;
 		const asked = new URL(picture.url, "https://example.com");
 		expect(asked.pathname).toBe(PATH);
-		expect(asked.searchParams.get("plugin")).toBeTruthy();
+		expect(asked.searchParams.get("plugin")).toBe("test");
+		// The secret the fake above made, stored where the route looks for it.
+		await host.fixtures.plugin.kv("state:page-check", asked.searchParams.get("check")!);
+
 		// What a page from 0.24.0 on sends the browser to.
 		const answer = (check: string) =>
 			host.actions.routes.request("page-check", { method: "GET", url: `https://example.com/?${new URLSearchParams({ check, page: PAGE_VERSION })}` });

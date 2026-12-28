@@ -5,7 +5,7 @@ import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, toEntry, OPTIONAL_ROLES, ROLE_LABELS } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
-import { pageUpdate } from "./preview-page.js";
+import { afterDeploy, pageUpdate } from "./preview-page.js";
 import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath, pageCheck } from "./preview.js";
 import { describeError } from "./providers/provider.js";
@@ -127,7 +127,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         ...(problem ? [problem] : []),
         ...(update
             ? [
-                  banner("Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. Once it is deployed, reload this page and press Check again. Until then, everything keeps working as before.", "alert", update.title),
+                  banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${afterDeploy(settings)} Until then, everything keeps working as before.`, "alert", update.title),
                   { type: "actions" as const, elements: [{ type: "button" as const, action_id: "refresh", label: "Check again", style: "secondary" as const }] },
               ]
             : []),

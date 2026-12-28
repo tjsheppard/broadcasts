@@ -76,7 +76,7 @@ If you were asked to update the page, follow these rules:
 3. Replace the whole file with [`email-preview.astro`](./email-preview.astro) from the same version as this guide, and keep the name and place of the site's file. Do not merge the two by hand.
 4. If the site owner had made changes of their own, list them and ask whether to make them again in the new file.
 5. Follow rules 5 to 8 below.
-6. Finish by telling the site owner to deploy, and then to reload **Resend Broadcasts** in EmDash and press **Check again**.
+6. Finish by telling the site owner to deploy, and then to reload **Resend Broadcasts** in EmDash and press **Check again**. If the message is still there, they open the preview page once from the **Appearance** tab.
 
 If you were asked to set this page up, follow these rules:
 
