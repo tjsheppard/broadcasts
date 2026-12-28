@@ -1,8 +1,10 @@
 # resend-broadcasts
 
-A sandboxed plugin for [EmDash CMS](https://emdashcms.com). It emails an entry to a
+Email marketing for your entries: review each email, then send it on publish. Works with Resend. Not made by Resend.
+
+This is a sandboxed plugin for [EmDash CMS](https://emdashcms.com). It emails an entry to a
 [Resend](https://resend.com) segment when the entry publishes, but only after an editor has
-reviewed and approved the exact email. Unofficial; not affiliated with Resend.
+reviewed and approved the exact email.
 
 ## Setup
 

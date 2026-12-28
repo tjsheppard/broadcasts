@@ -5,7 +5,7 @@
 	"publisher": "did:plc:x2sbncxr6zmsqe3d7wfrvla4", // shepp.dev
 
 	"name": "Resend Broadcasts",
-	"description": "Send an approved email to a Resend segment when an entry is published. Unofficial; not affiliated with Resend.",
+	"description": "Email marketing for your entries: review each email, then send it on publish. Works with Resend. Not made by Resend.",
 
 	"license": "MIT",
 	"repo": "https://github.com/tjsheppard/resend-broadcasts",
