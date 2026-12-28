@@ -122,9 +122,9 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     }
     const admin = isAdmin(routeCtx.user);
     const shown = await show(ctx, settings, query, admin, version);
-    if ("problem" in shown) return { ...shown, about: about(ctx, version) };
+    if ("problem" in shown) return { ...shown, about: about(ctx, version, admin) };
     const { preview } = shown;
-    preview.about = about(ctx, version);
+    preview.about = about(ctx, version, admin);
     preview.icon ??= settings.iconUrl;
     preview.sendTo = routeCtx.user?.email;
 
@@ -132,7 +132,7 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
     const update = admin ? pageUpdate(ctx, settings) : null;
     if (!update) return preview;
     // The first version of the page only knows how to show a note.
-    if (version === FIRST_PAGE) return { ...preview, note: `${update.title}: see the Appearance tab of Resend Broadcasts. ${preview.note}` };
+    if (version === FIRST_PAGE) return { ...preview, note: `${update.title}. See the Appearance tab of Resend Broadcasts. ${preview.note}` };
     return { ...preview, update };
 }
 

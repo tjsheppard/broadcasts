@@ -28,7 +28,7 @@ interface Preview {
 	icon?: string;
 	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
-	about?: { name: string; version: string; newerPage: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
+	about?: { name: string; version: string; newerPage?: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -150,10 +150,16 @@ describe("email preview", () => {
 		expect(shown.about?.links.map((link) => link.url)).toEqual([page, code, reportUrl]);
 		const report = new URL(reportUrl);
 		expect(report.pathname).toBe("/tjsheppard/resend-broadcasts/issues/new");
-		expect(report.searchParams.get("body")).toContain(`Plugin version: ${shown.about?.version}\nPreview page version: 0.15.0`);
-		expect(shown.about?.newerPage).toBe(PAGE_VERSION);
+		expect(report.searchParams.get("body")).toContain(`Version: ${shown.about?.version} (preview page from 0.15.0)`);
+		// Only administrators can replace the page.
+		expect(shown.about).not.toHaveProperty("newerPage");
+		const admin = await user("admin");
+		const asAdmin = async (page: string) => (await preview({ collection: "posts", entry: "nope", page }, admin)).about!;
+		expect((await asAdmin("0.15.0")).newerPage).toBe(PAGE_VERSION);
 		for (const page of [PAGE_VERSION, "99.0.0"]) {
-			expect((await preview({ collection: "posts", entry: "nope", page }, editor)).about?.newerPage, page).toBe("");
+			const current = await asAdmin(page);
+			expect(current.newerPage, page).toBe("");
+			expect(new URL(current.report).searchParams.get("body")).not.toContain("preview page");
 		}
 		// It is posted in public, so it must not name the site.
 		expect(report.href).not.toContain("example.com");
@@ -500,7 +506,7 @@ describe("preview page setting", () => {
 });
 
 describe("version of the preview page", () => {
-	const TITLE = "Your email preview page has an update";
+	const TITLE = ": one step left";
 	const appearance = async () => JSON.stringify(await host.admin.loadPage("/overview"));
 
 	it("tells administrators about a newer page, on the page and in Appearance, until they open the new one", async () => {
@@ -512,8 +518,11 @@ describe("version of the preview page", () => {
 		// The first version of the page says no number, and can only show a note.
 		const old = await preview({}, admin);
 		expect(old.update).toBeUndefined();
-		expect(old.note).toContain(`${TITLE}: see the Appearance tab`);
+		expect(old.note).toContain(`${TITLE}. See the Appearance tab`);
 		const tab = await appearance();
+		// Above the tabs, so it is there whichever one is open.
+		const { blocks } = await host.admin.loadPage("/overview");
+		expect(blocks.find((block) => block.type === "banner")?.title).toContain(TITLE);
 		expect(tab).toContain(TITLE);
 		expect(tab).toContain(`Update the email preview page (${PATH})`);
 		expect(tab).toContain("examples/email-preview.md#update-the-page");
@@ -526,10 +535,9 @@ describe("version of the preview page", () => {
 
 	it("still knows pages that count from 1, and what an older plugin stored about them", async () => {
 		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: 4 } });
-		expect(await appearance()).toContain("from version 0.14.0 of the plugin");
 		const admin = await user("admin");
-		expect((await preview({ page: "4" }, admin)).update?.text).toContain("from version 0.14.0");
-		expect((await preview({ page: "3" }, admin)).update?.text).toContain("from version 0.12.0");
+		expect((await preview({ page: "4" }, admin)).update?.text).not.toContain("sends the email you are looking at");
+		expect((await preview({ page: "3" }, admin)).update?.text).toContain("sends the email you are looking at");
 		expect(await host.inspect.setting("previewPageVersion")).toBe("0.12.0");
 	});
 
@@ -554,12 +562,13 @@ describe("message about a newer page", () => {
 	const ctx = { plugin: { version: "9.9.9" } } as PluginContext;
 	const update = (previewPageVersion: string) => pageUpdate(ctx, { previewPath: PATH, previewPageVersion } as Settings);
 
-	it("only shows for older pages, names plugin versions, and links to the guide of the installed plugin", () => {
+	it("only shows for older pages, names the installed version, and links to the guide of the installed plugin", () => {
 		for (const version of ["", PAGE_VERSION, "99.0.0"]) expect(update(version), version).toBeNull();
 		expect(update("0.8.0")?.prompt).toContain("resend-broadcasts%409.9.9/examples/email-preview.md");
-		const { text } = update("0.12.0")!;
-		expect(text).toContain("from version 0.12.0 of the plugin");
-		expect(text).toContain(`came with ${PAGE_VERSION}`);
+		const { title, text } = update("0.12.0")!;
+		expect(title).toBe("Version 9.9.9: one step left");
+		// A second number would look like a second thing to keep up to date.
+		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
 		// Only what is new since then.
 		expect(text).toContain("sends the email you are looking at");
 		expect(text).not.toContain("media library");

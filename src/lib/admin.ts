@@ -6,6 +6,7 @@ import { FIELD_ROLES, toEntry } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
 import { describeResendError } from "./resend.js";
+import { pageUpdate } from "./preview-page.js";
 import { previewLink, previewPath } from "./preview.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
@@ -111,11 +112,15 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     });
     const rows = Math.floor((MAX_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
     const overview = await overviewBlocks(ctx, settings, { isAdmin, rows: Math.min(Math.max(rows, MIN_ROWS), 15), sentCursor });
+    const update = pageUpdate(ctx, settings);
     // Opens on whatever is left to set up.
     const firstTab = !settings.fromAddress ? 1 : settings.enabledCollections.length === 0 ? 2 : 0;
     return [
         ...header,
         ...(problem ? [problem] : []),
+        ...(update
+            ? [banner("To finish the update, replace the email preview page of your site. The Appearance tab has the steps. Until then, everything keeps working as before.", "alert", update.title)]
+            : []),
         {
             type: "tab",
             // Keeps the open tab open when a banner appears or goes above it.

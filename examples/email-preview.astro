@@ -1,8 +1,8 @@
 ---
 // Email preview page for the Resend Broadcasts plugin for EmDash.
 // Copy this file into src/pages/ as it is. There is nothing to edit. The plugin decides what it shows, so changes to
-// your emails appear here without copying it again. When there is a newer version of this page, it tells administrators.
-// PAGE_VERSION below is the plugin version that last changed this page, so it can be lower than the one you have installed.
+// your emails appear here without copying it again. When an update does need a new copy, it tells administrators.
+// PAGE_VERSION below is only how the plugin recognises this copy. It is not a version to keep up to date yourself.
 // Guide: https://github.com/tjsheppard/resend-broadcasts/blob/main/examples/email-preview.md
 
 // Keeps the page out of search engines and caches. It holds nothing private itself: emails need an EmDash login.
@@ -90,7 +90,7 @@ const views = [
 						</svg>
 						<span>Copy for an AI assistant</span>
 					</button>
-					<a id="update-guide" class="plain" target="_blank" rel="noopener">Update it yourself</a>
+					<a id="update-guide" class="plain" target="_blank" rel="noopener">Finish it yourself</a>
 				</div>
 			</div>
 			<code id="update-prompt"></code>
@@ -142,19 +142,15 @@ const views = [
 				<img id="logo" alt="" hidden />
 				<a id="product" target="_blank" rel="noopener">Resend Broadcasts</a>
 			</p>
-			{
-				[{ name: "Plugin", id: "plugin" }, { name: "Preview", id: "page" }].map(({ name, id }) => (
-					<p>
-						<span>{name} <span id={`${id}-version`}></span></span>
-						<span id={`${id}-status`} class="status" hidden>
-							<svg viewBox="0 0 256 256" aria-hidden="true">
-								<path d={icons.check} />
-							</svg>
-							<span></span>
-						</span>
-					</p>
-				))
-			}
+			<p>
+				<span id="version"></span>
+				<span id="version-status" hidden>
+					<svg viewBox="0 0 256 256" aria-hidden="true">
+						<path d={icons.check} />
+					</svg>
+					<span></span>
+				</span>
+			</p>
 			<a id="report" target="_blank" rel="noopener">
 				<svg viewBox="0 0 256 256" aria-hidden="true">
 					<path d={icons.bug} />
@@ -203,7 +199,7 @@ const views = [
 
 		<script>
 			/** The plugin version that last changed this file. The plugin says so when it comes with a newer one. */
-			const PAGE_VERSION = "0.20.0";
+			const PAGE_VERSION = "0.21.0";
 
 			interface Option {
 				label: string;
@@ -249,7 +245,7 @@ const views = [
 				/** The address of the reader's EmDash account. The plugin sends to no other. */
 				sendTo?: string;
 				update?: { title: string; text: string; prompt: string; guide: string };
-				/** The installed plugin. Its version can be higher than the one of this page, so it says if there is a newer page. */
+				/** The installed plugin. `newerPage` is set while this page is still to be replaced, and only administrators get it. */
 				about?: { name: string; logo?: string; version: string; newerPage?: string; page: string; code: string; report: string };
 			}
 
@@ -689,21 +685,26 @@ const views = [
 				find<HTMLAnchorElement>("update-guide").href = update.guide;
 			}
 
-			/** Next to a version: a tick when it is the newest one, or else the number of the newest one. Nothing when that is not known. */
-			function drawStatus(id: string, newer: string | undefined) {
-				const status = find(id);
-				status.hidden = newer === undefined;
-				status.toggleAttribute("data-newer", Boolean(newer));
-				status.querySelector("span")!.textContent = newer ? `${newer} available` : "Up to date";
+			/** The newest version of the plugin, or empty when that is the installed one. */
+			let newerPlugin: string | undefined;
+
+			/** Whether there is something to do: finish this update, install the next one, or nothing. Says nothing when that is not known. */
+			function drawStatus(newerPage: string | undefined) {
+				const status = find("version-status");
+				const todo = newerPage ? "One step left" : newerPlugin && `${newerPlugin} available`;
+				status.hidden = newerPage === undefined || todo === undefined;
+				status.toggleAttribute("data-todo", Boolean(todo));
+				status.querySelector("span")!.textContent = todo || "Up to date";
 			}
 
 			/** Only EmDash knows whether there is a newer plugin. It does not for a plugin that was not installed from the registry. */
-			async function checkPlugin() {
+			async function checkPlugin(newerPage: string | undefined) {
 				const id = new URLSearchParams(location.search).get("plugin");
 				try {
 					const { items } = await list<{ pluginId: string; latest: string; hasUpdate: boolean }>("admin/plugins/updates");
 					const found = items.find((item) => item.pluginId === id);
-					drawStatus("plugin-status", found && (found.hasUpdate ? found.latest : ""));
+					newerPlugin = found && (found.hasUpdate ? found.latest : "");
+					drawStatus(newerPage);
 				} catch (error) {
 					console.warn(error);
 				}
@@ -713,12 +714,11 @@ const views = [
 			function drawAbout(about: Preview["about"]) {
 				// An older version of the plugin does not say all of this.
 				if (!about?.page) return;
-				if (find("about").hidden) void checkPlugin();
+				if (find("about").hidden && about.newerPage !== undefined) void checkPlugin(about.newerPage);
 				find("about").hidden = false;
 				find("product").textContent = about.name;
-				find("plugin-version").textContent = about.version;
-				find("page-version").textContent = PAGE_VERSION;
-				drawStatus("page-status", about.newerPage);
+				find("version").textContent = `Version ${about.version}`;
+				drawStatus(about.newerPage);
 				for (const [id, url] of Object.entries({ product: about.page, code: about.code, report: about.report })) find<HTMLAnchorElement>(id).href = url;
 				if (!about.logo || !find("logo").hidden) return;
 				find<HTMLImageElement>("logo").src = about.logo;
@@ -1317,14 +1317,14 @@ const views = [
 				left: 10px;
 				display: grid;
 				gap: 5px;
-				/* What is left next to the email and the choices. A status goes under its version when they do not fit side by side. */
+				/* What is left next to the email and the choices. The status goes under the version when they do not fit side by side. */
 				max-width: calc((100vw - 296px - 722px) / 2 - 12px);
 				color: var(--muted);
 				font-size: 12px;
 			}
 			#about p,
 			#about > a,
-			.status {
+			#version-status {
 				display: flex;
 				align-items: center;
 				gap: 5px;
@@ -1343,11 +1343,11 @@ const views = [
 				text-underline-offset: 3px;
 			}
 			#product,
-			.status[data-newer] {
+			#version-status[data-todo] {
 				color: var(--text) !important;
 				font-weight: 600;
 			}
-			.status[data-newer] svg {
+			#version-status[data-todo] svg {
 				display: none;
 			}
 			#logo {
@@ -1359,7 +1359,7 @@ const views = [
 				width: 15px;
 				height: 15px;
 			}
-			#about .status svg {
+			#version-status svg {
 				width: 12px;
 				height: 12px;
 			}

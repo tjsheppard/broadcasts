@@ -10,7 +10,7 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** The page of PAGE_VERSION. Site owners only hear about a change to the page when that version goes up. */
-const PAGE_HASH = "73dbad7b7995c0d25913c3ee63dda6c83730a64d3b846cf96f68373c6edecbda";
+const PAGE_HASH = "53e4be006bb47eb11e4005def0c643a4a189bc6317f4ccdc12e72408440ad800";
 
 it("names the plugin version that last changed the preview page", async () => {
     expect(page).toContain(`const PAGE_VERSION = "${PAGE_VERSION}";`);
@@ -19,6 +19,7 @@ it("names the plugin version that last changed the preview page", async () => {
         "The page changed. Unless PAGE_VERSION is not released yet, set it to the version of the next release in the page, in src/lib/preview-page.ts and in the guide. Then update PAGE_HASH.",
     ).toBe(PAGE_HASH);
     expect(isOlder(JSON.parse(manifest).version, PAGE_VERSION), "PAGE_VERSION is higher than the version of the plugin.").toBe(false);
+    expect(PAGE_VERSION, "Only a version that ends in .0 can have a step left.").toMatch(/\.0$/);
 });
 
 it("keeps the page out of search engines", () => {

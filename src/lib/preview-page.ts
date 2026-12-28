@@ -6,8 +6,11 @@ export const FIRST_PAGE = "0.8.0";
 
 /**
  * The plugin versions that changed examples/email-preview.astro, oldest first. Site owners keep their own copy of that page,
- * which says the version it is from when it asks for an email. A change to the page needs an entry here with the version it
- * will be released in, and the same version in the page. tests/preview-page.test.ts checks that.
+ * which says the version it is from when it asks for an email. That is only for telling whether replacing the page is the
+ * one step left of an update. People only see the version of the plugin.
+ *
+ * A change to the page needs an entry here with the version it will be released in, and the same version in the page. That
+ * is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
  */
 const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.9.0", change: "A cleaner design, with every colour, font and corner shown next to its name. The page also tells you when there is a newer version of it." },
@@ -18,6 +21,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.18.0", change: "The buttons to save and to send yourself the email are at the top of the page, always in sight." },
     { version: "0.18.1", change: "The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll, and the top of the page has the name of the plugin and says what the page is for." },
     { version: "0.20.0", change: "A way back to EmDash at the top, a Discard button when you have changes, and one place in the corner that says whether the plugin and this page are up to date." },
+    { version: "0.21.0", change: "One version number in the corner, which also says when an update has a step left." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -51,8 +55,8 @@ export interface About {
     /** The address of a square picture, also as `data:`. The page shows it next to the name once there is one. */
     logo?: string;
     version: string;
-    /** The version of the newest page, or empty when the reader's copy is that one. */
-    newerPage: string;
+    /** Set while replacing the page is still to do, and empty when it is done. Editors cannot do it, so they do not get this. */
+    newerPage?: string;
     page: string;
     code: string;
     report: string;
@@ -60,15 +64,16 @@ export interface About {
     links: Array<{ label: string; url: string }>;
 }
 
-/** The installed version and where to read more. A report starts with both versions filled in, and nothing about the site. */
-export function about(ctx: PluginContext, page: string): About {
+/** The installed version and where to read more. A report starts with the version filled in, and nothing about the site. */
+export function about(ctx: PluginContext, page: string, admin: boolean): About {
     const { version } = ctx.plugin;
-    const body = new URLSearchParams({ body: `What went wrong?\n\n\n\nPlugin version: ${version}\nPreview page version: ${page}` });
+    const old = isOlder(page, PAGE_VERSION);
+    const body = new URLSearchParams({ body: `What went wrong?\n\n\n\nVersion: ${version}${old ? ` (preview page from ${page})` : ""}` });
     const report = `${REPO}/issues/new?${body}`;
     return {
         name: "Resend Broadcasts",
         version,
-        newerPage: isOlder(page, PAGE_VERSION) ? PAGE_VERSION : "",
+        ...(admin ? { newerPage: old ? PAGE_VERSION : "" } : {}),
         page: LISTING,
         code: REPO,
         report,
@@ -89,16 +94,16 @@ export interface PageUpdate {
     guide: string;
 }
 
-/** What to tell an administrator whose copy of the page is old, or null when it is not, or was never opened. */
+/** The step that is left of an update for an administrator whose copy of the page is old, or null when it is not, or was never opened. */
 export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate | null {
     const version = settings.previewPageVersion;
     if (!version || !isOlder(version, PAGE_VERSION)) return null;
     const changes = PAGE_CHANGES.filter((item) => isOlder(version, item.version)).map((item) => item.change);
     const guide = previewGuideUrl(ctx);
     return {
-        title: "Your email preview page has an update",
-        text: `Your copy of the page is from version ${version} of the plugin. A newer one came with ${PAGE_VERSION}. New: ${changes.join(" ")}`,
-        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Resend Broadcasts plugin in this EmDash site to the one from version ${PAGE_VERSION} of the plugin, following "Update the page" in ${guide}`,
+        title: `Version ${ctx.plugin.version}: one step left`,
+        text: `The plugin is updated. To finish, replace the email preview page of your site with the new one. Until then, everything keeps working as before. New on the page: ${changes.join(" ")}`,
+        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Resend Broadcasts plugin in this EmDash site, following "Update the page" in ${guide}`,
         guide: `${guide}#update-the-page`,
     };
 }

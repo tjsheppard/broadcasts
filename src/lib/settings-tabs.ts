@@ -207,7 +207,7 @@ function design(ctx: PluginContext, settings: Settings): Block[] {
 
 /**
  * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
- * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when it is out of date.
+ * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when an update has a step left.
  */
 function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): Block[] {
     const guide = previewGuideUrl(ctx);
@@ -229,6 +229,21 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): 
     }
     const update = pageUpdate(ctx, settings);
     return [
+        ...(update
+            ? [
+                  row(
+                      update.title,
+                      `${update.text} Once it is deployed, open the page and this message goes away.`,
+                      siteTask(
+                          "Finish it with an AI assistant",
+                          "Copy this into an assistant that can open your site's project.",
+                          update.prompt,
+                          "Finish it yourself",
+                          update.guide,
+                      ),
+                  ),
+              ]
+            : []),
         row(
             "Your email design",
             "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
@@ -244,21 +259,6 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): 
                 },
             ],
         ),
-        ...(update
-            ? [
-                  row(
-                      update.title,
-                      `${update.text} This message goes away once you open the updated page.`,
-                      siteTask(
-                          "Update it with an AI assistant",
-                          "Copy this into an assistant that can open your site's project.",
-                          update.prompt,
-                          "Update it yourself",
-                          update.guide,
-                      ),
-                  ),
-              ]
-            : []),
         row(
             "Page address",
             "Where the page is on this site. Clear it to turn the page and the previews of entries off. Your emails keep the look you saved.",

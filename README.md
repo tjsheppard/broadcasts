@@ -49,11 +49,13 @@ Editors use the same page to see an entry as an email in one click. Both can swi
 and dark mode. A button sends what is on the page to the address of your own EmDash account, and to no other. The sample's
 placeholder pictures load from placehold.co.
 
-Your copy says which plugin version it is from, so when a plugin update comes with a newer page, administrators see that on
-the page and in **Appearance**, with a prompt and steps to update it. The page is kept out of search engines, and the guide
-shows how to put it behind Cloudflare Access as well. **Back to EmDash** at the top
-closes the page, and warns you when you have changes that are not saved. The corner says whether the plugin and your copy of
-the page are up to date, with links to the plugin's page, GitHub and a new issue with the version numbers filled in.
+Most plugin updates are done once you install them in EmDash. Some have one step left, which is to replace this page with a
+new copy. Administrators then see **One step left** in **Resend Broadcasts** and on the page, with a prompt and steps to
+finish it. Everything keeps working until then. Only updates that end in .0, such as 0.21.0, can have that step.
+
+The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
+EmDash** at the top closes the page, and warns you when you have changes that are not saved. The corner has the version,
+whether it is up to date, and links to the plugin's page, GitHub and a new issue with the version filled in.
 
 ## Workflow
 
@@ -162,7 +164,8 @@ creates one shared workflow at the Git repository root.
 `version` in `package.json` is the only one; the build copies it into the plugin. Bump major for
 breaking changes, minor for new features and patch for fixes.
 
-The [preview page](examples/email-preview.astro) uses the same numbers. When you change it, set `PAGE_VERSION` to the version
+People only see this version. A change to the [preview page](examples/email-preview.astro) gives an update one step left, so
+it always goes in a version that ends in .0. When you change it, set `PAGE_VERSION` to the version
 you will release it in, in the page and in `src/lib/preview-page.ts`, and add a row to the guide. Leave it alone otherwise, as
 site owners are asked to replace their copy when it goes up.
 

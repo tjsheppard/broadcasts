@@ -36,18 +36,20 @@ Access only guards the addresses you add. If the site also answers on a `workers
 
 ## Update the page
 
-Most updates of the plugin need nothing here, because the plugin decides what the page shows. When the page itself has a newer version, administrators see a message on it, and in **Resend Broadcasts → Appearance**. Your old copy keeps working until you update it.
+Most updates of the plugin are done once you install them in EmDash. Some have one step left, which is to replace this page with a new copy. Administrators then see **One step left** in **Resend Broadcasts** and on the page itself. Everything keeps working until you have done it. Only updates that end in .0, such as 0.21.0, can have that step.
 
-The page has no version numbers of its own. `PAGE_VERSION` in the file is the version of the plugin that last changed the page, so it is often lower than the version you have installed. The corner of the page shows both versions, each with **Up to date** or the number of the newer one, so a lower number for the page is nothing to worry about when it says **Up to date**. EmDash looks up whether there is a newer plugin. For a plugin that was not installed from its registry it does not know, and the page only shows the version.
+There is one version number, the one of the plugin. The corner of the page shows it with **Up to date**, **One step left** or the number of a newer version. EmDash looks up whether there is a newer version. For a plugin that was not installed from its registry it does not know, and then the page only shows the version. Editors only see the version too, as they cannot update anything.
 
 1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
 2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
-4. Open the page once from **Preview email** or **Open appearance**. The message is gone.
+4. Open the page once from **Preview email** or **Open appearance**. The plugin then knows that the step is done, and the message is gone.
 
 If you changed something in your copy, make that change again in the new one.
 
-| Plugin version | What changed on the page |
+These are the updates that had this step:
+
+| Version | What changed on the page |
 | --- | --- |
 | [0.8.0](https://github.com/tjsheppard/resend-broadcasts/blob/resend-broadcasts%400.8.0/examples/email-preview.astro) | The page |
 | 0.9.0 | A cleaner design, a sample next to every brand choice, and a message when there is a newer version of the page |
@@ -58,6 +60,7 @@ If you changed something in your copy, make that change again in the new one.
 | 0.18.0 | The buttons to save and to send yourself the email are at the top, always in sight, and a message says how it went |
 | 0.18.1 | The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll. The top of the page has the name of the plugin and says what the page is for |
 | 0.20.0 | A way back to EmDash at the top, and a button that discards your changes when there are any. The name of the plugin moved to the corner, which now says whether the plugin and the page are up to date |
+| 0.21.0 | One version number in the corner, which also says when an update has a step left |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
@@ -66,7 +69,7 @@ Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 a
 If you were asked to update the page, follow these rules:
 
 1. Find the site's copy. It is usually `src/pages/email-preview.astro`, but the site owner may have renamed it. It starts with a comment that names the Resend Broadcasts plugin. If there is no copy, stop and ask.
-2. Compare it with the page of the version it came from. `PAGE_VERSION` in the file is that version of the plugin, or one of the older numbers explained under the table above. The tag in the repository is `resend-broadcasts@` followed by the plugin version. A difference in `PAGE_VERSION` itself, or in the comments about it, is not a change by the site owner. If you cannot tell which changes are the site owner's own, show them the differences and ask.
+2. Compare it with the page of the version it came from. `PAGE_VERSION` in the file is that version of the plugin, and can be lower than the installed one. It can also be one of the older numbers explained under the table above. The tag in the repository is `resend-broadcasts@` followed by the plugin version. A difference in `PAGE_VERSION` itself, or in the comments about it, is not a change by the site owner. If you cannot tell which changes are the site owner's own, show them the differences and ask.
 3. Replace the whole file with [`email-preview.astro`](./email-preview.astro) from the same version as this guide, and keep the name and place of the site's file. Do not merge the two by hand.
 4. If the site owner had made changes of their own, list them and ask whether to make them again in the new file.
 5. Follow rules 5 to 8 below.
