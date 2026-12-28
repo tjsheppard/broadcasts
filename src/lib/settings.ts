@@ -73,6 +73,9 @@ export function effectiveSiteUrl(ctx: PluginContext): string {
     return (ctx.site.url || "").replace(/\/+$/, "");
 }
 
+/** What the footer says when the site owner has not written a message. */
+export const defaultFooter = (ctx: PluginContext) => `You are receiving this email because you subscribed to ${ctx.site.name || "this site"}.`;
+
 export function clientFor(ctx: PluginContext, settings: Settings): ResendClient | null {
     return settings.apiKey ? createResendClient(http(ctx), settings.apiKey) : null;
 }

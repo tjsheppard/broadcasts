@@ -20,8 +20,8 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      be changed. **Entries have a web page** adds a link to the entry at the top and the end of its email. Turn it
      off for a collection whose entries only go out as email. A collection that is not **Routable** in EmDash never
      links to its entries, so it has no such switch.
-   - **Appearance**: opens the [page of your own site](#appearance-and-email-preview) where you set how your emails
-     look. Until your site has that page, the tab explains how to add it.
+   - **Appearance**: shows how your emails look now, and opens the [page of your own site](#appearance-and-email-preview)
+     where you change it. Until your site has that page, the tab explains how to add it.
    - **Advanced**: [clears the broadcasts or resets the settings](#starting-again).
 
    Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
@@ -51,8 +51,9 @@ placeholder pictures load from placehold.co.
 
 Your copy says which plugin version it is from, so when a plugin update comes with a newer page, administrators see that on
 the page and in **Appearance**, with a prompt and steps to update it. The page is kept out of search engines, and the guide
-shows how to put it behind Cloudflare Access as well. The name at the top of the page links to the plugin's page, and
-the corner has links to GitHub and to a new issue with the version numbers filled in.
+shows how to put it behind Cloudflare Access as well. **Back to EmDash** at the top
+closes the page, and warns you when you have changes that are not saved. The corner says whether the plugin and your copy of
+the page are up to date, with links to the plugin's page, GitHub and a new issue with the version numbers filled in.
 
 ## Workflow
 

@@ -28,7 +28,7 @@ interface Preview {
 	icon?: string;
 	sendTo?: string;
 	update?: { title: string; text: string; prompt: string; guide: string };
-	about?: { name: string; version: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
+	about?: { name: string; version: string; newerPage: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -151,6 +151,10 @@ describe("email preview", () => {
 		const report = new URL(reportUrl);
 		expect(report.pathname).toBe("/tjsheppard/resend-broadcasts/issues/new");
 		expect(report.searchParams.get("body")).toContain(`Plugin version: ${shown.about?.version}\nPreview page version: 0.15.0`);
+		expect(shown.about?.newerPage).toBe(PAGE_VERSION);
+		for (const page of [PAGE_VERSION, "99.0.0"]) {
+			expect((await preview({ collection: "posts", entry: "nope", page }, editor)).about?.newerPage, page).toBe("");
+		}
 		// It is posted in public, so it must not name the site.
 		expect(report.href).not.toContain("example.com");
 	});
@@ -449,6 +453,24 @@ describe("preview page setting", () => {
 		const off = await host.admin.submit("/overview", "save_preview_page", { preview_path: "" });
 		expect(previewLinks(off)).toEqual([]);
 		expect(JSON.stringify(off)).toContain("Set up the email preview page");
+	});
+
+	it("shows the design that is saved, next to the button that opens the page", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png" } });
+		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
+		const shown = await tab();
+		for (const value of ["Olive", "Teal", "Serif", "Large"]) expect(shown).toContain(`"value":"${value}"`);
+		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/logo.png"');
+		expect(shown).toContain('"text":"None"');
+		expect(shown).toContain("because you subscribed to Test.");
+
+		// EmDash refuses the whole page when it has a picture of another site.
+		await host.fixtures.plugin.setting("logoUrl", "https://cdn.example.com/old.png");
+		await host.fixtures.plugin.setting("footerText", "Our own words");
+		const changed = await tab();
+		expect(changed).not.toContain("cdn.example.com");
+		expect(changed).toContain('"text":"On another site"');
+		expect(changed).toContain("Our own words");
 	});
 
 	it("links to the entry from every state of the panel until it is sent", async () => {

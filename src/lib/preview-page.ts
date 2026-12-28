@@ -17,6 +17,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.16.0", change: "The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem." },
     { version: "0.18.0", change: "The buttons to save and to send yourself the email are at the top of the page, always in sight." },
     { version: "0.18.1", change: "The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll, and the top of the page has the name of the plugin and says what the page is for." },
+    { version: "0.20.0", change: "A way back to EmDash at the top, a Discard button when you have changes, and one place in the corner that says whether the plugin and this page are up to date." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -50,6 +51,8 @@ export interface About {
     /** The address of a square picture, also as `data:`. The page shows it next to the name once there is one. */
     logo?: string;
     version: string;
+    /** The version of the newest page, or empty when the reader's copy is that one. */
+    newerPage: string;
     page: string;
     code: string;
     report: string;
@@ -65,6 +68,7 @@ export function about(ctx: PluginContext, page: string): About {
     return {
         name: "Resend Broadcasts",
         version,
+        newerPage: isOlder(page, PAGE_VERSION) ? PAGE_VERSION : "",
         page: LISTING,
         code: REPO,
         report,

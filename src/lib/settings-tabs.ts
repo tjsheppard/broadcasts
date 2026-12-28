@@ -3,10 +3,11 @@ import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeResendError, type ResendClient } from "./resend.js";
-import { hasWebPage, loadAudience } from "./settings.js";
+import { defaultFooter, hasWebPage, isSitePath, loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { banner, countValues, divided, NONE_VALUE } from "./ui.js";
 
@@ -21,10 +22,10 @@ function form(id: string, actionId: string, label: string, fields: FormBlock["fi
 }
 
 /** One setting group: what it is for on the left, its form on the right. */
-function row(title: string, help: string, right: Block, below: Block[] = []): Block {
+function row(title: string, help: string, right: Block | Block[], below: Block[] = []): Block {
     return {
         type: "columns",
-        columns: [[{ type: "section", text: title }, { type: "context", text: help }, ...below], [right]],
+        columns: [[{ type: "section", text: title }, { type: "context", text: help }, ...below], [right].flat()],
     };
 }
 
@@ -175,9 +176,38 @@ const pathForm = (path: string, label: string): Block =>
         { type: "text_input", action_id: "preview_path", label: "Path of the page", placeholder: PAGE_PATH, initial_value: path },
     ]);
 
+/** The logo or icon. EmDash refuses to show a page with a picture of another site, which older versions of the plugin allowed. */
+const picture = (label: string, url: string): Block[] => [
+    { type: "context", text: label },
+    url && isSitePath(url) ? { type: "image", url, alt: `Your ${label.toLowerCase()}` } : { type: "section", text: url ? "On another site" : "None" },
+];
+
+/** What is saved, to look at without opening the page. */
+function design(ctx: PluginContext, settings: Settings): Block[] {
+    const field = (label: string, options: Array<{ label: string; value: string }>, value: string) => ({
+        label,
+        value: options.find((option) => option.value === value)?.label ?? value,
+    });
+    return [
+        // EmDash shows a picture as wide as its column, and the empty third one keeps an icon from getting big.
+        { type: "columns", columns: [picture("Logo", settings.logoUrl), picture("Icon", settings.iconUrl), []] },
+        {
+            type: "fields",
+            fields: [
+                field("Base colour", BASE_OPTIONS, settings.baseColor),
+                field("Accent colour", ACCENT_OPTIONS, settings.accentColor),
+                field("Font", FONT_OPTIONS, settings.font),
+                field("Corner radius", RADIUS_OPTIONS, settings.radius),
+            ],
+        },
+        { type: "context", text: "Footer message" },
+        { type: "section", text: settings.footerText || defaultFooter(ctx) },
+    ];
+}
+
 /**
  * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
- * this tab explains how to add it. Afterwards it opens it, and says when it is out of date.
+ * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when it is out of date.
  */
 function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): Block[] {
     const guide = previewGuideUrl(ctx);
@@ -200,9 +230,19 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): 
     const update = pageUpdate(ctx, settings);
     return [
         row(
-            "Email appearance",
-            "Your logo, icon, colours, font, corners and footer message, next to a live preview that you can also send to yourself. It opens in a new tab.",
-            { type: "actions", elements: links.map((link) => ({ ...link, appearance: "primary" as const })) },
+            "Your email design",
+            "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
+            design(ctx, settings),
+            [
+                {
+                    type: "actions",
+                    elements: [
+                        ...links.map((link) => ({ ...link, appearance: "primary" as const })),
+                        // Any action draws the page again.
+                        { type: "button", action_id: "refresh", label: "Refresh", style: "secondary" },
+                    ],
+                },
+            ],
         ),
         ...(update
             ? [

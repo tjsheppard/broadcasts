@@ -8,7 +8,7 @@ import { prepare } from "./prepare.js";
 import { about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import type { RenderResult } from "./render.js";
-import { isSitePath, loadSettings } from "./settings.js";
+import { defaultFooter, isSitePath, loadSettings } from "./settings.js";
 import { getCollectionInfo, getRecord } from "./state.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { isAdmin } from "./ui.js";
@@ -271,7 +271,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
                 name: "footer",
                 label: "Footer message",
                 help: "Replaces the line that says why someone gets the email. Your postal address is in the Sending tab of Resend Broadcasts.",
-                placeholder: `You are receiving this email because you subscribed to ${ctx.site.name || "this site"}.`,
+                placeholder: defaultFooter(ctx),
                 maxLength: FOOTER_LENGTH,
                 value: footerText,
                 saved: settings.footerText,

@@ -11,9 +11,7 @@ Without the page, emails still go out, but there are no previews and the look ca
 3. Deploy your site.
 4. In the EmDash admin, open **Resend Broadcasts → Appearance**, check that the path is `/email-preview` and select **Turn on**.
 
-**Preview email** now shows in the **Send as broadcast** panel of every entry, and **Open appearance** in the **Appearance** tab.
-
-The page shows your site's name, which comes from **Settings → General** in EmDash, and your icon when you have chosen one. Administrators choose the icon on the page itself.
+**Preview email** now shows in the **Send as broadcast** panel of every entry, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
 
 To use another address, rename the file and enter that address instead. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
 
@@ -40,7 +38,7 @@ Access only guards the addresses you add. If the site also answers on a `workers
 
 Most updates of the plugin need nothing here, because the plugin decides what the page shows. When the page itself has a newer version, administrators see a message on it, and in **Resend Broadcasts → Appearance**. Your old copy keeps working until you update it.
 
-The page has no version numbers of its own. `PAGE_VERSION` in the file is the version of the plugin that last changed the page, so it is often lower than the version you have installed. As long as there is no message, your copy is up to date.
+The page has no version numbers of its own. `PAGE_VERSION` in the file is the version of the plugin that last changed the page, so it is often lower than the version you have installed. The corner of the page shows both versions, each with **Up to date** or the number of the newer one, so a lower number for the page is nothing to worry about when it says **Up to date**. EmDash looks up whether there is a newer plugin. For a plugin that was not installed from its registry it does not know, and the page only shows the version.
 
 1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
 2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
@@ -59,6 +57,7 @@ If you changed something in your copy, make that change again in the new one.
 | 0.16.0 | The version of the plugin in the corner, with links to its page and GitHub, and for reporting a problem |
 | 0.18.0 | The buttons to save and to send yourself the email are at the top, always in sight, and a message says how it went |
 | 0.18.1 | The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll. The top of the page has the name of the plugin and says what the page is for |
+| 0.20.0 | A way back to EmDash at the top, and a button that discards your changes when there are any. The name of the plugin moved to the corner, which now says whether the plugin and the page are up to date |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
