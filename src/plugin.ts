@@ -3,6 +3,7 @@ import { handleAdmin } from "./lib/admin.js";
 import { toEntry } from "./lib/fields.js";
 import { handlePanel } from "./lib/panel.js";
 import { handlePreview, handleSaveBrand, handleSendToMe } from "./lib/preview.js";
+import { handlePicture, handleResizer, handleSavePicture, handleStoredPicture } from "./lib/pictures.js";
 import { loadSettings } from "./lib/settings.js";
 import {
 	deactivate,
@@ -95,6 +96,21 @@ const plugin: SandboxedPlugin = {
 		preview: { permission: "content:publish_any", handler: handlePreview },
 		// The save button on that page. Re-checked for admin role inside.
 		"preview/save": { permission: "content:publish_any", methods: ["POST"], handler: handleSaveBrand },
+		// That page makes a small copy of the logo and icon. Re-checked for admin role inside.
+		"preview/picture": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleSavePicture },
+		// And adds them to the media library, unless they are kept here. Re-checked for admin role inside.
+		"preview/stored": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleStoredPicture },
+		// It also finds out whether the site can resize the pictures in entries. Re-checked for admin role inside.
+		"preview/resizer": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleResizer },
+		// The copies that are kept here, for inboxes. The only route that needs no login, and it can only read them.
+		picture: {
+			public: true,
+			methods: ["GET", "HEAD"],
+			request: { body: "none" },
+			response: "raw",
+			cacheControl: "public, max-age=31536000, immutable",
+			handler: handlePicture,
+		},
 		// The button that emails what that page shows to the person who presses it, and to nobody else.
 		"preview/send": { permission: "content:publish_any", methods: ["POST"], handler: handleSendToMe },
 	},

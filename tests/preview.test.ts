@@ -23,10 +23,12 @@ interface Preview {
 	note: string;
 	html: { light: string; dark: string };
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
-	images?: Array<{ name: string; value: string; saved: string }>;
+	images?: Array<{ name: string; value: string; saved: string; copy: string | null; file?: string | null }>;
+	home?: { value: string; saved: string; options: Array<{ value: string }> };
 	texts?: Array<{ name: string; value: string; saved: string; placeholder: string }>;
 	icon?: string;
 	sendTo?: string;
+	resizer?: boolean | null;
 	update?: { title: string; text: string; prompt: string; guide: string };
 	about?: { name: string; version: string; newerPage?: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
 }
@@ -56,7 +58,7 @@ async function preview(query: Record<string, string>, as: User): Promise<Preview
 }
 
 /** The status and answer of a button. An answer that is not read keeps the plugin's worker waiting. */
-async function press(route: "preview/save" | "preview/send", body: unknown, as?: User, headers: Record<string, string> = { "X-EmDash-Request": "1" }, method = "POST") {
+async function press(route: "preview/save" | "preview/send" | "preview/picture" | "preview/stored" | "preview/resizer", body: unknown, as?: User, headers: Record<string, string> = { "X-EmDash-Request": "1" }, method = "POST") {
 	const response = await host.actions.routes.request(route, {
 		method,
 		url: `https://example.com/_emdash/api/plugins/resend-broadcasts/${route}`,
@@ -315,6 +317,260 @@ describe("brand preview", () => {
 	});
 });
 
+describe("copies of the logo and icon", () => {
+	const LOGO = "/_emdash/api/media/file/logo.png";
+	const ICON = "/_emdash/api/media/file/icon.png";
+	/** As much of a PNG as the plugin looks at, with something to tell two of the same size apart. */
+	const png = (width: number, height: number, mark = 0) => {
+		const bytes = Buffer.alloc(40, mark);
+		Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").copy(bytes);
+		bytes.writeUInt32BE(width, 16);
+		bytes.writeUInt32BE(height, 20);
+		return bytes.toString("base64");
+	};
+	const files = (mark = 0) => ({ 120: png(480, 120, mark), 40: png(160, 40, mark), 32: png(128, 32, mark) });
+	const copy = (body: unknown, as?: User) => press("preview/picture", body, as);
+	/** What the page does once it has added a copy to the media library. */
+	const stored = (url: string, file: string, as?: User) => press("preview/stored", { url, file }, as);
+	const [LOGO_COPY, ICON_COPY] = ["/_emdash/api/media/file/01LOGO.png", "/_emdash/api/media/file/01ICON.png"];
+	/** The way an inbox loads it, without a login or any header. */
+	const load = (address: string) => host.actions.routes.request("picture", { method: "GET", url: new URL(address, "https://example.com").href });
+	const addresses = (html: string) => [...html.matchAll(/https:\/\/example\.com(\/_emdash\/api\/plugins\/resend-broadcasts\/picture\?[^"]+)"/g)].map(([, path]) => path.replaceAll("&amp;", "&"));
+
+	it("sends a small copy instead of the original, which anyone can load", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, logoUrl: LOGO, iconUrl: ICON } });
+		const admin = await user("admin");
+		const before = await preview({}, admin);
+		expect(before.images?.map((image) => image.copy)).toEqual([null, null]);
+		expect(before.html.light).toContain(LOGO);
+
+		expect(await copy({ url: LOGO, files: files(1) }, admin)).toEqual({ status: 200, data: {} });
+		expect(await copy({ url: ICON, files: files(2) }, admin)).toEqual({ status: 200, data: {} });
+		const after = await preview({}, admin);
+		expect(after.html.light).not.toContain("/media/file/");
+		const [logo] = addresses(after.html.light);
+		expect(after.images?.[0].copy).toBe(logo);
+
+		const response = await load(logo);
+		expect(response.status).toBe(200);
+		expect(response.headers.get("content-type")).toBe("image/png");
+		expect(response.headers.get("cache-control")).toContain("immutable");
+		expect(Buffer.from(await response.arrayBuffer()).toString("base64")).toBe(files(1)[120]);
+
+		// EmDash shows a picture as large as its file, so the tab gets the size that the email shows.
+		const tab = JSON.stringify(await host.admin.act("/overview", "refresh"));
+		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url);
+		const loaded = [];
+		for (const url of shown) loaded.push(Buffer.from(await (await load(url)).arrayBuffer()).toString("base64"));
+		expect(loaded).toEqual([files(1)[40], files(2)[32]]);
+	});
+
+	it("keeps the copy of a sent or approved email when the logo changes, or everything is reset", async () => {
+		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, pictureHome: "plugin" } });
+		const admin = await user("admin");
+		await copy({ url: LOGO, files: files(1) }, admin);
+		const id = await createEntry();
+		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
+		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		const approved = async () => addresses((await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.html ?? "")[0];
+		const address = await approved();
+		expect(address).toBeTruthy();
+
+		// The same file with another picture in it, more pictures than are remembered, and no settings at all.
+		await copy({ url: LOGO, files: files(3) }, admin);
+		for (let i = 0; i < 12; i++) await copy({ url: `/_emdash/api/media/file/${i}.png`, files: files(10 + i) }, admin);
+		expect((await preview({}, admin)).images?.[0].copy).toBeTruthy();
+		expect((await preview({}, admin)).images?.[0].copy).not.toBe(address);
+		await host.fixtures.plugin.setting("pictureCopies", {});
+		expect(await approved()).toBe(address);
+		const response = await load(address);
+		expect(Buffer.from(await response.arrayBuffer()).toString("base64")).toBe(files(1)[120]);
+	});
+
+	it("sends the copies in the media library unless the plugin is chosen, and never needs the plugin without saying so", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, iconUrl: ICON } });
+		const admin = await user("admin");
+		const design = { base: "zinc", accent: "teal", font: "sans", radius: "small", logo: LOGO, icon: ICON };
+		const PLUGIN = "/_emdash/api/plugins/";
+		/** What an email holds when it is approved now. */
+		const approved = async () => {
+			const id = await createEntry();
+			await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
+			await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+			const html = (await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.html;
+			expect(html).toBeTruthy();
+			return html ?? "";
+		};
+		const { home } = await preview({}, admin);
+		expect(home).toMatchObject({ value: "library", saved: "library" });
+		expect(home?.options.map(({ value }) => value)).toEqual(["library", "plugin"]);
+
+		// The page could not add the icon, so a real email has the original.
+		await copy({ url: LOGO, files: files(1) }, admin);
+		await copy({ url: ICON, files: files(2) }, admin);
+		expect((await stored(LOGO, LOGO_COPY, admin)).data).toEqual({});
+		const library = await approved();
+		expect(library).toContain(LOGO_COPY);
+		expect(library).toContain(ICON);
+		expect(library).not.toContain(PLUGIN);
+
+		// Trying the other choice changes nothing until it is saved.
+		expect(addresses((await preview({ home: "plugin" }, admin)).html.light)).not.toEqual([]);
+		expect(await approved()).not.toContain(PLUGIN);
+		expect((await save({ ...design, home: "plugin" }, admin)).data).toEqual({});
+		const plugin = await approved();
+		expect(plugin).toContain(PLUGIN);
+		expect(plugin).not.toContain("/media/file/");
+
+		// A page or request that does not say leaves it as it is, and so does one that makes no sense.
+		await save(design, admin);
+		await save({ ...design, home: "elsewhere" }, admin);
+		expect((await preview({}, admin)).home?.saved).toBe("plugin");
+	});
+
+	it("only remembers files of the media library, for pictures it has a copy of, from administrators", async () => {
+		host = await createEnv({ settings: { logoUrl: LOGO } });
+		const [admin, editor] = [await user("admin"), await user("editor")];
+		await copy({ url: LOGO, files: files(1) }, admin);
+		expect((await stored(LOGO, LOGO_COPY, editor)).data?.problem).toContain("Only administrators");
+		expect((await stored(LOGO, LOGO_COPY)).status).toBe(401);
+		for (const [url, file] of [
+			[ICON, ICON_COPY],
+			["__proto__", LOGO_COPY],
+			[LOGO, "https://evil.example/_emdash/api/media/file/a.png"],
+			[LOGO, "//evil.example/a.png"],
+			[LOGO, "/_emdash/api/media/file/../../auth/logout"],
+			[LOGO, ""],
+		]) {
+			expect((await stored(url, file, admin)).data?.problem, file).toContain("could not be kept");
+		}
+		expect((await preview({}, admin)).images?.[0].file ?? null).toBeNull();
+
+		// Choosing the picture again makes a new copy, which has to be added again.
+		await stored(LOGO, LOGO_COPY, admin);
+		expect((await preview({}, admin)).images?.[0].file).toBe(LOGO_COPY);
+		await copy({ url: LOGO, files: files(5) }, admin);
+		expect((await preview({}, admin)).images?.[0].file ?? null).toBeNull();
+	});
+
+	it("shows earlier logos and icons with the broadcasts they went out in, whatever is cleared", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, iconUrl: ICON } });
+		const admin = await user("admin");
+		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
+		const saved = { base: "zinc", accent: "teal", font: "sans", radius: "small", icon: ICON };
+		const NEEDS_PLUGIN = "Some emails you have sent load their logo or icon from this plugin";
+		await copy({ url: LOGO, files: files(1) }, admin);
+		await copy({ url: ICON, files: files(2) }, admin);
+		await stored(LOGO, LOGO_COPY, admin);
+		await stored(ICON, ICON_COPY, admin);
+		for (const broadcast of ["bc_1", "bc_2"]) {
+			// The second one goes out after the choice was changed.
+			if (broadcast === "bc_2") {
+				expect(await tab()).not.toContain(NEEDS_PLUGIN);
+				await save({ ...saved, logo: LOGO, home: "plugin" }, admin);
+			}
+			await host.http.respond("https://api.resend.com/broadcasts", json({ id: broadcast }));
+			const id = await createEntry();
+			await host.actions.content.publish("posts", id);
+			await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+			expect((await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.status).toBe("sent");
+		}
+		// What is in use now is shown above.
+		expect(await tab()).not.toContain("Earlier logos and icons");
+
+		// One that was sent, and one that never was.
+		const second = "/_emdash/api/media/file/second.png";
+		await copy({ url: second, files: files(3) }, admin);
+		expect((await save({ ...saved, logo: second }, admin)).data).toEqual({});
+		expect((await save({ ...saved, logo: "" }, admin)).data).toEqual({});
+		const shown = await tab();
+		expect(shown).toContain("Earlier logos and icons");
+		expect(shown).toMatch(/Sent in 2 broadcasts, last on \d+ \w+ \d{4}\. Loads from your media library and this plugin\./);
+		expect(shown).toContain(NEEDS_PLUGIN);
+		expect(shown).toContain("Not sent in a broadcast.");
+		expect(shown.match(/"alt":"Earlier logo"/g)).toHaveLength(2);
+		expect(shown).not.toContain("Earlier icon");
+
+		// Its picture still loads, at the size it has in the email.
+		const [, address] = /"type":"image","url":"([^"]+)","alt":"Earlier logo"/.exec(shown) ?? [];
+		expect((await load(address)).status).toBe(200);
+
+		// Going back to it takes it off the list, and brings the count back when it is replaced again.
+		await save({ ...saved, logo: LOGO }, admin);
+		expect(await tab()).not.toContain("Sent in 2 broadcasts");
+		await save({ ...saved, logo: "" }, admin);
+		for (const list of ["segments", "topics"]) await host.http.respond(`https://api.resend.com/${list}?limit=100`, json({ data: [], has_more: false }));
+		await host.admin.act("/overview", "clear_broadcasts");
+		expect(await tab()).toContain("Sent in 2 broadcasts");
+	});
+
+	it("says to keep the pictures of an email in the media library, only when it has any", async () => {
+		host = await createEnv({ settings: { defaultSegmentId: SEGMENT_ID, resizer: true } });
+		const KEEP = "Keep the pictures of this entry";
+		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
+		const plain = await createEntry();
+		expect(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", plain))).not.toContain(KEEP);
+
+		const id = await createEntry({ content: [paragraph("Look"), { _type: "image", _key: "i", asset: { _ref: "a", url: "/_emdash/api/media/file/a.jpg" } }] });
+		expect(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id))).toContain(KEEP);
+		await host.actions.content.publish("posts", id);
+		expect(JSON.stringify(await host.admin.actEditorPanel(PANEL, "posts", id, "send_now"))).toContain(KEEP);
+		const [sent] = host.http.requests().filter(({ url }) => url === "https://api.resend.com/broadcasts");
+		expect(new TextDecoder().decode(sent.body)).toContain("/_image?href=");
+	});
+
+	it("uses smaller pictures in entries once the page has seen that the site makes them", async () => {
+		host = await createEnv({ settings: { previewPath: PATH } });
+		const [admin, editor] = [await user("admin"), await user("editor")];
+		const id = await createEntry({ content: [{ _type: "image", _key: "i", asset: { _ref: "a", url: "/_emdash/api/media/file/a.jpg" } }] });
+		const entry = (as: User) => preview({ collection: "posts", entry: id }, as);
+		expect((await entry(admin)).resizer).toBeNull();
+		expect((await entry(editor)).resizer).toBeUndefined();
+		expect((await entry(admin)).html.light).not.toContain("/_image?");
+
+		expect((await press("preview/resizer", { works: true }, editor)).data?.problem).toContain("Only administrators");
+		expect((await press("preview/resizer", { works: "yes" }, admin)).data?.problem).toBeTruthy();
+		expect((await entry(admin)).resizer).toBeNull();
+
+		expect((await press("preview/resizer", { works: true }, admin)).data).toEqual({});
+		expect((await entry(editor)).html.light).toContain("/_image?");
+		expect(JSON.stringify(await host.admin.act("/overview", "refresh"))).toContain("Made smaller for emails");
+
+		await press("preview/resizer", { works: false }, admin);
+		expect((await entry(editor)).html.light).not.toContain("/_image?");
+	});
+
+	it("only takes small PNG files, for pictures of this site, from administrators", async () => {
+		host = await createEnv();
+		const [admin, editor] = [await user("admin"), await user("editor")];
+		expect((await copy({ url: LOGO, files: files() }, editor)).data?.problem).toContain("Only administrators");
+		expect((await copy({ url: LOGO, files: files() })).status).toBe(401);
+		const { 32: _, ...missing } = files();
+		for (const bad of [
+			{ url: "https://cdn.example.com/a.png", files: files() },
+			{ url: LOGO, files: missing },
+			{ url: LOGO, files: { ...files(), 120: png(481, 120) } },
+			{ url: LOGO, files: { ...files(), 40: png(160, 41) } },
+			{ url: LOGO, files: { ...files(), 120: btoa("<svg onload=alert(1)>".repeat(3)) } },
+			{ url: LOGO, files: { ...files(), 120: "not base64!" } },
+			{ url: LOGO },
+			{},
+		]) {
+			expect((await copy(bad, admin)).data?.problem).toContain("could not be read");
+		}
+		expect((await host.inspect.kv.list()).filter(({ id }) => id.startsWith("picture:"))).toEqual([]);
+	});
+
+	it("serves nothing but copies", async () => {
+		host = await createEnv();
+		for (const query of ["", "?id=nope", `?id=${"a".repeat(32)}`, "?id=cache:audience", "?id=1&id=2"]) {
+			const response = await load(`/_emdash/api/plugins/resend-broadcasts/picture${query}`);
+			expect(response.status).toBe(404);
+			await response.arrayBuffer();
+		}
+	});
+});
+
 describe("send to me", () => {
 	const respond = () => host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
 
@@ -463,12 +719,13 @@ describe("preview page setting", () => {
 	});
 
 	it("shows the design that is saved, next to the button that opens the page", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png" } });
+		host = await createEnv({ settings: { previewPath: PATH, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png", iconUrl: "/_emdash/api/media/file/icon.png" } });
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const shown = await tab();
 		for (const value of ["Olive", "Teal", "Serif", "Large"]) expect(shown).toContain(`"value":"${value}"`);
+		// Without copies EmDash can only show the originals.
 		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/logo.png"');
-		expect(shown).toContain('"text":"None"');
+		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/icon.png"');
 		expect(shown).toContain("because you subscribed to Test.");
 
 		// EmDash refuses the whole page when it has a picture of another site.
@@ -478,6 +735,9 @@ describe("preview page setting", () => {
 		expect(changed).not.toContain("cdn.example.com");
 		expect(changed).toContain('"text":"On another site"');
 		expect(changed).toContain("Our own words");
+
+		await host.fixtures.plugin.setting("logoUrl", "");
+		expect(await tab()).toContain('"text":"None"');
 	});
 
 	it("links to the entry from every state of the panel until it is sent", async () => {
@@ -572,7 +832,7 @@ describe("message about a newer page", () => {
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
 		// Only what is new since then.
 		expect(text).toContain("sends the email you are looking at");
-		expect(text).not.toContain("media library");
+		expect(text).not.toContain("Choose your logo and icon from the media library");
 	});
 
 	it("reads the numbers of older pages as plugin versions, and anything else as the first page", () => {

@@ -18,7 +18,7 @@ const number = (text: string, listId: string, listStart = 1, level = 1) =>
     p(text, { listItem: "number", level, listId, listStart });
 const media = (name: string) => ({ _ref: name, url: `/_emdash/api/media/file/${name}` });
 
-function render(body: unknown[], entryUrl: string | null = ENTRY) {
+function render(body: unknown[], entryUrl: string | null = ENTRY, resizeImages = false) {
     return renderEmail({
         subject: "Hello",
         preheader: "",
@@ -29,6 +29,7 @@ function render(body: unknown[], entryUrl: string | null = ENTRY) {
         unsubscribeUrl: UNSUBSCRIBE_URL,
         // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
         showReadOnline: false,
+        resizeImages,
     });
 }
 
@@ -387,6 +388,37 @@ describe("other blocks", () => {
         ]);
         expect(result.warnings).toHaveLength(4);
         expect(result.warnings.join(" ")).toContain("WebP");
+    });
+
+    it("loads a smaller version of pictures in the media library, on a site that can make them", () => {
+        const small = (name: string, rest: string) => `src="${SITE}/_image?href=%2F_emdash%2Fapi%2Fmedia%2Ffile%2F${name}&amp;w=1200&amp;${rest}"`;
+        const body = [
+            { _type: "image", asset: media("a.jpg"), darkVariant: { asset: media("dark.PNG") } },
+            { _type: "gallery", images: [{ asset: media("b.jpeg") }, { asset: media("c.webp") }] },
+            { _type: "cover", backgroundImage: "/_emdash/api/media/file/d.png", content: [] },
+            { _type: "htmlBlock", html: `<p><img src="${SITE}/_emdash/api/media/file/e.png"></p>` },
+        ];
+        const { html, warnings } = render(body, ENTRY, true);
+        for (const name of ["a.jpg", "b.jpeg"]) expect(html).toContain(small(name, "q=82&amp;f=jpeg"));
+        for (const name of ["dark.PNG", "c.webp", "d.png", "e.png"]) expect(html).toContain(small(name, "q=90&amp;f=png"));
+        expect(html).not.toMatch(/src="[^"]*\/media\/file\//);
+        // It is a PNG by the time it gets to Outlook.
+        expect(warnings.join(" ")).not.toContain("WebP");
+
+        const originals = render(body);
+        expect(originals.html).not.toContain("/_image");
+        expect(originals.warnings.join(" ")).toContain("WebP");
+    });
+
+    it("leaves pictures alone that move, are drawn, or are not in this site's media library", () => {
+        const addresses = [
+            ...["a.gif", "a.svg", "a.avif", "a%20b.png", "folder/a.png"].map((name) => `${SITE}/_emdash/api/media/file/${name}`),
+            "https://cdn.example.net/_emdash/api/media/file/a.png",
+            `${SITE}/images/a.png`,
+        ];
+        const { html } = render(addresses.map((url) => ({ _type: "image", asset: { url } })), ENTRY, true);
+        expect(html).not.toContain("/_image");
+        for (const url of addresses) expect(html).toContain(`src="${url}"`);
     });
 
     it("links a video to its file when the entry has no address", () => {

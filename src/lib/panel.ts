@@ -26,6 +26,7 @@ import {
     NO_FROM_ADDRESS,
     noApiKey,
     NONE_VALUE,
+    KEEP_PICTURES,
 } from "./ui.js";
 
 type Button = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "button" }>;
@@ -282,6 +283,7 @@ function progressView(record: BroadcastRecord, provider: Provider, preview: Link
         return [
             banner(`${fmtTime(record.sentAt)}, ${by}.`, "default", "Sent"),
             ...summary(record),
+            ...(record.usesLibrary ? [context(KEEP_PICTURES)] : []),
             // The provider has the email that went out. The plugin does not keep a copy to preview.
             ...(record.broadcastId
                 ? [
@@ -414,6 +416,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
         email.push(banner("No site URL is set, so links and images will not work. Set one in EmDash's general settings.", "alert"));
     }
     for (const warning of warnings) email.push(banner(warning, "default"));
+    if (prep.render.usesLibrary) email.push(context(KEEP_PICTURES));
     email.push(...links(env.preview));
 
     const test: Block = {

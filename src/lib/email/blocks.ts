@@ -1,6 +1,7 @@
 import { card, embedCard } from "./cards.js";
 import {
     escapeHtml,
+    forEmail,
     imageText,
     imageUrl,
     isRecord,
@@ -86,7 +87,8 @@ const renderImage: BlockRenderer = (block, c) => {
     const text = imageText(alt, href);
     const requested = imageWidth(block);
     const { alignment } = block;
-    const darkSrc = isRecord(block.darkVariant) ? mediaUrl(block.darkVariant, c.siteUrl) : null;
+    const dark = isRecord(block.darkVariant) ? mediaUrl(block.darkVariant, c.siteUrl) : null;
+    const darkSrc = dark && forEmail(dark, c);
     const draw = (width: number) => image({ src, darkSrc, alt, caption: str(block.caption), width, href }, c.theme);
 
     if (alignment === "left" || alignment === "right") {

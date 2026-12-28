@@ -37,8 +37,11 @@ the page, emails still go out, in the default look.
 
 Administrators open the page with **Open appearance**. Next to a sample email with one of every supported block, they set:
 
-- a logo and an icon from the media library (PNG or JPG). The logo is at the top of the email and the icon in
-  the footer. Without a logo the icon is at the top instead, and without either the site name is.
+- a logo and an icon from the media library (PNG, JPG or WebP, in any size). Emails load a small copy, so
+  deleting the original does not break them. The logo is at the top of the email and the icon in the footer. Without a
+  logo the icon is at the top instead, and without either the site name is.
+- where emails load those copies from: your media library (the default) or this plugin. See
+  [before you remove the plugin](#before-you-remove-the-plugin).
 - a base colour for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default Zinc)
 - an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue)
 - a sans-serif or serif font (default sans-serif)
@@ -111,6 +114,13 @@ entries or anything in Resend.
 
 To remove everything, clear the broadcasts first, because the tabs are hidden until an API key is connected again.
 
+### Before you remove the plugin
+
+Emails you have already sent load their logo and icon from your site each time they are opened. If you kept the copies in
+your media library, which is the default, those emails do not need the plugin. If you chose the plugin, they lose the logo
+and icon once it is removed or switched off. **Appearance** says when emails you have sent need the plugin, and changing the
+choice only helps new emails. Scheduled broadcasts are sent by the plugin, so they do not go out without it.
+
 ## Limits
 
 - The email supports every block in EmDash's editor, the blocks that WordPress imports create, and those of
@@ -124,7 +134,10 @@ To remove everything, clear the broadcasts first, because the tabs are hidden un
   out when the entry has no web page.
 - Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
   and layout with square corners, Arial, and no dark-mode colours of our own.
-- Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them.
+- Pictures in entries load from your media library each time an email is opened, so keep them there after sending. On sites where
+  EmDash can resize pictures, emails load JPG, PNG and WebP at 1,200 pixels wide instead of the original.
+- Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them. A resized WebP is
+  sent as PNG, so it does show.
 - Each person can send one test email every 30 seconds, and 20 in 24 hours. **Send test** and the button on the
   preview page share that limit. Broadcasts do not count.
 - Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.

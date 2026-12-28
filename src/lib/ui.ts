@@ -19,6 +19,12 @@ const BROADCASTS_PAGE = "/overview";
 const DATE = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "UTC" });
 const TIME = new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: "UTC" });
 
+export const fmtDate = (iso: string) => DATE.format(new Date(iso));
+
+/** Emails do not hold their pictures. */
+export const KEEP_PICTURES =
+    "Keep the pictures of this entry in your media library, also after it is sent. Emails load them each time they are opened, so deleting one breaks it in emails you have already sent.";
+
 export function fmtTime(iso: string | null | undefined): string {
     if (!iso) return "";
     const date = new Date(iso);

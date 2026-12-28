@@ -6,6 +6,7 @@ import { FIELD_ROLES, toEntry } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
 import { pageUpdate } from "./preview-page.js";
+import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
@@ -50,7 +51,10 @@ export async function handleAdmin(
         else if (input.action_id === "clear_broadcasts") {
             toast = isAdmin ? await clearBroadcasts(ctx) : fail("Only administrators can clear all broadcasts.");
         } else if (input.action_id === "reset_settings") {
-            if (isAdmin) await resetSettings(ctx);
+            if (isAdmin) {
+                await keepEarlier(ctx, await loadSettings(ctx));
+                await resetSettings(ctx);
+            }
             toast = isAdmin ? ok("Settings reset. Your broadcasts were kept.") : fail("Only administrators can reset the settings.");
         } else if (input.action_id === "retry" && typeof input.value === "string") {
             toast = await retry(ctx, input.value);

@@ -1,6 +1,7 @@
 import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { contentHash, readEntry, resolveFieldMap, type EntryFields } from "./fields.js";
+import { emailPictures } from "./pictures.js";
 import { firstSentence, renderEmail, safeUrl, type RenderResult } from "./render.js";
 import { effectiveSiteUrl, getSelection, hasWebPage } from "./settings.js";
 import type {
@@ -112,8 +113,7 @@ export async function prepare(
         siteUrl,
         siteName: ctx.site.name || "this site",
         locale: entry.locale || ctx.site.locale,
-        logoUrl: safeUrl(settings.logoUrl, siteUrl),
-        iconUrl: safeUrl(settings.iconUrl, siteUrl),
+        ...emailPictures(ctx, settings, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,
@@ -123,6 +123,7 @@ export async function prepare(
         showReadOnline: webPage,
         unsubscribeUrl: settings.provider.unsubscribeUrl,
         showSubject: selection.showSubject === true,
+        resizeImages: settings.resizer === true,
     });
 
     return {

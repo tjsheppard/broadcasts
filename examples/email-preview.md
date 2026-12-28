@@ -61,7 +61,7 @@ These are the updates that had this step:
 | 0.18.1 | The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll. The top of the page has the name of the plugin and says what the page is for |
 | 0.20.0 | A way back to EmDash at the top, and a button that discards your changes when there are any. The name of the plugin moved to the corner, which now says whether the plugin and the page are up to date |
 | 0.21.0 | One version number in the corner, which also says when an update has a step left |
-| 0.22.0 | A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next |
+| 0.22.0 | A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. A logo or icon can be any size, also as WebP, as emails use a small copy, and you choose whether they load it from your media library or from the plugin. The page also checks whether your site can make the pictures in entries smaller |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
@@ -104,6 +104,44 @@ That button cannot be used to email other people, or by visitors:
 - It needs the same EmDash login and rights as the preview, and other websites cannot press it for you.
 - It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help. To send to another address, use **Send test** on an entry.
 - Each person can send one email every 30 seconds, and 20 in 24 hours. **Send test** in EmDash counts towards the same limit, and broadcasts do not.
+
+## Your logo and icon
+
+Choose a PNG, JPG or WebP of any size. The page makes a small PNG copy of it, and your emails load that copy. This has a few effects:
+
+- A very large file does not slow down your emails, and old versions of Outlook, which do not show WebP, get a PNG.
+- Deleting or replacing the original in your media library does not change your emails. To use a new version of a file, choose it again on this page.
+- Copies stay when you change your logo or icon, as emails you have already sent still load them each time they are opened. **Resend Broadcasts → Appearance** shows the earlier ones, with how many broadcasts went out with each since version 0.22.0. Each copy is usually a few kilobytes, so there is nothing to clean up.
+- The page tells you when a picture is too small to look sharp.
+
+### Where emails load them from
+
+An email does not contain its pictures. It loads them from your site each time it is opened, also years later. So a copy has to stay where it was when you sent the email. **Where emails load them from** lets you choose that place:
+
+| | Your media library (default) | This plugin |
+| --- | --- | --- |
+| Where the copy is | A file whose name starts with “Email logo” or “Email icon” | The plugin's own storage, not in your media library |
+| If you remove the plugin or switch it off | Sent emails keep their logo and icon | Sent emails lose them, until the plugin is back with its data |
+| If someone tidies the media library | Deleting that file breaks sent emails | Nothing happens |
+
+- A change is for new emails only. Emails you have sent, and scheduled ones you have approved, keep loading from the place that was chosen then.
+- With the media library, copies are added when you save. That uses your own EmDash login, so the plugin needs no extra permission.
+- If a file cannot be added, the page says so. Emails load the original until it works, and never the plugin's copy without you choosing that.
+- **Appearance** says when emails you have sent still need the plugin.
+
+If you chose your logo and icon before version 0.22.0, opening the page once as an administrator makes their copies and adds them to your media library.
+
+Inboxes load a copy without a login, from `/_emdash/api/media/file` or `/_emdash/api/plugins/resend-broadcasts/picture` on your site. EmDash allows that by itself. If you have put all of `/_emdash` behind Cloudflare Access or something similar, leave out both addresses. The pictures in your entries use the first one too.
+
+## Pictures in your entries
+
+Emails load these from your media library, so keep them there after sending. Deleting one breaks it in emails you have already sent.
+
+A photo can be many times larger than an email needs. EmDash can make a smaller version of a picture when it is asked for one, but not on every site. When an administrator opens this page, it asks your site for a tiny version of one picture. If that works, your emails load JPG, PNG and WebP pictures at 1,200 pixels wide, twice the width of the email. WebP pictures become PNG, for old versions of Outlook. If it does not work, emails load the originals. **Appearance** in **Resend Broadcasts** says which of the two applies.
+
+- GIF, SVG and AVIF pictures, and pictures from other sites, are not changed.
+- On Cloudflare, EmDash uses Cloudflare Images. It takes files up to 20 MB, and the free plan makes 5,000 different versions a month. Beyond that, EmDash sends the original.
+- If you have put your site behind Cloudflare Access or something similar, `/_image` has to be left out for this to work.
 
 ## If something is wrong
 

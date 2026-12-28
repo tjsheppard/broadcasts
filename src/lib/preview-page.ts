@@ -23,7 +23,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.18.1", change: "The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll, and the top of the page has the name of the plugin and says what the page is for." },
     { version: "0.20.0", change: "A way back to EmDash at the top, a Discard button when you have changes, and one place in the corner that says whether the plugin and this page are up to date." },
     { version: "0.21.0", change: "One version number in the corner, which also says when an update has a step left." },
-    { version: "0.22.0", change: "A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next." },
+    { version: "0.22.0", change: "A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. Your logo and icon can be any size, as emails use a small copy. You choose whether that is kept in your media library or in the plugin. Pictures in entries are made smaller too." },
 ];
 
 /** The plugin version that last changed the page. */

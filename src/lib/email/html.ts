@@ -14,6 +14,8 @@ export interface RenderContext {
     /** Absolute public URL of the entry; without one, unsupported blocks are skipped instead of cutting the email. */
     entryUrl: string | null;
     theme: Theme;
+    /** Whether the site can make smaller versions of its pictures (see `forEmail`). */
+    resizeImages: boolean;
     /** Problems that block sending. */
     errors: string[];
     /** Types of the blocks that could not be rendered. */
@@ -104,9 +106,31 @@ export function mediaUrl(value: unknown, siteUrl: string): string | null {
     return webUrl(/^(https?:\/)?\//.test(id) ? id : `${MEDIA_FILE_PATH}${encodeURIComponent(id)}`, siteUrl);
 }
 
+/** Twice the width of the email, which is sharp on any screen. */
+const RESIZED_WIDTH = 1200;
+
+/**
+ * The address where EmDash makes a smaller version of a picture in the media library. Photos stay JPEG. The rest becomes a PNG
+ * with fewer colours, a quarter of the size of a full one, which keeps transparency and shows in classic Outlook. A GIF can
+ * move, an SVG is small already, and not every host reads AVIF, so those are left alone. When it cannot resize a picture,
+ * EmDash answers with the original.
+ */
+function resizedUrl(src: string, siteUrl: string): string | null {
+    const { origin, pathname } = new URL(src);
+    const [, extension] = /^\/_emdash\/api\/media\/file\/[\w.-]+\.(jpe?g|png|webp)$/i.exec(pathname) ?? [];
+    if (!extension || origin !== new URL(siteUrl).origin) return null;
+    const [quality, format] = /^jpe?g$/i.test(extension) ? ["82", "jpeg"] : ["90", "png"];
+    // EmDash redirects any other order of these.
+    return `${origin}/_image?${new URLSearchParams({ href: pathname, w: String(RESIZED_WIDTH), q: quality, f: format })}`;
+}
+
+/** A picture as emails load it. */
+export const forEmail = (src: string, c: RenderContext): string => (c.resizeImages && resizedUrl(src, c.siteUrl)) || src;
+
 /** The address of an image, noting formats classic Outlook cannot be relied on to show. */
 export function imageUrl(value: unknown, c: RenderContext): string | null {
-    const src = mediaUrl(value, c.siteUrl);
+    const original = mediaUrl(value, c.siteUrl);
+    const src = original && forEmail(original, c);
     if (src && /\.(webp|avif|svg)$/i.test(new URL(src).pathname)) {
         c.notes.add("Classic Outlook for Windows may leave WebP, AVIF and SVG images blank. JPG and PNG work everywhere.");
     }

@@ -38,6 +38,8 @@ export interface RenderInput {
     footerText?: string;
     /** Link to the entry at the top and at the end of the email. Defaults to true. */
     showReadOnline?: boolean;
+    /** Whether the site can make smaller versions of its pictures. Defaults to false, which sends the originals. */
+    resizeImages?: boolean;
     /** Put the subject as a heading, and the preview text under it, at the top of the body. Defaults to false. */
     showSubject?: boolean;
 }
@@ -51,6 +53,8 @@ export interface RenderResult {
     sendErrors: string[];
     /** Things the editor should know about but that do not block approval. */
     warnings: string[];
+    /** Whether the entry has pictures from the media library, also when they go through EmDash's resizer. */
+    usesLibrary: boolean;
 }
 
 function truncate(text: string, maxLength: number): string {
@@ -113,17 +117,19 @@ td,th,p,h1,h2,h3,h4,h5,h6,div,li,a,span{font-family:${t.outlookFont}!important}
 <xml><o:OfficeDocumentSettings><o:AllowPNG/><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml>
 `);
 
-const LOGO_HEIGHT = 40;
-const FOOTER_ICON_HEIGHT = 32;
+export const LOGO_HEIGHT = 40;
+export const FOOTER_ICON_HEIGHT = 32;
+/** The widest that the logo and icon get. */
+const PICTURE_WIDTH = 160;
 
 /** Classic Outlook ignores maximum sizes, so there the logo gets a set height. */
 function logo(src: string, alt: string): string {
     const source = `src="${escapeHtml(src)}" alt="${escapeHtml(alt)}"`;
-    return `${exceptOutlook(`<img ${source} class="em-logo" style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:160px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
+    return `${exceptOutlook(`<img ${source} class="em-logo" style="display:block;border:0;height:auto;max-height:${LOGO_HEIGHT}px;max-width:${PICTURE_WIDTH}px;">`)}${outlookOnly(`<img ${source} height="${LOGO_HEIGHT}" border="0">`)}`;
 }
 
 function icon(src: string, alt: string, height: number, t: Theme): string {
-    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" height="${height}" border="0" style="display:block;border:0;height:${height}px;width:auto;max-width:160px;border-radius:${t.radius.icon};">`;
+    return `<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" height="${height}" border="0" style="display:block;border:0;height:${height}px;width:auto;max-width:${PICTURE_WIDTH}px;border-radius:${t.radius.icon};">`;
 }
 
 export function renderEmail(input: RenderInput): RenderResult {
@@ -147,6 +153,7 @@ export function renderEmail(input: RenderInput): RenderResult {
         siteUrl,
         entryUrl,
         theme,
+        resizeImages: input.resizeImages === true,
         errors: [],
         skipped: [],
         notes: new Set(),
@@ -293,7 +300,7 @@ ${outlookOnly("</td></tr></table>")}
         );
     }
 
-    return { html, text, errors, sendErrors, warnings };
+    return { html, text, errors, sendErrors, warnings, usesLibrary: /_emdash(\/|%2F)api\1media\1file\1/.test(body.html) };
 }
 
 const TEST_UNSUBSCRIBE = "Unsubscribe (this link works in the real broadcast)";

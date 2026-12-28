@@ -1,5 +1,6 @@
 import type { PluginContext } from "emdash/plugin";
 import type { EntryFields } from "./fields.js";
+import { emailPictures } from "./pictures.js";
 import { renderEmail, safeUrl, type RenderResult } from "./render.js";
 import { effectiveSiteUrl } from "./settings.js";
 import type { Settings } from "./types.js";
@@ -194,8 +195,8 @@ export function renderSample(ctx: PluginContext, settings: Settings): RenderResu
         siteName: ctx.site.name || "this site",
         // The sample is written in English whatever the site's language.
         locale: "en",
-        logoUrl: safeUrl(settings.logoUrl, siteUrl),
-        iconUrl: safeUrl(settings.iconUrl, siteUrl),
+        // Nothing is lost when a test email outlives the plugin, so this can show a copy that is not in the media library yet.
+        ...emailPictures(ctx, settings, siteUrl, true),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,

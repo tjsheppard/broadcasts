@@ -11,6 +11,15 @@ export interface FieldMap {
 
 export type FieldRole = keyof FieldMap;
 
+/** The media library, where a copy outlives the plugin, or the plugin, where nobody can delete it. */
+export type PictureHome = "library" | "plugin";
+
+/** The plugin always has a copy, to show in EmDash. `file` is the address of the one in the media library. */
+export interface PictureCopy {
+    id: string;
+    file?: string;
+}
+
 export interface Settings {
     /** The service that sends the emails. Resend is the only one, so there is nothing to choose or save yet. */
     provider: Provider;
@@ -24,6 +33,12 @@ export interface Settings {
     logoUrl: string;
     /** Signs off the email in the footer, or takes the place of a missing logo. */
     iconUrl: string;
+    /** The small copies that emails use, by the address of the picture. See pictures.ts. */
+    pictureCopies: Record<string, PictureCopy>;
+    /** Where emails load those copies from. */
+    pictureHome: PictureHome;
+    /** Whether EmDash can resize pictures on this site, as the preview page found out. Null until that page has looked. */
+    resizer: boolean | null;
     senderAddress: string;
     /** Tailwind colour name (see palette.ts) for backgrounds, text and borders. */
     baseColor: string;
@@ -82,6 +97,10 @@ export interface BroadcastRecord {
     preheader: string;
     html: string;
     text: string;
+    /** The ids of the copies of the logo and icon in the email. See pictures.ts. */
+    pictures?: { home: PictureHome; logo?: string; icon?: string };
+    /** Whether the entry has pictures from the media library, which then have to stay there. */
+    usesLibrary?: boolean;
     contentHash: string;
     approvedBy: string;
     approvedAt: string;

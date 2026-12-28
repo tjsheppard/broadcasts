@@ -2,6 +2,7 @@ import type { CollectionSchemaInfo, StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { contentHash, resolveFieldMap } from "./fields.js";
+import { countSent, picturesInUse } from "./pictures.js";
 import type { Prepared } from "./prepare.js";
 import { describeError, ProviderError, type FoundBroadcast, type Provider } from "./providers/provider.js";
 import { clientFor } from "./settings.js";
@@ -92,9 +93,10 @@ async function blockedByEarlierAttempt(
     if (!found) return null;
     if (found.isDraft) return heldAsDraft(settings.provider);
     const earlier = found;
-    await mutate(ctx, recordId(record.collection, record.entryId), (r) =>
+    const sent = await mutate(ctx, recordId(record.collection, record.entryId), (r) =>
         r.broadcastName === record.broadcastName && r.status !== "sending" && r.status !== "sent" ? asSent(r, earlier) : null,
     );
+    if (sent) await countSent(ctx, sent);
     return `${settings.provider.name} had already sent this broadcast, so it was not sent again.`;
 }
 
@@ -143,6 +145,8 @@ export async function approveEntry(
         preheader: prep.preheader,
         html: prep.render.html,
         text: prep.render.text,
+        pictures: picturesInUse(settings),
+        usesLibrary: prep.render.usesLibrary,
         contentHash: prep.hash,
         approvedBy: user?.email || user?.id || "unknown",
         approvedAt: now,
@@ -328,6 +332,7 @@ export async function sendRecord(
                 ? asSent(r, { id: broadcastId, isDraft: false })
                 : null,
         );
+        if (sent) await countSent(ctx, sent);
         ctx.log.info("Broadcast sent", { collection: collection.slug, entryId: entry.id, broadcastId });
         return { ok: true, broadcastId, record: sent ?? claimed };
     };
@@ -382,8 +387,11 @@ export async function reconcileStale(
     if (client && record.broadcastName) {
         try {
             const found = await client.findBroadcast(record.broadcastName);
+            if (found?.isDraft) return outcome((r) => ({ ...r, status: "failed", error: heldAsDraft(settings.provider) }));
             if (found) {
-                return outcome((r) => (found.isDraft ? { ...r, status: "failed", error: heldAsDraft(settings.provider) } : asSent(r, found)));
+                const sent = await outcome((r) => asSent(r, found));
+                if (sent !== record) await countSent(ctx, sent);
+                return sent;
             }
         } catch {
             // leave as failed-uncertain below

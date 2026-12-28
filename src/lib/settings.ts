@@ -26,6 +26,8 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const replyTo = stored.get("replyTo") as string | undefined;
     const logoUrl = stored.get("logoUrl") as string | undefined;
     const iconUrl = stored.get("iconUrl") as string | undefined;
+    const pictureCopies = stored.get("pictureCopies") as Settings["pictureCopies"] | undefined;
+    const resizer = stored.get("resizer");
     const senderAddress = stored.get("senderAddress") as string | undefined;
     const accentColor = stored.get("accentColor");
     const baseColor = stored.get("baseColor");
@@ -48,6 +50,9 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         replyTo: replyTo ?? "",
         logoUrl: logoUrl ?? "",
         iconUrl: iconUrl ?? "",
+        pictureCopies: pictureCopies && typeof pictureCopies === "object" ? pictureCopies : {},
+        pictureHome: stored.get("pictureHome") === "plugin" ? "plugin" : "library",
+        resizer: typeof resizer === "boolean" ? resizer : null,
         senderAddress: senderAddress ?? "",
         accentColor: isAccentColor(accentColor) ? accentColor : DEFAULT_ACCENT,
         baseColor: isBaseColor(baseColor) ? baseColor : DEFAULT_BASE,

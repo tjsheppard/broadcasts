@@ -4,12 +4,14 @@ import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
+import { copyUrl, pictureHistory, type PictureHistory } from "./pictures.js";
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
+import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
 import { defaultFooter, hasWebPage, isSitePath, loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
-import { banner, countValues, divided, NONE_VALUE } from "./ui.js";
+import { banner, countValues, divided, fmtDate, NONE_VALUE } from "./ui.js";
 
 export const MAPPING_ACTION = "save_mapping:";
 
@@ -177,20 +179,30 @@ const pathForm = (path: string, label: string): Block =>
     ]);
 
 /** The logo or icon. EmDash refuses to show a page with a picture of another site, which older versions of the plugin allowed. */
-const picture = (label: string, url: string): Block[] => [
+const picture = (label: string, url: string, copy: string | null): Block[] => [
     { type: "context", text: label },
-    url && isSitePath(url) ? { type: "image", url, alt: `Your ${label.toLowerCase()}` } : { type: "section", text: url ? "On another site" : "None" },
+    url && isSitePath(url)
+        ? { type: "image", url: copy ?? url, alt: `Your ${label.toLowerCase()}` }
+        : { type: "section", text: url ? "On another site" : "None" },
 ];
 
 /** What is saved, to look at without opening the page. */
-function design(ctx: PluginContext, settings: Settings): Block[] {
+function design(ctx: PluginContext, settings: Settings, needsPlugin: boolean): Block[] {
     const field = (label: string, options: Array<{ label: string; value: string }>, value: string) => ({
         label,
         value: options.find((option) => option.value === value)?.label ?? value,
     });
     return [
-        // EmDash shows a picture as wide as its column, and the empty third one keeps an icon from getting big.
-        { type: "columns", columns: [picture("Logo", settings.logoUrl), picture("Icon", settings.iconUrl), []] },
+        // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. The empty third
+        // column keeps an original small, until the preview page has made its copy.
+        {
+            type: "columns",
+            columns: [
+                picture("Logo", settings.logoUrl, copyUrl(ctx, settings, settings.logoUrl, LOGO_HEIGHT)),
+                picture("Icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)),
+                [],
+            ],
+        },
         {
             type: "fields",
             fields: [
@@ -198,18 +210,50 @@ function design(ctx: PluginContext, settings: Settings): Block[] {
                 field("Accent colour", ACCENT_OPTIONS, settings.accentColor),
                 field("Font", FONT_OPTIONS, settings.font),
                 field("Corner radius", RADIUS_OPTIONS, settings.radius),
+                { label: "Logo and icon load from", value: settings.pictureHome === "library" ? "Your media library" : "This plugin" },
+                // Not known before the preview page has looked.
+                ...(settings.resizer === null ? [] : [{ label: "Pictures in entries", value: settings.resizer ? "Made smaller for emails" : "Sent at their original size" }]),
             ],
         },
+        ...(needsPlugin
+            ? [{ type: "context", text: "Some emails you have sent load their logo or icon from this plugin. They lose it if you remove the plugin or switch it off." } as const]
+            : []),
         { type: "context", text: "Footer message" },
         { type: "section", text: settings.footerText || defaultFooter(ctx) },
     ];
+}
+
+type Earlier = PictureHistory["earlier"];
+const MOST_EARLIER = 10;
+
+/** What emails still load, so that nobody has to wonder where an old logo went. */
+function earlierRow(pictures: Earlier): Block {
+    const use = ({ sent, at, homes }: Earlier[number]) => {
+        if (sent === 0) return "Not sent in a broadcast.";
+        const from = homes.length > 1 ? "your media library and this plugin" : homes[0] === "library" ? "your media library" : "this plugin";
+        return `${sent === 1 ? `Sent in 1 broadcast, on ${fmtDate(at)}.` : `Sent in ${sent} broadcasts, last on ${fmtDate(at)}.`} Loads from ${from}.`;
+    };
+    return row(
+        "Earlier logos and icons",
+        "You no longer use these, but emails you sent with them load a small copy each time they are opened. A copy in your media library has a name that starts with “Email logo” or “Email icon”. Keep that file. You can delete the original.",
+        [
+            ...pictures.slice(0, MOST_EARLIER).map((item): Block => {
+                const label = item.role === "logo" ? "Logo" : "Icon";
+                return {
+                    type: "columns",
+                    columns: [[{ type: "image", url: item.url, alt: `Earlier ${item.role}` }], [{ type: "section", text: label }, { type: "context", text: use(item) }]],
+                };
+            }),
+            ...(pictures.length > MOST_EARLIER ? [{ type: "context", text: `These are the latest ${MOST_EARLIER} of ${pictures.length}.` } as const] : []),
+        ],
+    );
 }
 
 /**
  * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
  * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when an update has a step left.
  */
-function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): Block[] {
+function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], { earlier, needsPlugin }: PictureHistory): Block[] {
     const guide = previewGuideUrl(ctx);
     if (!settings.previewPath) {
         return [
@@ -247,7 +291,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): 
         row(
             "Your email design",
             "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
-            design(ctx, settings),
+            design(ctx, settings, needsPlugin),
             [
                 {
                     type: "actions",
@@ -259,6 +303,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[]): 
                 },
             ],
         ),
+        ...(earlier.length > 0 ? [earlierRow(earlier)] : []),
         row(
             "Page address",
             "Where the page is on this site. Clear it to turn the page and the previews of entries off. Your emails keep the look you saved.",
@@ -338,7 +383,7 @@ export async function settingsTabs(
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
     const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), audienceRow(settings, lists)]);
-    const appearance = panel("Appearance", appearanceRows(ctx, settings, links));
+    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, await pictureHistory(ctx, settings)));
     const advanced: TabPanel = { label: "Advanced", blocks: resets(settings.provider.name) };
 
     const collectionRows = [collectionsRow(collections, settings)];
