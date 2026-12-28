@@ -1,12 +1,14 @@
 import type { CollectionSchemaInfo } from "emdash";
+import { isRecord, mediaUrl, str } from "./email/html.js";
 import type { EntryLike, FieldMap, FieldRole } from "./types.js";
 
-export const FIELD_ROLES: FieldRole[] = ["title", "excerpt", "body"];
+export const FIELD_ROLES: FieldRole[] = ["title", "excerpt", "image", "body"];
 
-/** Shown in the Collections tab: title feeds the subject, excerpt feeds the inbox preview text. */
+/** Shown in the Collections tab: title feeds the subject, excerpt the inbox preview text, image the top of the email. */
 export const ROLE_LABELS: Record<FieldRole, string> = {
     title: "Subject",
     excerpt: "Preview text",
+    image: "Featured image",
     body: "Body",
 };
 
@@ -25,6 +27,7 @@ function firstMatch(fields: FieldInfo[], names: string[], types: Set<string>): s
 /** Field types that can fill each role. */
 export function typesForRole(role: FieldRole): Set<string> {
     if (role === "body") return new Set(["portableText"]);
+    if (role === "image") return new Set(["image"]);
     return TEXT_TYPES;
 }
 
@@ -46,6 +49,8 @@ export function detectFieldMap(collection: CollectionSchemaInfo): FieldMap {
             ["preview", "preview_text", "preheader", "excerpt", "summary", "description", "subtitle", "standfirst", "deck"],
             TEXT_TYPES,
         ),
+        // By name only, as another picture field can be anything, such as a photo of the author.
+        image: firstMatch(fields, ["featured_image", "hero_image", "cover_image", "header_image", "featured", "hero", "cover", "image"], typesForRole("image")),
         body,
     };
 }
@@ -63,6 +68,8 @@ export function resolveFieldMap(collection: CollectionSchemaInfo, stored?: Field
 export interface EntryFields {
     title: string;
     excerpt: string;
+    /** The value of an image field, as EmDash stores it. */
+    image?: unknown;
     body: unknown;
 }
 
@@ -75,6 +82,7 @@ export function readEntry(entry: EntryLike, map: FieldMap): EntryFields {
     return {
         title: text(get("title")),
         excerpt: text(get("excerpt")),
+        image: get("image") ?? null,
         body: get("body") ?? null,
     };
 }
@@ -94,7 +102,10 @@ function stable(value: unknown): string {
 /** SHA-256 of everything that ends up in the email (except the editor's panel choices). */
 export async function contentHash(entry: EntryLike, map: FieldMap): Promise<string> {
     const fields = readEntry(entry, map);
-    const source = stable({ slug: entry.slug, ...fields });
+    const { image, ...words } = fields;
+    // Only which picture it is, as EmDash can fill in more about the same one later. An entry without one hashes as before.
+    const url = mediaUrl(image, "https://site.invalid");
+    const source = stable({ slug: entry.slug, ...words, ...(url ? { image: { url, alt: isRecord(image) ? str(image.alt) : "" } } : {}) });
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }

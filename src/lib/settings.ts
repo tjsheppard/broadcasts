@@ -34,8 +34,10 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const font = stored.get("font");
     const radius = stored.get("radius");
     const footerText = stored.get("footerText") as string | undefined;
+    const footerTexts = stored.get("footerTexts") as Record<string, string> | undefined;
     const webPages = stored.get("webPages") as Record<string, boolean> | undefined;
     const showReadOnline = stored.get("showReadOnline");
+    const showTitles = stored.get("showTitles") as Record<string, boolean> | undefined;
     const previewPath = stored.get("previewPath") as string | undefined;
     const previewPageVersion = stored.get("previewPageVersion");
     const choicesResetAt = stored.get("choicesResetAt");
@@ -59,7 +61,9 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         font: isFont(font) ? font : DEFAULT_FONT,
         radius: isRadius(radius) ? radius : DEFAULT_RADIUS,
         footerText: footerText ?? "",
+        footerTexts: footerTexts && typeof footerTexts === "object" ? footerTexts : {},
         webPages: webPages && typeof webPages === "object" ? webPages : {},
+        showTitles: showTitles && typeof showTitles === "object" ? showTitles : {},
         showReadOnline: showReadOnline !== false,
         previewPath: previewPath ?? "",
         previewPageVersion: previewPageVersion ? pageVersion(previewPageVersion) : "",
@@ -75,13 +79,13 @@ export function hasWebPage(settings: Settings, collection: CollectionSchemaInfo)
     return collection.routable && (settings.webPages[collection.slug] ?? settings.showReadOnline);
 }
 
+/** Whether the entry's title and subtitle are at the top of its email, as they are unless an administrator turns that off. */
+export const showsTitle = (settings: Settings, collection: CollectionSchemaInfo): boolean => settings.showTitles[collection.slug] ?? true;
+
 /** The base URL used for links and images: the site URL from EmDash's general settings. */
 export function effectiveSiteUrl(ctx: PluginContext): string {
     return (ctx.site.url || "").replace(/\/+$/, "");
 }
-
-/** What the footer says when the site owner has not written a message. */
-export const defaultFooter = (ctx: PluginContext) => `You are receiving this email because you subscribed to ${ctx.site.name || "this site"}.`;
 
 export function clientFor(ctx: PluginContext, settings: Settings): ProviderClient | null {
     return settings.apiKey ? settings.provider.connect(http(ctx), settings.apiKey) : null;

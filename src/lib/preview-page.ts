@@ -24,6 +24,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.20.0", change: "A way back to EmDash at the top, a Discard button when you have changes, and one place in the corner that says whether the plugin and this page are up to date." },
     { version: "0.21.0", change: "One version number in the corner, which also says when an update has a step left." },
     { version: "0.22.0", change: "A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. Your logo and icon can be any size, as emails use a small copy. You choose whether that is kept in your media library or in the plugin. Pictures in entries are made smaller too." },
+    { version: "0.23.0", change: "The choice of where emails load your logo and icon from is now in the Advanced tab, copies in your media library go in a Broadcasts folder, and the footer message has moved to the Sending tab." },
 ];
 
 /** The plugin version that last changed the page. */

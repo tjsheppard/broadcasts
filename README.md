@@ -15,14 +15,17 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 2. Open **Resend Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
    and the tabs appear once it works. Only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
-   - **Sending**: the API key, a verified From address, an optional reply-to address, the postal address for
-     the footer of every email (many countries require it), and the default segment and topic.
-   - **Collections**: which collections may send, and for each one which fields fill the Subject, Preview text
-     (the grey snippet shown after the subject in an inbox) and Body. Fields are detected automatically and can
-     be changed. **Entries have a web page** adds a link to the entry at the top and the end of its email. Turn it
-     off for a collection whose entries only go out as email. A collection that is not **Routable** in EmDash never
-     links to its entries, so it has no such switch.
-   - **Appearance**: shows how your emails look now, and opens the [page of your own site](#appearance-and-email-preview)
+   - **Sending**: the API key, a verified From address, an optional reply-to address, footer text and a postal
+     address for the bottom of every email (many countries require the address), and the default segment and topic.
+   - **Collections**: which collections may send, and for each one which fields fill the Subject, Preview text (the grey
+     snippet shown after the subject in an inbox), Featured image and Body. Fields are detected automatically and can be
+     changed. The featured image is the picture at the top of the email, under your logo. It comes from an image field
+     such as `featured_image`, and an entry without one goes out as before. **Show title and subtitle at the top** puts
+     the entry's title and preview text field above the body, and is on unless you turn it off. **Entries have a web
+     page** adds a link to the entry at the top and the end of its email. Turn it off for a collection whose entries
+     only go out as email. A collection that is not **Routable** in EmDash never links to its entries, so it has no such
+     switch. Each collection can also have footer text of its own, which goes above the text for every email.
+   - **Appearance**: shows how your emails look now, with your logo, icon, colours, font and corners, and opens the [page of your own site](#appearance-and-email-preview)
      where you change it. Until your site has that page, the tab explains how to add it.
    - **Advanced**: [clears the broadcasts or resets the settings](#starting-again).
 
@@ -42,13 +45,13 @@ Administrators open the page with **Open appearance**. Next to a sample email wi
 - a logo and an icon from the media library (PNG, JPG or WebP, in any size). Emails load a small copy, so
   deleting the original does not break them. The logo is at the top of the email and the icon in the footer. Without a
   logo the icon is at the top instead, and without either the site name is.
-- where emails load those copies from: your media library (the default) or this plugin. See
-  [before you remove the plugin](#before-you-remove-the-plugin).
 - a base colour for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default Zinc)
 - an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue)
 - a sans-serif or serif font (default sans-serif)
 - a corner radius for buttons, boxes, images and tables (None, Small, Medium, or Large with pill-shaped buttons; default Small)
-- a footer message that replaces the default "you subscribed" line
+
+Where emails load those copies from is set in the **Advanced** tab: your media library (the default), where they are
+in a **Broadcasts** folder, or this plugin. See [before you remove the plugin](#before-you-remove-the-plugin).
 
 Editors use the same page to see an entry as an email in one click. Both can switch between desktop and mobile, and light
 and dark mode. A button sends what is on the page to the address of your own EmDash account, and to no other. The sample's
@@ -68,8 +71,8 @@ The **Send as broadcast** panel has two views. It opens on **Review** when there
 saved choice, and on **Edit** otherwise.
 
 - **Edit**: choose the segment, an optional topic, the subject and the preview text (leave either text empty to
-  use the default shown in grey), then press **Save and review**. The subject and preview text appear in the
-  inbox list only; switch on **Also show these in the email** to put them at the top of the body as well.
+  use the default shown in grey), then press **Save and review**. The subject and preview text are for the inbox.
+  The heading inside the email is the entry's own title, which an administrator sets for each collection.
   - An entry keeps what you save here, even when the defaults change later. **Reset to defaults** forgets it, so the
     entry follows the defaults again. It is there once an entry has choices of its own.
 - **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
@@ -106,7 +109,7 @@ is generated per recipient.
 
 ### Starting again
 
-The **Advanced** tab of **Resend Broadcasts** has two separate options for administrators. Neither one changes your
+The **Advanced** tab of **Resend Broadcasts** also has two separate options for administrators. Neither one changes your
 entries or anything in Resend.
 
 - **Clear broadcasts** removes every sent, scheduled and failed broadcast, and the choices saved on each entry. Your
@@ -120,8 +123,8 @@ To remove everything, clear the broadcasts first, because the tabs are hidden un
 
 Emails you have already sent load their logo and icon from your site each time they are opened. If you kept the copies in
 your media library, which is the default, those emails do not need the plugin. If you chose the plugin, they lose the logo
-and icon once it is removed or switched off. **Appearance** says when emails you have sent need the plugin, and changing the
-choice only helps new emails. Scheduled broadcasts are sent by the plugin, so they do not go out without it.
+and icon once it is removed or switched off. **Advanced** says when emails you have sent need the plugin, and changing the
+choice there only helps new emails. Scheduled broadcasts are sent by the plugin, so they do not go out without it.
 
 ## Limits
 

@@ -3,7 +3,7 @@ import type { PluginContext } from "emdash/plugin";
 import { contentHash, readEntry, resolveFieldMap, type EntryFields } from "./fields.js";
 import { emailPictures } from "./pictures.js";
 import { firstSentence, renderEmail, safeUrl, type RenderResult } from "./render.js";
-import { effectiveSiteUrl, getSelection, hasWebPage } from "./settings.js";
+import { effectiveSiteUrl, getSelection, hasWebPage, showsTitle } from "./settings.js";
 import type {
     AudienceLists,
     EntryLike,
@@ -120,9 +120,10 @@ export async function prepare(
         radius: settings.radius,
         baseColor: settings.baseColor,
         footerText: settings.footerText,
+        collectionFooterText: settings.footerTexts[collection.slug],
         showReadOnline: webPage,
         unsubscribeUrl: settings.provider.unsubscribeUrl,
-        showSubject: selection.showSubject === true,
+        showTitle: showsTitle(settings, collection),
         resizeImages: settings.resizer === true,
     });
 

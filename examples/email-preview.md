@@ -1,6 +1,6 @@
 # Set up the email preview page
 
-This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font, corners and the footer message. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
+This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
 Without the page, emails still go out, but there are no previews and the look cannot be changed. This page needs version 0.15.0 or later of the Resend Broadcasts plugin. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
 
@@ -62,6 +62,7 @@ These are the updates that had this step:
 | 0.20.0 | A way back to EmDash at the top, and a button that discards your changes when there are any. The name of the plugin moved to the corner, which now says whether the plugin and the page are up to date |
 | 0.21.0 | One version number in the corner, which also says when an update has a step left |
 | 0.22.0 | A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next. A logo or icon can be any size, also as WebP, as emails use a small copy, and you choose whether they load it from your media library or from the plugin. The page also checks whether your site can make the pictures in entries smaller |
+| 0.23.0 | The choice of where emails load your logo and icon from is now in the Advanced tab, and copies in your media library go in a Broadcasts folder. The footer message has moved to the Sending tab |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 
@@ -116,20 +117,20 @@ Choose a PNG, JPG or WebP of any size. The page makes a small PNG copy of it, an
 
 ### Where emails load them from
 
-An email does not contain its pictures. It loads them from your site each time it is opened, also years later. So a copy has to stay where it was when you sent the email. **Where emails load them from** lets you choose that place:
+An email does not contain its pictures. It loads them from your site each time it is opened, also years later. So a copy has to stay where it was when you sent the email. You choose that place in the **Advanced** tab of **Resend Broadcasts**:
 
 | | Your media library (default) | This plugin |
 | --- | --- | --- |
-| Where the copy is | A file whose name starts with “Email logo” or “Email icon” | The plugin's own storage, not in your media library |
+| Where the copy is | A file in the **Broadcasts** folder, with a name that starts with “Email logo” or “Email icon” | The plugin's own storage, not in your media library |
 | If you remove the plugin or switch it off | Sent emails keep their logo and icon | Sent emails lose them, until the plugin is back with its data |
 | If someone tidies the media library | Deleting that file breaks sent emails | Nothing happens |
 
 - A change is for new emails only. Emails you have sent, and scheduled ones you have approved, keep loading from the place that was chosen then.
-- With the media library, copies are added when you save. That uses your own EmDash login, so the plugin needs no extra permission.
-- If a file cannot be added, the page says so. Emails load the original until it works, and never the plugin's copy without you choosing that.
-- **Appearance** says when emails you have sent still need the plugin.
+- With the media library, the preview page adds the copies when you save. That uses your own EmDash login, so the plugin needs no extra permission.
+- If you switch to the media library and a copy is not there yet, emails load it from the plugin until you open the preview page once. **Advanced** says when that is so.
+- **Advanced** also says when emails you have sent still need the plugin.
 
-If you chose your logo and icon before version 0.22.0, opening the page once as an administrator makes their copies and adds them to your media library.
+If you chose your logo and icon before version 0.22.0, opening the page once as an administrator makes their copies and adds them to your media library. Copies that version 0.22.0 added are moved into the **Broadcasts** folder then.
 
 Inboxes load a copy without a login, from `/_emdash/api/media/file` or `/_emdash/api/plugins/resend-broadcasts/picture` on your site. EmDash allows that by itself. If you have put all of `/_emdash` behind Cloudflare Access or something similar, leave out both addresses. The pictures in your entries use the first one too.
 

@@ -219,11 +219,11 @@ describe("email header", () => {
     });
 });
 
-describe("subject and preview text in the body", () => {
+describe("title and subtitle in the body", () => {
     const input = (extra: Record<string, unknown> = {}) => ({
         subject: "The subject",
         preheader: "The preview <text>",
-        fields: { title: "Entry title", excerpt: "", body: [block([span("Hi")])] },
+        fields: { title: "Entry title", excerpt: "The summary <here>", body: [block([span("Hi")])] },
         entryUrl: "https://example.com/posts/hello",
         siteUrl: "https://example.com",
         siteName: "Example",
@@ -234,17 +234,44 @@ describe("subject and preview text in the body", () => {
     it("keeps them out of the body by default, but still sends the preview text as the hidden preheader", () => {
         const { html, text } = renderEmail(input());
         expect(html).not.toContain("<h1");
-        expect(html).not.toContain("The subject</h1");
+        expect(html).not.toContain("The summary");
         expect(html).toContain("display:none");
-        expect(text).not.toContain("The subject");
+        expect(text).not.toContain("\n\nEntry title\n\n");
     });
 
-    it("puts the subject as a heading and the preview text under it when switched on", () => {
-        const { html, text } = renderEmail(input({ showSubject: true }));
-        expect(html).toMatch(/<h1[^>]*>The subject<\/h1>/);
-        expect(html).toMatch(/<p[^>]*>The preview &lt;text&gt;<\/p>/);
-        expect(text).toContain("\n\nThe subject\n\nThe preview <text>\n\nHi");
+    it("shows the entry's title and excerpt, whatever the subject and preview text say", () => {
+        const { html, text } = renderEmail(input({ showTitle: true }));
+        expect(html).toMatch(/<h1[^>]*>Entry title<\/h1>/);
+        expect(html).toMatch(/<p[^>]*>The summary &lt;here&gt;<\/p>/);
+        expect(html).not.toContain("The subject</h1");
+        expect(text).toContain("\n\nEntry title\n\nThe summary <here>\n\nHi");
     });
+});
+
+describe("featured image", () => {
+	const body = [block([span("Body text")])];
+	const picture = { provider: "local", id: "01", alt: "A hillside", width: 2400, meta: { storageKey: "01HILL.jpg" } };
+
+	it("is above what the entry says, at the width of the email", () => {
+		const { html, text, warnings, usesLibrary } = render(body, { image: picture });
+		expect(html).toContain('<img src="https://example.com/_emdash/api/media/file/01HILL.jpg" alt="A hillside" width="536"');
+		expect(html.indexOf("01HILL.jpg")).toBeLessThan(html.indexOf("Body text"));
+		expect(text).toContain("[Image: A hillside]");
+		expect(warnings).toEqual([]);
+		expect(usesLibrary).toBe(true);
+	});
+
+	it("is left out quietly when the entry has none, and with a warning when it has no address", () => {
+		for (const image of [null, undefined, ""]) {
+			const result = render(body, { image });
+			expect(result.html).not.toContain("<img");
+			expect(result.warnings).toEqual([]);
+		}
+		const result = render(body, { image: { provider: "elsewhere", id: "abc" } });
+		expect(result.html).not.toContain("<img");
+		expect(result.errors).toEqual([]);
+		expect(result.warnings).toEqual(["The featured image has no public URL, so the email goes out without it."]);
+	});
 });
 
 describe("template options", () => {
@@ -334,11 +361,10 @@ describe("template options", () => {
         expect(html).toContain("@media (prefers-color-scheme:dark)");
     });
 
-    it("replaces the default footer line with the custom message, escaped", () => {
-        const { html, text } = renderEmail(input({ footerText: "You joined <us>\nThanks" }));
-        expect(html).toContain("You joined &lt;us&gt;<br>Thanks");
-        expect(html).not.toContain("because you subscribed");
-        expect(text).toContain("You joined <us>\nThanks\nUnsubscribe:");
+    it("adds the footer texts above the line saying why someone gets the email, escaped", () => {
+        const { html, text } = renderEmail(input({ collectionFooterText: "Members <only>\nThanks", footerText: " A charity ", senderAddress: "1 Example Street" }));
+        expect(html).toContain("Members &lt;only&gt;<br>Thanks<br><br>A charity<br><br>1 Example Street<br><br>You are receiving this email because you subscribed to");
+        expect(text).toMatch(/--\nMembers <only>\nThanks\n\nA charity\n\n1 Example Street\n\nYou are receiving this email because you subscribed to .*\nUnsubscribe:/);
     });
 
     it("hides both read-on-the-web links when turned off, but keeps the continue-reading button", () => {

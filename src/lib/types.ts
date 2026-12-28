@@ -6,6 +6,8 @@ export type RecordStatus = "approved" | "sending" | "sent" | "failed" | "lapsed"
 export interface FieldMap {
     title?: string | null;
     excerpt?: string | null;
+    /** The picture at the top of the email. */
+    image?: string | null;
     body?: string | null;
 }
 
@@ -48,10 +50,14 @@ export interface Settings {
     font: string;
     /** Name of the corner radius of buttons, boxes and images (see palette.ts). */
     radius: string;
-    /** Replaces the default "you are receiving this because" footer line when set. */
+    /** Words at the bottom of every email, above the address and the line that says why someone gets it. */
     footerText: string;
+    /** Words of their own for the emails of a collection, by collection slug. */
+    footerTexts: Record<string, string>;
     /** Whether the entries of a collection have a web page, by collection slug. See `hasWebPage`. */
     webPages: Record<string, boolean>;
+    /** Whether emails of a collection show the title and subtitle above the body, by collection slug. See `showsTitle`. */
+    showTitles: Record<string, boolean>;
     /** The one switch for every collection that came before `webPages`. Still counts where that says nothing. */
     showReadOnline: boolean;
     /** Path of the site's own email preview page; empty when it has none. */
@@ -68,8 +74,6 @@ export interface Selection {
     topicId?: string;
     subject?: string;
     preheader?: string;
-    /** Show the subject and preview text at the top of the email body. */
-    showSubject?: boolean;
     /** When it was saved (ms). */
     savedAt?: number;
 }

@@ -29,6 +29,7 @@ export async function createEnv(
 		fields: [
 			{ slug: "title", label: "Title", type: "string" },
 			{ slug: "excerpt", label: "Excerpt", type: "text" },
+			{ slug: "featured_image", label: "Featured image", type: "image" },
 			{ slug: "content", label: "Content", type: "portableText" },
 		],
 	});

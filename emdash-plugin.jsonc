@@ -10,7 +10,7 @@
 	"license": "MIT",
 	"repo": "https://github.com/tjsheppard/resend-broadcasts",
 	"author": { "name": "Tom Sheppard" },
-	"security": { "email": "sheppardnexus@gmail.com" },
+	"security": { "email": "tom@shepp.email" },
 
 	// EmDash 1.5.0 raised the calls a sandboxed plugin may make per request from 10 to 30. Sending needs about 18.
 	"release": {

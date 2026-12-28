@@ -2,6 +2,7 @@ import type { PluginContext, PluginResponse, SandboxedRouteContext } from "emdas
 import { pluginResponse } from "emdash/plugin";
 import { frugal } from "./ctx.js";
 import { safeUrl } from "./render.js";
+import { drawSwatch } from "./swatch.js";
 import { isSitePath, loadSettings } from "./settings.js";
 import type { BroadcastRecord, PictureHome, Settings } from "./types.js";
 import { isAdmin } from "./ui.js";
@@ -12,7 +13,8 @@ import { isAdmin } from "./ui.js";
  * pictures and loads them each time it is opened, so a copy has to stay where it was when the email went out. The site owner
  * chooses where that is:
  *
- * - in the media library, as an ordinary file that the page adds. Emails then do not need the plugin, but anyone can delete it.
+ * - in the media library, as an ordinary file that the page adds to a folder of its own. Emails then do not need the plugin,
+ *   but anyone can delete it.
  * - in the plugin, which serves it. Nobody can delete it, but it is gone from sent emails when the plugin is.
  *
  * The plugin has a copy in both cases, to show in EmDash, and never deletes one. The Appearance tab shows the earlier ones,
@@ -89,7 +91,11 @@ export async function handleStoredPicture(routeCtx: SandboxedRouteContext, rawCt
 
 /** Open to everyone, like the media library, as inboxes load it. The address changes with the picture, so it can be cached for good. */
 export async function handlePicture(routeCtx: SandboxedRouteContext, ctx: PluginContext): Promise<PluginResponse> {
-    const { id, h } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    const { id, h, show, value } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    if (show !== undefined) {
+        const drawn = await drawSwatch(show, value);
+        return drawn ? pluginResponse({ headers: { "content-type": "image/png" }, body: { kind: "bytes", value: drawn } }) : pluginResponse({ status: 404 });
+    }
     const files = typeof id === "string" && /^[0-9a-f]{32}$/.test(id) ? await ctx.kv.get<Files>(fileKey(id)) : null;
     const file = files?.[HEIGHTS.find((height) => String(height) === h) ?? 120];
     if (!file) return pluginResponse({ status: 404 });
@@ -98,6 +104,10 @@ export async function handlePicture(routeCtx: SandboxedRouteContext, ctx: Plugin
 
 const address = (ctx: PluginContext, id: string, height: Height) =>
     `/_emdash/api/plugins/${encodeURIComponent(ctx.plugin.id)}/picture?${new URLSearchParams({ id, h: String(height) })}`;
+
+/** The address of the picture of a choice in the Appearance tab. The version is there as a later one may draw it differently. */
+export const swatchUrl = (ctx: PluginContext, choice: { show: "base" | "accent" | "font" | "radius" | "none"; value: string }) =>
+    `/_emdash/api/plugins/${encodeURIComponent(ctx.plugin.id)}/picture?${new URLSearchParams({ ...choice, v: ctx.plugin.version })}`;
 
 /** The address of the plugin's own copy of a picture, or null when the preview page has not made one yet. */
 export function copyUrl(ctx: PluginContext, settings: Settings, url: string, height: Height = 120): string | null {
@@ -115,16 +125,21 @@ export async function handleResizer(routeCtx: SandboxedRouteContext, ctx: Plugin
 }
 
 /**
- * The logo and icon as emails load them. When the copies belong in the media library and one is not there, that is the original,
- * and not the plugin's copy, so that an email never needs the plugin without the site owner knowing. Unless it is a `trial`.
+ * The logo and icon as emails load them. A copy that belongs in the media library and is not there yet is loaded from the
+ * plugin, as the original is never sent when there is a copy. The Advanced tab says when that is so.
  */
-export function emailPictures(ctx: PluginContext, settings: Settings, siteUrl: string, trial = false): { logoUrl: string | null; iconUrl: string | null } {
+export function emailPictures(ctx: PluginContext, settings: Settings, siteUrl: string): { logoUrl: string | null; iconUrl: string | null } {
     const load = (url: string) => {
-        const own = copyUrl(ctx, settings, url);
-        const copy = settings.pictureHome === "plugin" ? own : (settings.pictureCopies[url]?.file ?? (trial ? own : null));
-        return safeUrl(copy ?? url, siteUrl);
+        const file = settings.pictureHome === "library" ? settings.pictureCopies[url]?.file : undefined;
+        return safeUrl(file ?? copyUrl(ctx, settings, url) ?? url, siteUrl);
     };
     return { logoUrl: load(settings.logoUrl), iconUrl: load(settings.iconUrl) };
+}
+
+/** Which of the logo and icon have a copy that the preview page has yet to add to the media library. */
+export function notInLibrary({ pictureHome, pictureCopies, logoUrl, iconUrl }: Settings): Array<"logo" | "icon"> {
+    const is = (url: string) => pictureHome === "library" && Boolean(pictureCopies[url] && !pictureCopies[url].file);
+    return [...(is(logoUrl) ? ["logo" as const] : []), ...(is(iconUrl) ? ["icon" as const] : [])];
 }
 
 // ---------------------------------------------------------------------------
@@ -162,10 +177,8 @@ function copiesOf({ logoUrl, iconUrl, pictureCopies }: Settings): Copies {
 
 /** The copies that an email loads when it is sent with these settings. */
 export function picturesInUse(settings: Settings): NonNullable<BroadcastRecord["pictures"]> {
-    const { logoUrl, iconUrl, pictureCopies, pictureHome: home } = settings;
-    const { logo, icon } = copiesOf(settings);
-    const isThere = (url: string) => home === "plugin" || Boolean(pictureCopies[url]?.file);
-    return { home, ...(logo && isThere(logoUrl) ? { logo } : {}), ...(icon && isThere(iconUrl) ? { icon } : {}) };
+    const home = settings.pictureHome === "plugin" || notInLibrary(settings).length > 0 ? "plugin" : "library";
+    return { home, ...copiesOf(settings) };
 }
 
 const byId = ({ logo, icon }: Copies) =>

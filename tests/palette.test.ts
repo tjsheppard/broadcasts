@@ -54,7 +54,7 @@ const renderWith = (options: { font?: string; radius?: string }) =>
         siteUrl: "https://example.com",
         siteName: "Example",
         unsubscribeUrl: UNSUBSCRIBE_URL,
-        showSubject: true,
+        showTitle: true,
         ...options,
     }).html;
 

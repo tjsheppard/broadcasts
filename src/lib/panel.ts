@@ -199,7 +199,6 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
         topicId: topicId === NONE_VALUE ? "" : topicId,
         ...(subject && subject !== prep.defaultSubject ? { subject } : {}),
         ...(preheader && preheader !== prep.defaultPreheader ? { preheader } : {}),
-        ...(values.show_subject === true ? { showSubject: true } : {}),
     });
     // Changing the choices invalidates any earlier approval.
     await revokeApproval(ctx, collection.slug, entry.id);
@@ -368,12 +367,6 @@ function editView(prep: Prepared, lists: AudienceLists, provider: string, canCan
                     placeholder: prep.defaultPreheader,
                     initial_value: selection.preheader ?? "",
                 },
-                {
-                    type: "toggle",
-                    action_id: "show_subject",
-                    label: "Also show these in the email",
-                    initial_value: selection.showSubject === true,
-                },
             ],
             submit: { label: "Save and review", action_id: "save" },
         },
@@ -408,7 +401,6 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
         label: "Edit",
         style: "secondary",
     });
-    if (prep.selection.showSubject) email.push(context("The subject and preview text also show at the top of the email."));
     // A draft has no public URL yet, so problems that only block sending would be noise.
     const blockers = isLive ? [...errors, ...sendErrors] : errors;
     if (blockers.length > 0) email.push(banner(blockers.join(" "), "alert", "This email cannot be sent yet"));

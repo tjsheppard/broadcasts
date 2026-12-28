@@ -24,7 +24,7 @@ interface Preview {
 	html: { light: string; dark: string };
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string; copy: string | null; file?: string | null }>;
-	home?: { value: string; saved: string; options: Array<{ value: string }> };
+	library?: boolean;
 	texts?: Array<{ name: string; value: string; saved: string; placeholder: string }>;
 	icon?: string;
 	sendTo?: string;
@@ -258,29 +258,15 @@ describe("brand preview", () => {
 		expect((await preview({ page: "3" }, admin)).note).not.toContain("newer version");
 	});
 
-	it("tries, sends and saves a footer message, and goes back to the default line without one", async () => {
-		host = await createEnv({ settings: { footerText: "Old words", senderAddress: "1 Example Street" } });
-		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+	it("shows the footer text from the Sending tab, which the page cannot change", async () => {
+		host = await createEnv({ settings: { footerText: "A registered charity", senderAddress: "1 Example Street" } });
 		const admin = await user("admin");
-		const tried = await preview({ footer: "New <b>words</b>\nin two lines" }, admin);
-		expect(tried.texts).toMatchObject([{ name: "footer", value: "New <b>words</b>\nin two lines", saved: "Old words" }]);
-		expect(tried.html.light).toContain("New &lt;b&gt;words&lt;/b&gt;<br>in two lines");
-		expect(tried.html.light).toContain("1 Example Street");
-		expect(await host.inspect.setting("footerText")).toBe("Old words");
-
-		await send({ footer: "Sent words" }, admin);
-		expect(emails()[0].html).toContain("Sent words");
-		expect(await host.inspect.setting("footerText")).toBe("Old words");
-
-		// A page from before 0.15.0 does not send one.
-		await save(PICKED, admin);
-		expect(await host.inspect.setting("footerText")).toBe("Old words");
-		await save({ ...PICKED, footer: ` ${"x".repeat(600)}` }, admin);
-		expect(await host.inspect.setting("footerText")).toBe("x".repeat(500));
-		await save({ ...PICKED, footer: "" }, admin);
-		const empty = await preview({}, admin);
-		expect(empty.texts?.[0]).toMatchObject({ value: "", saved: "", placeholder: "You are receiving this email because you subscribed to Test." });
-		expect(empty.html.light).toContain("because you subscribed to");
+		const shown = await preview({ footer: "Other words" }, admin);
+		expect(shown.html.light).toContain("A registered charity<br><br>1 Example Street");
+		expect(shown.html.light).not.toContain("Other words");
+		// A page from 0.22.0 or before still sends one.
+		await save({ ...PICKED, footer: "Other words" }, admin);
+		expect(await host.inspect.setting("footerText")).toBe("A registered charity");
 	});
 
 	it("tries and saves a logo and icon from the media library, and takes them away again", async () => {
@@ -359,7 +345,7 @@ describe("copies of the logo and icon", () => {
 
 		// EmDash shows a picture as large as its file, so the tab gets the size that the email shows.
 		const tab = JSON.stringify(await host.admin.act("/overview", "refresh"));
-		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url);
+		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url).filter((url) => !url.includes("show="));
 		const loaded = [];
 		for (const url of shown) loaded.push(Buffer.from(await (await load(url)).arrayBuffer()).toString("base64"));
 		expect(loaded).toEqual([files(1)[40], files(2)[32]]);
@@ -387,7 +373,7 @@ describe("copies of the logo and icon", () => {
 		expect(Buffer.from(await response.arrayBuffer()).toString("base64")).toBe(files(1)[120]);
 	});
 
-	it("sends the copies in the media library unless the plugin is chosen, and never needs the plugin without saying so", async () => {
+	it("sends the copies in the media library unless the plugin is chosen, and never the original once there is a copy", async () => {
 		host = await createEnv({ settings: { previewPath: PATH, defaultSegmentId: SEGMENT_ID, logoUrl: LOGO, iconUrl: ICON } });
 		const admin = await user("admin");
 		const design = { base: "zinc", accent: "teal", font: "sans", radius: "small", logo: LOGO, icon: ICON };
@@ -401,31 +387,43 @@ describe("copies of the logo and icon", () => {
 			expect(html).toBeTruthy();
 			return html ?? "";
 		};
-		const { home } = await preview({}, admin);
-		expect(home).toMatchObject({ value: "library", saved: "library" });
-		expect(home?.options.map(({ value }) => value)).toEqual(["library", "plugin"]);
+		expect((await preview({}, admin)).library).toBe(true);
 
-		// The page could not add the icon, so a real email has the original.
+		// The page could not add the icon yet, so that one comes from the plugin.
 		await copy({ url: LOGO, files: files(1) }, admin);
 		await copy({ url: ICON, files: files(2) }, admin);
 		expect((await stored(LOGO, LOGO_COPY, admin)).data).toEqual({});
 		const library = await approved();
 		expect(library).toContain(LOGO_COPY);
-		expect(library).toContain(ICON);
-		expect(library).not.toContain(PLUGIN);
+		expect(library).not.toContain(ICON);
+		expect(addresses(library)).toHaveLength(1);
 
-		// Trying the other choice changes nothing until it is saved.
-		expect(addresses((await preview({ home: "plugin" }, admin)).html.light)).not.toEqual([]);
-		expect(await approved()).not.toContain(PLUGIN);
-		expect((await save({ ...design, home: "plugin" }, admin)).data).toEqual({});
+		// Chosen in the Advanced tab. The page cannot change it.
+		await save({ ...design, home: "plugin" }, admin);
+		expect((await preview({}, admin)).library).toBe(true);
+		const choose = (picture_home: string) => host.admin.submit("/overview", "save_picture_home", { picture_home });
+		expect((await choose("elsewhere")).toast?.type).toBe("error");
+		expect((await choose("plugin")).toast?.type).toBe("success");
+		expect((await preview({}, admin)).library).toBe(false);
 		const plugin = await approved();
 		expect(plugin).toContain(PLUGIN);
 		expect(plugin).not.toContain("/media/file/");
+	});
 
-		// A page or request that does not say leaves it as it is, and so does one that makes no sense.
-		await save(design, admin);
-		await save({ ...design, home: "elsewhere" }, admin);
-		expect((await preview({}, admin)).home?.saved).toBe("plugin");
+	it("says in the Advanced tab when a copy is not in the media library, and when sent emails need the plugin", async () => {
+		host = await createEnv({ settings: { previewPath: PATH, logoUrl: LOGO, iconUrl: ICON } });
+		const admin = await user("admin");
+		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
+		const MISSING = "not in your media library yet";
+		expect(await tab()).not.toContain(MISSING);
+		await copy({ url: LOGO, files: files(1) }, admin);
+		await copy({ url: ICON, files: files(2) }, admin);
+		expect(await tab()).toContain("Your logo and icon are not in your media library yet, so emails load them from this plugin.");
+		await stored(LOGO, LOGO_COPY, admin);
+		expect(await tab()).toContain("Your icon is not in your media library yet");
+		expect(await tab()).toContain('"label":"Add it now"');
+		await stored(ICON, ICON_COPY, admin);
+		expect(await tab()).not.toContain(MISSING);
 	});
 
 	it("only remembers files of the media library, for pictures it has a copy of, from administrators", async () => {
@@ -458,7 +456,7 @@ describe("copies of the logo and icon", () => {
 		const admin = await user("admin");
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const saved = { base: "zinc", accent: "teal", font: "sans", radius: "small", icon: ICON };
-		const NEEDS_PLUGIN = "Some emails you have sent load their logo or icon from this plugin";
+		const NEEDS_PLUGIN = "Before you remove this plugin: some emails you have already sent load their logo or icon from it";
 		await copy({ url: LOGO, files: files(1) }, admin);
 		await copy({ url: ICON, files: files(2) }, admin);
 		await stored(LOGO, LOGO_COPY, admin);
@@ -467,7 +465,7 @@ describe("copies of the logo and icon", () => {
 			// The second one goes out after the choice was changed.
 			if (broadcast === "bc_2") {
 				expect(await tab()).not.toContain(NEEDS_PLUGIN);
-				await save({ ...saved, logo: LOGO, home: "plugin" }, admin);
+				await host.admin.submit("/overview", "save_picture_home", { picture_home: "plugin" });
 			}
 			await host.http.respond("https://api.resend.com/broadcasts", json({ id: broadcast }));
 			const id = await createEntry();
@@ -722,22 +720,45 @@ describe("preview page setting", () => {
 		host = await createEnv({ settings: { previewPath: PATH, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png", iconUrl: "/_emdash/api/media/file/icon.png" } });
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const shown = await tab();
-		for (const value of ["Olive", "Teal", "Serif", "Large"]) expect(shown).toContain(`"value":"${value}"`);
+		for (const text of ["Base colour: Olive", "Accent colour: Teal", "Font: Serif", "Corner radius: Large"]) expect(shown).toContain(`"text":"${text}"`);
+		// Each with a picture, which the plugin draws.
+		const pictures = [...shown.matchAll(/"url":"([^"]*picture\?show=[^"]*)"/g)].map(([, url]) => url);
+		expect(pictures).toHaveLength(4);
+		const drawn = new Set<string>();
+		for (const url of pictures) {
+			const response = await host.actions.routes.request("picture", { method: "GET", url: new URL(url, "https://example.com").href });
+			expect(response.headers.get("content-type")).toBe("image/png");
+			const bytes = Buffer.from(await response.arrayBuffer());
+			expect(bytes.subarray(1, 4).toString()).toBe("PNG");
+			expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([540, 72]);
+			drawn.add(bytes.toString("base64"));
+		}
+		expect(drawn.size).toBe(4);
+		for (const query of ["show=base&value=teal", "show=accent&value=nope", "show=font&value=__proto__", "show=other&value=sans"]) {
+			const response = await host.actions.routes.request("picture", { method: "GET", url: `https://example.com/_emdash/api/plugins/resend-broadcasts/picture?${query}` });
+			expect(response.status, query).toBe(404);
+			await response.arrayBuffer();
+		}
 		// Without copies EmDash can only show the originals.
 		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/logo.png"');
 		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/icon.png"');
-		expect(shown).toContain("because you subscribed to Test.");
+		// The footer message is words, not design, and is only on the preview page.
+		expect(shown).not.toContain("because you subscribed to");
 
 		// EmDash refuses the whole page when it has a picture of another site.
 		await host.fixtures.plugin.setting("logoUrl", "https://cdn.example.com/old.png");
-		await host.fixtures.plugin.setting("footerText", "Our own words");
 		const changed = await tab();
 		expect(changed).not.toContain("cdn.example.com");
 		expect(changed).toContain('"text":"On another site"');
-		expect(changed).toContain("Our own words");
 
 		await host.fixtures.plugin.setting("logoUrl", "");
-		expect(await tab()).toContain('"text":"None"');
+		const empty = await tab();
+		expect(empty).toContain('"text":"No logo chosen"');
+		const [, placeholder] = /"url":"([^"]*picture\?show=none&value=logo[^"]*)"/.exec(empty) ?? [];
+		const response = await host.actions.routes.request("picture", { method: "GET", url: new URL(placeholder, "https://example.com").href });
+		expect(response.headers.get("content-type")).toBe("image/png");
+		const bytes = Buffer.from(await response.arrayBuffer());
+		expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([340, 64]);
 	});
 
 	it("links to the entry from every state of the panel until it is sent", async () => {
@@ -755,7 +776,7 @@ describe("preview page setting", () => {
 		};
 		// Edit, as no segment is chosen yet.
 		expectLink(await host.admin.loadEditorPanel(PANEL, "posts", id));
-		const values = { segment: SEGMENT_ID, topic: "__none__", subject: "", preheader: "", show_subject: false };
+		const values = { segment: SEGMENT_ID, topic: "__none__", subject: "", preheader: "" };
 		expectLink(await host.admin.submitEditorPanel(PANEL, "posts", id, "save", values));
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
 		expectLink(await host.admin.actEditorPanel(PANEL, "posts", id, "approve"));

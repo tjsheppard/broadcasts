@@ -9,9 +9,9 @@ import { prepare } from "./prepare.js";
 import { about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import type { RenderResult } from "./render.js";
-import { defaultFooter, isSitePath, loadSettings } from "./settings.js";
+import { isSitePath, loadSettings } from "./settings.js";
 import { getCollectionInfo, getRecord } from "./state.js";
-import type { BroadcastRecord, EntryLike, PictureHome, Settings } from "./types.js";
+import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { isAdmin } from "./ui.js";
 
 export type Link = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "link" }>;
@@ -45,15 +45,6 @@ interface Picture {
     file?: string | null;
 }
 
-/** Where the small copies are kept. It has a name, `value` and `saved` like the other choices, and a line of help for each option. */
-interface Home {
-    name: string;
-    label: string;
-    value: PictureHome;
-    saved: PictureHome;
-    options: Array<{ label: string; value: PictureHome; help: string }>;
-}
-
 /** Words the page has a field for. `placeholder` is what the emails say when it is empty. */
 interface TextField {
     name: string;
@@ -79,7 +70,8 @@ interface Email {
     html: { light: string; dark: string };
     choices?: Choice[];
     images?: Picture[];
-    home?: Home;
+    /** Whether the page has to add the copies to the media library. Only administrators get it. */
+    library?: boolean;
     texts?: TextField[];
     /** The site's icon. Pages from before 0.18.1 have it at the top. */
     icon?: string;
@@ -254,27 +246,10 @@ const CHOICES: Array<Omit<Choice, "value" | "saved">> = [
 const pickedImage = (value: unknown, saved: string): string =>
     typeof value === "string" && value.length <= 500 && (value === "" || isSitePath(value)) ? value : saved;
 
-const HOMES: Home["options"] = [
-    {
-        value: "library",
-        label: "Your media library",
-        help: "We add a small copy of each as a file. Emails keep them if you remove this plugin, but not if someone deletes the file.",
-    },
-    {
-        value: "plugin",
-        label: "This plugin",
-        help: "Nobody can delete them by mistake, but emails you have sent lose them if you remove this plugin or switch it off.",
-    },
-];
-
-const isHome = (value: unknown): value is PictureHome => HOMES.some((option) => option.value === value);
-
 /** The first version of the page with a save button. */
 const SAVING_PAGE = "0.12.0";
 
-const FOOTER_LENGTH = 500;
-
-/** The sample email with the pictures, colours, font, corners and footer message that are being tried out. Nothing is saved. */
+/** The sample email with the pictures, colours, font and corners that are being tried out. Nothing is saved. */
 function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: string): Shown {
     const baseColor = isBaseColor(query.base) ? query.base : settings.baseColor;
     const accentColor = isAccentColor(query.accent) ? query.accent : settings.accentColor;
@@ -282,11 +257,9 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
     const radius = isRadius(query.radius) ? query.radius : settings.radius;
     const logoUrl = pickedImage(query.logo, settings.logoUrl);
     const iconUrl = pickedImage(query.icon, settings.iconUrl);
-    const pictureHome = isHome(query.home) ? query.home : settings.pictureHome;
-    const footerText = typeof query.footer === "string" ? str(query.footer, FOOTER_LENGTH) : settings.footerText;
     const values: Record<string, string> = { base: baseColor, accent: accentColor, font, radius };
     const saved: Record<string, string> = { base: settings.baseColor, accent: settings.accentColor, font: settings.font, radius: settings.radius };
-    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, pictureHome, baseColor, accentColor, font, radius, footerText });
+    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius });
     const copies = (url: string) => ({ copy: copyUrl(ctx, settings, url), file: settings.pictureCopies[url]?.file ?? null });
     const preview: Email = {
         title: ctx.site.name || "Your brand",
@@ -301,18 +274,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
             { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither.", value: logoUrl, saved: settings.logoUrl, ...copies(logoUrl) },
             { name: "icon", label: "Icon", help: "In the footer of your emails, as a small sign-off. Without a logo, it is at the top instead. A square picture works best.", value: iconUrl, saved: settings.iconUrl, ...copies(iconUrl) },
         ],
-        home: { name: "home", label: "Where emails load them from", value: pictureHome, saved: settings.pictureHome, options: HOMES },
-        texts: [
-            {
-                name: "footer",
-                label: "Footer message",
-                help: "Replaces the line that says why someone gets the email. Your postal address is in the Sending tab of Resend Broadcasts.",
-                placeholder: defaultFooter(ctx),
-                maxLength: FOOTER_LENGTH,
-                value: footerText,
-                saved: settings.footerText,
-            },
-        ],
+        library: settings.pictureHome === "library",
         choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
     };
     return { preview, subject: "A sample email", render };
@@ -321,7 +283,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
 /** Saves what an administrator picked on the preview page. It sends every choice, by the names in `showBrand`. */
 export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
     if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the appearance." };
-    const { base, accent, font, radius, logo, icon, home, footer } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    const { base, accent, font, radius, logo, icon } = (routeCtx.input ?? {}) as Record<string, unknown>;
     if (!isBaseColor(base) || !isAccentColor(accent) || !isFont(font) || !isRadius(radius)) {
         return { problem: "One of these choices is no longer on the list. Reload the page and choose again." };
     }
@@ -332,14 +294,10 @@ export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: P
     const iconUrl = pickedImage(icon, saved.iconUrl);
     await settings.set("logoUrl", logoUrl);
     await settings.set("iconUrl", iconUrl);
-    // Pages from before 0.22.0 do not have this choice.
-    if (isHome(home)) await settings.set("pictureHome", home);
     await settings.set("baseColor", base);
     await settings.set("accentColor", accent);
     await settings.set("font", font);
     await settings.set("radius", radius);
-    // Pages from before 0.15.0 have no field for it.
-    if (typeof footer === "string") await settings.set("footerText", str(footer, FOOTER_LENGTH));
     await keepEarlier(ctx, saved, { ...saved, logoUrl, iconUrl });
     return {};
 }

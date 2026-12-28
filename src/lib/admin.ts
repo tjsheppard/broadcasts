@@ -10,7 +10,7 @@ import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
-import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
+import { connectBlocks, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
 import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
@@ -24,6 +24,7 @@ const SAVES = new Map<string, Save>([
     ["save_audience", saveAudience],
     ["save_collections", saveCollections],
     ["save_preview_page", savePreviewPage],
+    [PICTURE_HOME_ACTION, savePictureHome],
 ]);
 
 function saveFor(actionId = ""): Save | undefined {
@@ -158,15 +159,22 @@ async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Pro
     return ok(current.apiKey ? "API key saved." : `Connected to ${current.provider.name}.`);
 }
 
+const FOOTER_LENGTH = 1000;
+/** Refused rather than cut off, as the end of a disclaimer matters. */
+const TOO_LONG = `Footer text can be up to ${FOOTER_LENGTH} characters.`;
+const footerTooLong = (value: unknown) => typeof value === "string" && value.trim().length > FOOTER_LENGTH;
+
 async function saveSender(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     const from = str(values.from_address);
     const replyTo = str(values.reply_to);
     if (from && !EMAIL_RE.test(from)) return fail("The From address must be an email, or Name <email>.");
     if (replyTo && !EMAIL_RE.test(replyTo)) return fail("The reply-to address must be an email, or Name <email>.");
+    if (footerTooLong(values.footer_text)) return fail(TOO_LONG);
     await ctx.settings.set("fromAddress", from);
     await ctx.settings.set("replyTo", replyTo);
     // A form that was opened before the address moved here does not have it.
     if (typeof values.sender_address === "string") await ctx.settings.set("senderAddress", str(values.sender_address, 500));
+    if (typeof values.footer_text === "string") await ctx.settings.set("footerText", values.footer_text.trim());
     return ok("Sender saved.");
 }
 
@@ -210,6 +218,13 @@ async function savePreviewPage(ctx: PluginContext, values: Record<string, unknow
     return ok(path ? "Email preview page saved." : "Email previews are off.");
 }
 
+async function savePictureHome(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
+    const home = str(values.picture_home);
+    if (home !== "library" && home !== "plugin") return fail("Choose where emails load them from.");
+    await ctx.settings.set("pictureHome", home);
+    return ok("Saved. New emails use this.");
+}
+
 async function saveMapping(ctx: PluginContext, slug: string, values: Record<string, unknown>): Promise<Toast> {
     const collection = (await schema(ctx).listCollections()).find((c) => c.slug === slug && !c.hidden);
     if (!collection) return fail("That collection no longer exists.");
@@ -223,10 +238,18 @@ async function saveMapping(ctx: PluginContext, slug: string, values: Record<stri
         else return fail(`"${raw}" is not a field of ${collection.label}.`);
     }
 
+    if (footerTooLong(values.collection_footer)) return fail(TOO_LONG);
+
     const current = await loadSettings(ctx);
     await ctx.settings.set("fieldMaps", { ...current.fieldMaps, [slug]: map });
     if (typeof values.web_page === "boolean") {
         await ctx.settings.set("webPages", { ...current.webPages, [slug]: values.web_page });
+    }
+    if (typeof values.show_title === "boolean") {
+        await ctx.settings.set("showTitles", { ...current.showTitles, [slug]: values.show_title });
+    }
+    if (typeof values.collection_footer === "string") {
+        await ctx.settings.set("footerTexts", { ...current.footerTexts, [slug]: values.collection_footer.trim() });
     }
     return ok(`${collection.label} settings saved.`);
 }

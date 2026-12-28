@@ -4,16 +4,17 @@ import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./fields.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
-import { copyUrl, pictureHistory, type PictureHistory } from "./pictures.js";
+import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
-import { defaultFooter, hasWebPage, isSitePath, loadAudience } from "./settings.js";
+import { hasWebPage, isSitePath, loadAudience, showsTitle } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { banner, countValues, divided, fmtDate, NONE_VALUE } from "./ui.js";
 
 export const MAPPING_ACTION = "save_mapping:";
+export const PICTURE_HOME_ACTION = "save_picture_home";
 
 export type TabPanel = Extract<Block, { type: "tab" }>["panels"][number];
 type FormBlock = Extract<Block, { type: "form" }>;
@@ -55,7 +56,7 @@ function accountRow({ name, apiKeysUrl, apiKeyPlaceholder }: Provider, connected
 function senderRow(settings: Settings): Block {
     return row(
         "Sender",
-        `Who your emails come from. The domain must be verified in ${settings.provider.name}. The postal address goes in the footer, as many countries require one in every marketing email.`,
+        `Who your emails come from. The domain must be verified in ${settings.provider.name}. The footer text and postal address go at the bottom of every email. Use the text for something like a disclaimer or a charity number. Many countries require the address in marketing email.`,
         form("sender", "save_sender", "Save sender", [
             {
                 type: "text_input",
@@ -65,6 +66,13 @@ function senderRow(settings: Settings): Block {
                 initial_value: settings.fromAddress,
             },
             { type: "text_input", action_id: "reply_to", label: "Reply-to (optional)", initial_value: settings.replyTo },
+            {
+                type: "text_input",
+                action_id: "footer_text",
+                label: "Footer text (optional)",
+                multiline: true,
+                initial_value: settings.footerText,
+            },
             {
                 type: "text_input",
                 action_id: "sender_address",
@@ -128,7 +136,7 @@ function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings)
     );
 }
 
-function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: boolean): Block {
+function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: boolean, title: boolean, footer: string): Block {
     const selects = FIELD_ROLES.map((role) => {
         const allowed = typesForRole(role);
         const options = collection.fields
@@ -145,13 +153,15 @@ function mappingRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
     return row(
         collection.label,
         collection.routable
-            ? "Which field fills each part of the email, and whether it links to the entry on your site, at the top and the end."
-            : "Which field fills each part of the email. It has no link to the entry, because this collection is not routable in EmDash.",
+            ? "Which field fills each part of the email, and whether it links to the entry on your site, at the top and the end. The subtitle is the preview text field. The footer text is only for these emails, above the text for every email."
+            : "Which field fills each part of the email. The subtitle is the preview text field. It has no link to the entry, because this collection is not routable in EmDash. The footer text is only for these emails, above the text for every email.",
         form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} settings`, [
             ...selects,
+            { type: "toggle" as const, action_id: "show_title", label: "Show title and subtitle at the top", initial_value: title },
             ...(collection.routable
                 ? [{ type: "toggle" as const, action_id: "web_page", label: "Entries have a web page", initial_value: webPage }]
                 : []),
+            { type: "text_input" as const, action_id: "collection_footer", label: `Footer text for ${collection.label} (optional)`, multiline: true, initial_value: footer },
         ]),
     );
 }
@@ -179,47 +189,42 @@ const pathForm = (path: string, label: string): Block =>
     ]);
 
 /** The logo or icon. EmDash refuses to show a page with a picture of another site, which older versions of the plugin allowed. */
-const picture = (label: string, url: string, copy: string | null): Block[] => [
-    { type: "context", text: label },
-    url && isSitePath(url)
-        ? { type: "image", url: copy ?? url, alt: `Your ${label.toLowerCase()}` }
-        : { type: "section", text: url ? "On another site" : "None" },
-];
+const picture = (ctx: PluginContext, role: "logo" | "icon", url: string, copy: string | null): Block[] => {
+    const label = role === "logo" ? "Logo" : "Icon";
+    return [
+        { type: "context", text: label },
+        ...(url && isSitePath(url)
+            ? [{ type: "image" as const, url: copy ?? url, alt: `Your ${role}` }]
+            : url
+              ? [{ type: "section" as const, text: "On another site" }]
+              : [{ type: "image" as const, url: swatchUrl(ctx, { show: "none", value: role }), alt: `No ${role} chosen` }, { type: "context" as const, text: `No ${role} chosen` }]),
+    ];
+};
 
 /** What is saved, to look at without opening the page. */
-function design(ctx: PluginContext, settings: Settings, needsPlugin: boolean): Block[] {
-    const field = (label: string, options: Array<{ label: string; value: string }>, value: string) => ({
-        label,
-        value: options.find((option) => option.value === value)?.label ?? value,
-    });
+function design(ctx: PluginContext, settings: Settings): Block[] {
+    // Each choice by name, with a picture of it.
+    const choice = (label: string, options: Array<{ label: string; value: string }>, show: "base" | "accent" | "font" | "radius", value: string): Block[] => {
+        const text = `${label}: ${options.find((option) => option.value === value)?.label ?? value}`;
+        return [{ type: "context", text }, { type: "image", url: swatchUrl(ctx, { show, value }), alt: text }];
+    };
     return [
         // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. The empty third
         // column keeps an original small, until the preview page has made its copy.
         {
             type: "columns",
             columns: [
-                picture("Logo", settings.logoUrl, copyUrl(ctx, settings, settings.logoUrl, LOGO_HEIGHT)),
-                picture("Icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)),
+                picture(ctx, "logo", settings.logoUrl, copyUrl(ctx, settings, settings.logoUrl, LOGO_HEIGHT)),
+                picture(ctx, "icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)),
                 [],
             ],
         },
-        {
-            type: "fields",
-            fields: [
-                field("Base colour", BASE_OPTIONS, settings.baseColor),
-                field("Accent colour", ACCENT_OPTIONS, settings.accentColor),
-                field("Font", FONT_OPTIONS, settings.font),
-                field("Corner radius", RADIUS_OPTIONS, settings.radius),
-                { label: "Logo and icon load from", value: settings.pictureHome === "library" ? "Your media library" : "This plugin" },
-                // Not known before the preview page has looked.
-                ...(settings.resizer === null ? [] : [{ label: "Pictures in entries", value: settings.resizer ? "Made smaller for emails" : "Sent at their original size" }]),
-            ],
-        },
-        ...(needsPlugin
-            ? [{ type: "context", text: "Some emails you have sent load their logo or icon from this plugin. They lose it if you remove the plugin or switch it off." } as const]
-            : []),
-        { type: "context", text: "Footer message" },
-        { type: "section", text: settings.footerText || defaultFooter(ctx) },
+        { type: "columns", columns: [choice("Base colour", BASE_OPTIONS, "base", settings.baseColor), choice("Accent colour", ACCENT_OPTIONS, "accent", settings.accentColor)] },
+        { type: "columns", columns: [choice("Font", FONT_OPTIONS, "font", settings.font), choice("Corner radius", RADIUS_OPTIONS, "radius", settings.radius)] },
+        // Not known before the preview page has looked.
+        ...(settings.resizer === null
+            ? []
+            : [{ type: "fields" as const, fields: [{ label: "Pictures in entries", value: settings.resizer ? "Made smaller for emails" : "Sent at their original size" }] }]),
     ];
 }
 
@@ -235,7 +240,7 @@ function earlierRow(pictures: Earlier): Block {
     };
     return row(
         "Earlier logos and icons",
-        "You no longer use these, but emails you sent with them load a small copy each time they are opened. A copy in your media library has a name that starts with “Email logo” or “Email icon”. Keep that file. You can delete the original.",
+        "You no longer use these, but emails you sent with them load a small copy each time they are opened. Copies in your media library are in the Broadcasts folder. Keep those. You can delete the original.",
         [
             ...pictures.slice(0, MOST_EARLIER).map((item): Block => {
                 const label = item.role === "logo" ? "Logo" : "Icon";
@@ -253,13 +258,13 @@ function earlierRow(pictures: Earlier): Block {
  * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
  * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when an update has a step left.
  */
-function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], { earlier, needsPlugin }: PictureHistory): Block[] {
+function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], { earlier }: PictureHistory): Block[] {
     const guide = previewGuideUrl(ctx);
     if (!settings.previewPath) {
         return [
             row(
                 "1. Add the page to your site",
-                "You choose your logo, icon, colours, font, corners and footer message on a page of your own site, next to a live preview. Editors also use it to see an entry as an email. EmDash does not let a plugin show a page like that, so your site needs one extra file. Until then, your emails keep the look they have.",
+                "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also use it to see an entry as an email. EmDash does not let a plugin show a page like that, so your site needs one extra file. Until then, your emails keep the look they have.",
                 siteTask(
                     "Set it up with an AI assistant",
                     "Copy this into Claude Code, Codex or another assistant that can open your site's project.",
@@ -291,7 +296,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
         row(
             "Your email design",
             "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
-            design(ctx, settings, needsPlugin),
+            design(ctx, settings),
             [
                 {
                     type: "actions",
@@ -332,6 +337,44 @@ const danger = (actionId: string, label: string, help: string, question: string,
     { type: "context", text: help },
 ];
 
+/** Where the copies of the logo and icon are loaded from, which decides what can break emails that were sent. */
+function pictureHomeRow(settings: Settings, links: Link[], { needsPlugin }: PictureHistory): Block {
+    const missing = notInLibrary(settings);
+    const notes: Block[] = [
+        ...(missing.length > 0
+            ? [
+                { type: "context", text: `Your ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not in your media library yet, so emails load ${missing.length > 1 ? "them" : "it"} from this plugin.` } as const,
+                // Opening the preview page is what adds them.
+                ...(links.length > 0
+                    ? [{ type: "actions", elements: links.map((link) => ({ ...link, label: `Add ${missing.length > 1 ? "them" : "it"} now` })) } as const]
+                    : []),
+            ]
+            : []),
+        ...(needsPlugin
+            ? [{ type: "context", text: "Before you remove this plugin: some emails you have already sent load their logo or icon from it, and would lose it. The same goes for switching it off." } as const]
+            : []),
+    ];
+    return row(
+        "Logo and icon in emails",
+        "Emails load small copies of them each time they are opened. In your media library, they are in the Broadcasts folder and do not need this plugin, but deleting them breaks emails you have sent. In this plugin, nobody can delete them by mistake, but emails lose them if you remove the plugin or switch it off.",
+        [
+            form("picture_home", PICTURE_HOME_ACTION, "Save", [
+                {
+                    type: "select",
+                    action_id: "picture_home",
+                    label: "Load them from",
+                    options: [
+                        { label: "Your media library", value: "library" },
+                        { label: "This plugin", value: "plugin" },
+                    ],
+                    initial_value: settings.pictureHome,
+                },
+            ]),
+            ...notes,
+        ],
+    );
+}
+
 const resets = (provider: string): Block[] => divided([
     danger(
         "clear_broadcasts",
@@ -343,7 +386,7 @@ const resets = (provider: string): Block[] => divided([
     danger(
         "reset_settings",
         "Reset settings",
-        "Removes the API key and puts everything in Sending, Collections and Appearance back to how it was when you installed the plugin. Your broadcasts stay. To remove those as well, clear them first.",
+        "Removes the API key and puts every setting, in all the tabs, back to how it was when you installed the plugin. Your broadcasts stay. To remove those as well, clear them first.",
         "Reset all settings?",
         `This removes your API key, sender, audience, collections and appearance. Nothing can be sent until you set the plugin up again, and that includes scheduled broadcasts. The list of broadcasts stays, and nothing changes in ${provider}.`,
     ),
@@ -383,8 +426,9 @@ export async function settingsTabs(
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
     const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), audienceRow(settings, lists)]);
-    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, await pictureHistory(ctx, settings)));
-    const advanced: TabPanel = { label: "Advanced", blocks: resets(settings.provider.name) };
+    const history = await pictureHistory(ctx, settings);
+    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, history));
+    const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };
 
     const collectionRows = [collectionsRow(collections, settings)];
     const noRoom: string[] = [];
@@ -392,7 +436,7 @@ export async function settingsTabs(
     for (const slug of settings.enabledCollections) {
         const collection = collections.find((c) => c.slug === slug);
         if (!collection) continue;
-        const mapping = mappingRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]), hasWebPage(settings, collection));
+        const mapping = mappingRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]), hasWebPage(settings, collection), showsTitle(settings, collection), settings.footerTexts[slug] ?? "");
         const size = countValues([mapping, { type: "divider" }]);
         if (size > room) {
             noRoom.push(collection.label);

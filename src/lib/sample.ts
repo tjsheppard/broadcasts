@@ -196,7 +196,7 @@ export function renderSample(ctx: PluginContext, settings: Settings): RenderResu
         // The sample is written in English whatever the site's language.
         locale: "en",
         // Nothing is lost when a test email outlives the plugin, so this can show a copy that is not in the media library yet.
-        ...emailPictures(ctx, settings, siteUrl, true),
+        ...emailPictures(ctx, settings, siteUrl),
         senderAddress: settings.senderAddress,
         accentColor: settings.accentColor,
         font: settings.font,

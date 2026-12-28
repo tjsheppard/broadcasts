@@ -1,6 +1,6 @@
 import { renderBlocks } from "./email/blocks.js";
-import { escapeHtml, safeUrl, type RenderContext } from "./email/html.js";
-import { button, exceptOutlook, LAYOUT_TABLE, linkCard, outlookOnly, textLink } from "./email/parts.js";
+import { escapeHtml, imageText, imageUrl, isRecord, positiveNumber, safeUrl, str, type RenderContext } from "./email/html.js";
+import { button, CONTENT_WIDTH, exceptOutlook, image, LAYOUT_TABLE, linkCard, outlookOnly, textLink } from "./email/parts.js";
 import type { EntryFields } from "./fields.js";
 import { resolveTheme, type Theme } from "./palette.js";
 
@@ -34,14 +34,19 @@ export interface RenderInput {
     font?: string;
     /** Name of the corner radius (see palette.ts); unknown or absent means the default. */
     radius?: string;
-    /** Replaces the default footer reason line when non-empty. */
+    /** Words at the bottom of every email. May span several lines. */
     footerText?: string;
+    /** Words for the emails of this entry's collection, above those for every email. */
+    collectionFooterText?: string;
     /** Link to the entry at the top and at the end of the email. Defaults to true. */
     showReadOnline?: boolean;
     /** Whether the site can make smaller versions of its pictures. Defaults to false, which sends the originals. */
     resizeImages?: boolean;
-    /** Put the subject as a heading, and the preview text under it, at the top of the body. Defaults to false. */
-    showSubject?: boolean;
+    /**
+     * Put the entry's title as a heading, and its excerpt as the subtitle under it, above the body. These are not the subject
+     * and preview text, which an editor can word differently for the inbox. Defaults to false.
+     */
+    showTitle?: boolean;
 }
 
 export interface RenderResult {
@@ -136,7 +141,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     const { fields, entryUrl, siteUrl, unsubscribeUrl } = input;
     const theme = resolveTheme(input.baseColor, input.accentColor, input.font, input.radius);
     const showReadOnline = input.showReadOnline !== false;
-    const showSubject = input.showSubject === true;
+    const showTitle = input.showTitle === true;
     const errors: string[] = [];
     const sendErrors: string[] = [];
     const warnings: string[] = [];
@@ -174,6 +179,15 @@ export function renderEmail(input: RenderInput): RenderResult {
             `${skipped.length} unsupported block${skipped.length === 1 ? "" : "s"} will be left out of the email (${kinds}).`,
         );
     }
+
+    // The featured image of the entry, above everything it says.
+    const picture = fields.image ? imageUrl(fields.image, context) : null;
+    if (fields.image && !picture) warnings.push("The featured image has no public URL, so the email goes out without it.");
+    const pictureAlt = isRecord(fields.image) ? str(fields.image.alt) : "";
+    const pictureWidth = Math.min((isRecord(fields.image) && positiveNumber(fields.image.width)) || CONTENT_WIDTH, CONTENT_WIDTH);
+    const pictureRow = picture
+        ? `<tr><td style="padding:20px 32px 0;">\n${image({ src: picture, alt: pictureAlt, caption: "", width: pictureWidth }, theme)}\n</td></tr>\n`
+        : "";
     warnings.push(...context.notes);
 
     const cta = entryUrl && body.truncated ? button("Continue reading on the web", entryUrl, theme) : "";
@@ -200,10 +214,10 @@ export function renderEmail(input: RenderInput): RenderResult {
             ? `<table ${LAYOUT_TABLE} width="100%"><tr><td valign="middle">${home}</td><td class="em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}</td></tr></table>`
             : home;
 
-    const subjectRow = showSubject
+    const titleRow = showTitle
         ? `<tr><td style="padding:20px 32px 8px;">
-<h1 class="em-head" style="margin:0 0 8px;${theme.font}font-size:28px;line-height:1.25;color:${theme.head};">${escapeHtml(input.subject)}</h1>${input.preheader
-            ? `\n<p class="em-muted" style="margin:0;${theme.font}font-size:18px;line-height:1.5;color:${theme.muted};">${escapeHtml(input.preheader)}</p>`
+<h1 class="em-head" style="margin:0 0 8px;${theme.font}font-size:28px;line-height:1.25;color:${theme.head};">${escapeHtml(fields.title)}</h1>${fields.excerpt
+            ? `\n<p class="em-muted" style="margin:0;${theme.font}font-size:18px;line-height:1.5;color:${theme.muted};">${escapeHtml(fields.excerpt)}</p>`
             : ""
         }
 </td></tr>
@@ -220,17 +234,16 @@ export function renderEmail(input: RenderInput): RenderResult {
         ? `${addressLines.map(escapeHtml).join("<br>")}<br><br>`
         : "";
 
-    const customFooter = input.footerText?.trim();
-    const footerReason = customFooter || `You are receiving this email because you subscribed to ${input.siteName}${siteLink ? ` (${siteLink})` : ""}.`;
-    const footerReasonHtml = customFooter
-        ? customFooter
-            .split(/\r?\n/)
-            .map((line) => escapeHtml(line.trim()))
-            .join("<br>")
-        : `You are receiving this email because you subscribed to ${siteLink
-            ? textLink(escapeHtml(input.siteName), siteLink, theme)
-            : escapeHtml(input.siteName)
-        }.`;
+    // The collection's words come first, as they are about what was just read.
+    const footerNotes = [input.collectionFooterText, input.footerText]
+        .map((note) => (note ?? "").split(/\r?\n/).map((line) => line.trim()).join("\n").trim())
+        .filter(Boolean);
+    const footerNotesHtml = footerNotes.map((note) => `${escapeHtml(note).replaceAll("\n", "<br>")}<br><br>`).join("");
+    const footerReason = `You are receiving this email because you subscribed to ${input.siteName}${siteLink ? ` (${siteLink})` : ""}.`;
+    const footerReasonHtml = `You are receiving this email because you subscribed to ${siteLink
+        ? textLink(escapeHtml(input.siteName), siteLink, theme)
+        : escapeHtml(input.siteName)
+    }.`;
 
     const html = `<!doctype html>
 <html lang="${escapeHtml(input.locale || "en")}" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -262,13 +275,13 @@ ${outlookOnly(`<table ${LAYOUT_TABLE} width="600" align="center"><tr><td>`)}
 <tr><td style="padding:24px 32px 0;">
 ${header}
 </td></tr>
-${subjectRow}<tr><td style="padding:${showSubject ? "8px" : "20px"} 32px 16px;">
+${pictureRow}${titleRow}<tr><td style="padding:${showTitle ? "8px" : "20px"} 32px 16px;">
 ${body.html}
 ${cta}
 ${readOnline}
 </td></tr>
 ${signOffRow}<tr><td class="em-muted em-rule" style="padding:${signOff ? "12px" : "16px"} 32px 28px;${signOff ? "" : footerLine}${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
-${addressHtml}${footerReasonHtml}<br>
+${footerNotesHtml}${addressHtml}${footerReasonHtml}<br>
 ${textLink("Unsubscribe", unsubscribeUrl, theme)}
 </td></tr>
 </table>
@@ -281,13 +294,14 @@ ${outlookOnly("</td></tr></table>")}
     const textParts = [
         input.siteName,
         ...(entryUrl && showReadOnline ? [`Read on the web: ${entryUrl}`] : []),
-        ...(showSubject ? [input.subject, input.preheader] : []),
+        ...(picture && pictureAlt ? [imageText(pictureAlt)] : []),
+        ...(showTitle ? [fields.title, fields.excerpt] : []),
         body.text,
     ].filter(Boolean);
     if (entryUrl && (showReadOnline || body.truncated)) {
         textParts.push(`${body.truncated ? "Continue reading on the web" : readLabel}: ${entryUrl}`);
     }
-    textParts.push(`--\n${addressLines.length ? `${addressLines.join("\n")}\n\n` : ""}${footerReason}\nUnsubscribe: ${unsubscribeUrl}`);
+    textParts.push(`--\n${[...footerNotes, addressLines.join("\n"), footerReason].filter(Boolean).join("\n\n")}\nUnsubscribe: ${unsubscribeUrl}`);
     const text = textParts.join("\n\n");
 
     if (!unsubscribeUrl || !html.includes(escapeHtml(unsubscribeUrl))) {
@@ -300,7 +314,7 @@ ${outlookOnly("</td></tr></table>")}
         );
     }
 
-    return { html, text, errors, sendErrors, warnings, usesLibrary: /_emdash(\/|%2F)api\1media\1file\1/.test(body.html) };
+    return { html, text, errors, sendErrors, warnings, usesLibrary: /_emdash(\/|%2F)api\1media\1file\1/.test(body.html + pictureRow) };
 }
 
 const TEST_UNSUBSCRIBE = "Unsubscribe (this link works in the real broadcast)";

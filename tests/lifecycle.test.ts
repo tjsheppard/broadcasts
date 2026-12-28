@@ -9,7 +9,7 @@ afterEach(async () => {
 });
 
 const PANEL = "send-broadcast";
-const SAVE = { segment: SEGMENT_ID, topic: "__none__", subject: "Hello", preheader: "", show_subject: false };
+const SAVE = { segment: SEGMENT_ID, topic: "__none__", subject: "Hello", preheader: "" };
 const FUTURE = () => new Date(Date.now() + 3_600_000).toISOString();
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -321,7 +321,7 @@ describe("approval and sending", () => {
 		// There is nothing to reset yet.
 		expect(await editPanel(id)).not.toContain('"action_id":"reset"');
 
-		await savePanel(id, { topic: TOPIC_ID, subject: "My own", preheader: "Mine too", show_subject: true });
+		await savePanel(id, { topic: TOPIC_ID, subject: "My own", preheader: "Mine too" });
 		await host.fixtures.plugin.setting("defaultTopicId", TOPIC_ID);
 		await savePanel(id, { subject: "My own" });
 		expect(await loadPanel(id)).not.toContain("topic: Weekly");
@@ -416,9 +416,10 @@ describe("approval and sending", () => {
 		expect(broadcastRequests().length).toBe(0);
 	});
 
-	it("adds the subject and preview text to the email body only when the toggle is on", async () => {
+	it("puts the entry's title at the top of the email, unless an administrator turns that off for the collection", async () => {
 		host = await createEnv();
-		const id = await createEntry();
+		const id = await createEntry({ title: "From the entry" });
+		await savePanel(id, { subject: "Only for the inbox" });
 		const sentHtml = async () => {
 			await endTestEmailWait(host);
 			await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
@@ -426,14 +427,69 @@ describe("approval and sending", () => {
 			const sent = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
 			return JSON.parse(new TextDecoder().decode(sent[sent.length - 1].body)).html as string;
 		};
+		expect(await sentHtml()).toMatch(/<h1[^>]*>From the entry<\/h1>/);
+		// An entry has no say in it.
+		expect(await editPanel(id)).not.toContain("show_subject");
 
+		await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", show_title: false });
+		expect(await host.inspect.setting("showTitles")).toEqual({ posts: false });
 		expect(await sentHtml()).not.toContain("<h1");
+	});
+});
 
-		await savePanel(id, { subject: "Custom subject", show_subject: true });
-		expect(await sentHtml()).toMatch(/<h1[^>]*>Custom subject<\/h1>/);
+describe("footer text", () => {
+	it("has one for every email and one for each collection, and refuses one that is too long", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		const sender = { from_address: "News <news@example.com>", footer_text: " A registered charity " };
+		const mapping = { title: "title", excerpt: "excerpt", body: "content", collection_footer: "Members only" };
+		await host.admin.submit("/overview", "save_sender", sender);
+		await host.admin.submit("/overview", "save_mapping:posts", mapping);
 
-		await savePanel(id, { subject: "Custom subject", show_subject: false });
-		expect(await sentHtml()).not.toContain("<h1");
+		const long = "x".repeat(1001);
+		for (const [action, values] of [["save_sender", { ...sender, footer_text: long }], ["save_mapping:posts", { ...mapping, collection_footer: long }]] as const) {
+			expect((await host.admin.submit("/overview", action, values)).toast).toMatchObject({ type: "error", message: "Footer text can be up to 1000 characters." });
+		}
+		expect(await host.inspect.setting("footerText")).toBe("A registered charity");
+		expect(await host.inspect.setting("footerTexts")).toEqual({ posts: "Members only" });
+
+		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "someone@example.com" });
+		const [sent] = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
+		expect(JSON.parse(new TextDecoder().decode(sent.body)).html).toContain("Members only<br><br>A registered charity<br><br>");
+	});
+});
+
+describe("featured image", () => {
+	const picture = (name: string) => ({ provider: "external", id: "", src: `https://example.com/${name}.jpg`, alt: "Hills" });
+	const sent = () => new TextDecoder().decode(broadcastRequests()[0].body);
+
+	it("goes out with the approved email, from a field found by its name", async () => {
+		host = await createEnv();
+		await respondBroadcast();
+		const id = await createEntry({ featured_image: picture("hills") });
+		await runScheduler(await approveScheduled(id));
+		expect((await record(id))?.status).toBe("sent");
+		expect(sent()).toContain("https://example.com/hills.jpg");
+	});
+
+	it("needs a new approval when the picture changes", async () => {
+		host = await createEnv();
+		const id = await createEntry({ featured_image: picture("hills") });
+		const at = await approveScheduled(id);
+		await host.actions.content.update("posts", id, { data: { featured_image: picture("sea") } });
+		await runScheduler(at);
+		expect((await record(id))?.status).not.toBe("sent");
+		expect(broadcastRequests()).toEqual([]);
+	});
+
+	it("can be turned off for the collection", async () => {
+		host = await createEnv({ settings: { fieldMaps: { posts: { image: null } } } });
+		await respondBroadcast();
+		const id = await createEntry({ featured_image: picture("hills") });
+		await runScheduler(await approveScheduled(id));
+		expect((await record(id))?.status).toBe("sent");
+		expect(sent()).not.toContain("hills.jpg");
 	});
 });
 
@@ -699,10 +755,10 @@ describe("admin pages", () => {
 		const tabs = tabsOf(await host.admin.loadPage("/overview"));
 		const expected = {
 			Overview: [],
-			Sending: ["api_key", "from_address", "reply_to", "sender_address", "segment", "topic", "reload"],
-			Collections: ["collections", "title", "excerpt", "body", "web_page"],
+			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address", "segment", "topic", "reload"],
+			Collections: ["collections", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
 			Appearance: ["preview_path"],
-			Advanced: ["clear_broadcasts", "reset_settings"],
+			Advanced: ["picture_home", "clear_broadcasts", "reset_settings"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));
 		for (const [label, ids] of Object.entries(expected)) {
@@ -815,7 +871,7 @@ describe("admin pages", () => {
 		const saves: Array<[string, Record<string, unknown>]> = [
 			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com", sender_address: "1 Example Street" }],
 			["save_audience", { segment: SEGMENT_ID, topic: TOPIC_ID }],
-			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content", web_page: false }],
+			["save_mapping:posts", { title: "title", excerpt: "__none__", body: "content", web_page: false, collection_footer: "Posts only" }],
 			["save_preview_page", { preview_path: "/email-preview" }],
 		];
 		for (const [action, values] of saves) {
@@ -835,7 +891,7 @@ describe("admin pages", () => {
 		}
 		const keys = [
 			"apiKey", "fromAddress", "replyTo", "defaultSegmentId", "defaultTopicId", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
-			"accentColor", "font", "radius", "senderAddress", "footerText", "webPages", "showReadOnline", "previewPath", "previewPageVersion",
+			"accentColor", "font", "radius", "senderAddress", "footerText", "footerTexts", "webPages", "showTitles", "showReadOnline", "previewPath", "previewPageVersion",
 		];
 		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();
 		expect((await record(id))?.status).toBe("approved");
