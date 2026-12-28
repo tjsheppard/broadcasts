@@ -6,7 +6,7 @@ import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole } from "./field
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { pageUpdate, previewGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
-import { describeResendError, type ResendClient } from "./resend.js";
+import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { defaultFooter, hasWebPage, isSitePath, loadAudience } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { banner, countValues, divided, NONE_VALUE } from "./ui.js";
@@ -33,18 +33,18 @@ function row(title: string, help: string, right: Block | Block[], below: Block[]
 // Sending
 // ---------------------------------------------------------------------------
 
-function accountRow(connected: boolean): Block {
+function accountRow({ name, apiKeysUrl, apiKeyPlaceholder }: Provider, connected: boolean): Block {
     const link = (label: string, appearance: LinkAppearance): Block => ({
         type: "actions",
-        elements: [{ type: "link", label, target: { kind: "external", url: "https://resend.com/api-keys" }, appearance }],
+        elements: [{ type: "link", label, target: { kind: "external", url: apiKeysUrl }, appearance }],
     });
     return row(
-        "Resend account",
+        `${name} account`,
         connected
             ? "The API key this site uses to send. It needs full access. It is encrypted and never shown again."
-            : "Create a key with full access in Resend, then paste it here. It is encrypted and never shown again.",
+            : `Create a key with full access in ${name}, then paste it here. It is encrypted and never shown again.`,
         form("account", "save_key", connected ? "Save key" : "Connect", [
-            { type: "secret_input", action_id: "api_key", label: "API key", placeholder: "re_...", has_value: connected },
+            { type: "secret_input", action_id: "api_key", label: "API key", placeholder: apiKeyPlaceholder, has_value: connected },
         ]),
         [connected ? link("Manage API keys", "inline") : link("Create an API key", "secondary")],
     );
@@ -53,7 +53,7 @@ function accountRow(connected: boolean): Block {
 function senderRow(settings: Settings): Block {
     return row(
         "Sender",
-        "Who your emails come from. The domain must be verified in Resend. The postal address goes in the footer, as many countries require one in every marketing email.",
+        `Who your emails come from. The domain must be verified in ${settings.provider.name}. The postal address goes in the footer, as many countries require one in every marketing email.`,
         form("sender", "save_sender", "Save sender", [
             {
                 type: "text_input",
@@ -91,11 +91,11 @@ function audienceRow(settings: Settings, lists: AudienceLists | null): Block {
                   select("segment", "Segment", lists.segments, settings.defaultSegmentId),
                   select("topic", "Topic", lists.topics, settings.defaultTopicId),
               ])
-            : { type: "context", text: "Your segments and topics appear here once they load from Resend." },
+            : { type: "context", text: `Your segments and topics appear here once they load from ${settings.provider.name}.` },
         [
             {
                 type: "actions",
-                elements: [{ type: "button", action_id: "reload", label: "Reload from Resend", style: "secondary" }],
+                elements: [{ type: "button", action_id: "reload", label: `Reload from ${settings.provider.name}`, style: "secondary" }],
             },
         ],
     );
@@ -287,30 +287,30 @@ const danger = (actionId: string, label: string, help: string, question: string,
     { type: "context", text: help },
 ];
 
-const RESETS: Block[] = divided([
+const resets = (provider: string): Block[] => divided([
     danger(
         "clear_broadcasts",
         "Clear broadcasts",
         "Unlinks every entry from its broadcast and empties the Overview tab. The choices saved on each entry go too. Your settings stay: the API key, sender, audience, collections and appearance.",
         "Clear all broadcasts?",
-        "Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. Your settings stay, and nothing changes in Resend.",
+        `Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. Your settings stay, and nothing changes in ${provider}.`,
     ),
     danger(
         "reset_settings",
         "Reset settings",
         "Removes the API key and puts everything in Sending, Collections and Appearance back to how it was when you installed the plugin. Your broadcasts stay. To remove those as well, clear them first.",
         "Reset all settings?",
-        "This removes your API key, sender, audience, collections and appearance. Nothing can be sent until you set the plugin up again, and that includes scheduled broadcasts. The list of broadcasts stays, and nothing changes in Resend.",
+        `This removes your API key, sender, audience, collections and appearance. Nothing can be sent until you set the plugin up again, and that includes scheduled broadcasts. The list of broadcasts stays, and nothing changes in ${provider}.`,
     ),
 ]);
 
 // ---------------------------------------------------------------------------
 
-/** Shown on its own until Resend accepts an API key. */
-export const connectBlocks = (): Block[] => [
-    { type: "context", text: "Connect your Resend account to get started. Everything else appears once the key works." },
+/** Shown on its own until the provider accepts an API key. */
+export const connectBlocks = (provider: Provider): Block[] => [
+    { type: "context", text: `Connect your ${provider.name} account to get started. Everything else appears once the key works.` },
     { type: "divider" },
-    accountRow(false),
+    accountRow(provider, false),
 ];
 
 interface TabOptions {
@@ -324,7 +324,7 @@ interface TabOptions {
 export async function settingsTabs(
     ctx: PluginContext,
     settings: Settings,
-    client: ResendClient,
+    client: ProviderClient,
     { forceReload, appearance: links, maxValues }: TabOptions,
 ): Promise<{ panels: TabPanel[]; problem: Block | null }> {
     const collections = (await schema(ctx).listCollections()).filter((c) => !c.hidden);
@@ -333,13 +333,13 @@ export async function settingsTabs(
     try {
         lists = await loadAudience(ctx, client, forceReload);
     } catch (error) {
-        problem = banner(describeResendError(error), "error", "Could not load segments and topics");
+        problem = banner(describeError(error), "error", "Could not load segments and topics");
     }
 
     const panel = (label: string, rows: Block[]): TabPanel => ({ label, blocks: divided(rows.map((item) => [item])) });
-    const sending = panel("Sending", [accountRow(true), senderRow(settings), audienceRow(settings, lists)]);
+    const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), audienceRow(settings, lists)]);
     const appearance = panel("Appearance", appearanceRows(ctx, settings, links));
-    const advanced: TabPanel = { label: "Advanced", blocks: RESETS };
+    const advanced: TabPanel = { label: "Advanced", blocks: resets(settings.provider.name) };
 
     const collectionRows = [collectionsRow(collections, settings)];
     const noRoom: string[] = [];

@@ -800,6 +800,14 @@ describe("admin pages", () => {
 		expect(await subject()).toBe("After");
 	});
 
+	it("keeps choices saved after a clear when the clock is behind", async () => {
+		// The servers that answer two requests do not have to agree on the time.
+		host = await createEnv({ settings: { choicesResetAt: Date.now() + 60_000 } });
+		const id = await createEntry();
+		await savePanel(id, { subject: "After" });
+		expect(JSON.stringify(await host.admin.actEditorPanel(PANEL, "posts", id, "edit"))).toContain("After");
+	});
+
 	it("resets every setting but keeps the broadcasts", async () => {
 		host = await createEnv();
 		const id = await createEntry();

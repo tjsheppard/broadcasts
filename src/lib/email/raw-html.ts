@@ -262,7 +262,7 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
             }
         } else if (Object.hasOwn(INLINE, tag)) {
             const [before, after] = INLINE[tag];
-            // Resend fills in {{{placeholders}}}; code should show them as written.
+            // The provider fills in {{{placeholders}}}; code should show them as written.
             const content = before === "<code>" ? html.replace(/\{/g, "&#123;") : html;
             if (html) add(`${before}${content}${after}`, tag === "q" ? `“${text}”` : text);
         } else if (!html.trim()) {

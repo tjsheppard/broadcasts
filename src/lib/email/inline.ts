@@ -28,7 +28,7 @@ export function renderInline(children: unknown, markDefs: unknown, c: RenderCont
                 if (def._type === "link") href = linkUrl(def.href, c);
             } else if (typeof mark === "string" && Object.hasOwn(MARK_TAGS, mark)) {
                 const [open, close] = MARK_TAGS[mark];
-                // Resend fills in {{{placeholders}}}; code should show them as written.
+                // The provider fills in {{{placeholders}}}; code should show them as written.
                 if (mark === "code") piece = piece.replace(/\{/g, "&#123;");
                 piece = `${open}${piece}${close}`;
             }

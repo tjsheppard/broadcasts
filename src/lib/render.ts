@@ -6,9 +6,6 @@ import { resolveTheme, type Theme } from "./palette.js";
 
 export { safeUrl };
 
-/** Resend replaces this per recipient. It must appear literally in every broadcast. */
-export const UNSUBSCRIBE_PLACEHOLDER = "{{{RESEND_UNSUBSCRIBE_URL}}}";
-
 const GMAIL_CLIP_BYTES = 100_000;
 
 export interface RenderInput {
@@ -19,6 +16,8 @@ export interface RenderInput {
     entryUrl: string | null;
     siteUrl: string;
     siteName: string;
+    /** What the provider replaces with the unsubscribe address of each recipient (see providers/provider.ts). */
+    unsubscribeUrl: string;
     /** Language of the entry, so screen readers and translation tools treat the email correctly. */
     locale?: string;
     /** Absolute logo image URL for the email header; without one the icon is shown there, or the site name as text when both are absent. */
@@ -128,7 +127,7 @@ function icon(src: string, alt: string, height: number, t: Theme): string {
 }
 
 export function renderEmail(input: RenderInput): RenderResult {
-    const { fields, entryUrl, siteUrl } = input;
+    const { fields, entryUrl, siteUrl, unsubscribeUrl } = input;
     const theme = resolveTheme(input.baseColor, input.accentColor, input.font, input.radius);
     const showReadOnline = input.showReadOnline !== false;
     const showSubject = input.showSubject === true;
@@ -263,7 +262,7 @@ ${readOnline}
 </td></tr>
 ${signOffRow}<tr><td class="em-muted em-rule" style="padding:${signOff ? "12px" : "16px"} 32px 28px;${signOff ? "" : footerLine}${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
 ${addressHtml}${footerReasonHtml}<br>
-${textLink("Unsubscribe", UNSUBSCRIBE_PLACEHOLDER, theme)}
+${textLink("Unsubscribe", unsubscribeUrl, theme)}
 </td></tr>
 </table>
 ${outlookOnly("</td></tr></table>")}
@@ -281,10 +280,10 @@ ${outlookOnly("</td></tr></table>")}
     if (entryUrl && (showReadOnline || body.truncated)) {
         textParts.push(`${body.truncated ? "Continue reading on the web" : readLabel}: ${entryUrl}`);
     }
-    textParts.push(`--\n${addressLines.length ? `${addressLines.join("\n")}\n\n` : ""}${footerReason}\nUnsubscribe: ${UNSUBSCRIBE_PLACEHOLDER}`);
+    textParts.push(`--\n${addressLines.length ? `${addressLines.join("\n")}\n\n` : ""}${footerReason}\nUnsubscribe: ${unsubscribeUrl}`);
     const text = textParts.join("\n\n");
 
-    if (!html.includes(UNSUBSCRIBE_PLACEHOLDER)) {
+    if (!unsubscribeUrl || !html.includes(escapeHtml(unsubscribeUrl))) {
         errors.push("The email has no unsubscribe link.");
     }
     const bytes = new TextEncoder().encode(html).byteLength;
@@ -299,10 +298,13 @@ ${outlookOnly("</td></tr></table>")}
 
 const TEST_UNSUBSCRIBE = "Unsubscribe (this link works in the real broadcast)";
 
-/** Resend only fills in the unsubscribe link for broadcasts, so a test says that instead of showing a dead link. */
-export function testCopy(email: Pick<RenderResult, "html" | "text">): { html: string; text: string } {
+/** Providers only fill in the unsubscribe link of broadcasts, so a test says that instead of showing a dead link. */
+export function testCopy(email: Pick<RenderResult, "html" | "text">, unsubscribeUrl: string): { html: string; text: string } {
+    const { html, text } = email;
+    const start = html.lastIndexOf(`<a href="${escapeHtml(unsubscribeUrl)}"`);
+    const end = html.indexOf("</a>", start) + "</a>".length;
     return {
-        html: email.html.replace(/<a href="\{\{\{RESEND_UNSUBSCRIBE_URL\}\}\}"[^>]*>Unsubscribe<\/a>/, TEST_UNSUBSCRIBE),
-        text: email.text.replace(`Unsubscribe: ${UNSUBSCRIBE_PLACEHOLDER}`, TEST_UNSUBSCRIBE),
+        html: start < 0 ? html : `${html.slice(0, start)}${TEST_UNSUBSCRIBE}${html.slice(end)}`,
+        text: text.replace(`Unsubscribe: ${unsubscribeUrl}`, TEST_UNSUBSCRIBE),
     };
 }

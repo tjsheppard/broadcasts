@@ -4,6 +4,8 @@ import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "../src/lib/sample";
 import { modernView, outlookView } from "./views";
 
+const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";
+
 type Json = Record<string, unknown>;
 
 const SITE = "https://example.com";
@@ -24,6 +26,7 @@ function render(body: unknown[], entryUrl: string | null = ENTRY) {
         entryUrl,
         siteUrl: SITE,
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
         showReadOnline: false,
     });

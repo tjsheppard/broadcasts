@@ -212,7 +212,7 @@ export function codeBox(code: string, filename: string, t: Theme): string {
     const lines = code.split("\n").map((line) =>
         escapeHtml(line)
             .replace(/^ +| {2,}/g, (spaces) => "&nbsp;".repeat(spaces.length))
-            // Resend fills in {{{placeholders}}}; code should show them as written.
+            // The provider fills in {{{placeholders}}}; code should show them as written.
             .replace(/\{/g, "&#123;"),
     );
     const name = filename

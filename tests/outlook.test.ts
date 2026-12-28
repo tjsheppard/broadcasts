@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { renderEmail } from "../src/lib/render";
 import { modernView, outlookView } from "./views";
 
+const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";
+
 type Json = Record<string, unknown>;
 
 const p = (text: string, extra: Json = {}) => ({ _type: "block", style: "normal", children: [{ _type: "span", text }], ...extra });
@@ -16,6 +18,7 @@ function render(body: unknown[], extra: Json = {}) {
         entryUrl: "https://example.com/posts/hello",
         siteUrl: "https://example.com",
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         ...extra,
     });
     return { outlook: outlookView(html), modern: modernView(html) };

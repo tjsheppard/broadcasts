@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createResendClient, describeResendError, ResendError } from "../src/lib/resend";
+import { ProviderError } from "../src/lib/providers/provider";
+import { createResendClient } from "../src/lib/providers/resend";
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
     new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -36,7 +37,7 @@ describe("resend client", () => {
 
     it("sends the broadcast with send:true and snake_case fields", async () => {
         const { http, calls } = fakeHttp(json({ id: "bc_1" }));
-        const result = await createResendClient(http, "key", noSleep).createBroadcast({
+        const result = await createResendClient(http, "key", noSleep).sendBroadcast({
             segmentId: "seg",
             topicId: "top",
             from: "a@b.c",
@@ -62,29 +63,29 @@ describe("resend client", () => {
         const error = await createResendClient(http, "re_secret", noSleep)
             .listSegments()
             .catch((e: unknown) => e);
-        expect(error).toBeInstanceOf(ResendError);
-        expect(describeResendError(error)).toContain("restricted");
-        expect(describeResendError(error)).not.toContain("re_secret");
+        expect(error).toBeInstanceOf(ProviderError);
+        expect((error as ProviderError).message).toContain("restricted");
+        expect((error as ProviderError).message).not.toContain("re_secret");
     });
 
     it("flags 5xx and network failures on writes as uncertain", async () => {
         const input = { segmentId: "s", from: "a@b.c", subject: "S", html: "h", text: "t", name: "N" };
         const five = fakeHttp(json({ message: "boom" }, 500));
-        const e1 = await createResendClient(five.http, "k", noSleep).createBroadcast(input).catch((e: unknown) => e);
-        expect((e1 as ResendError).uncertain).toBe(true);
+        const e1 = await createResendClient(five.http, "k", noSleep).sendBroadcast(input).catch((e: unknown) => e);
+        expect((e1 as ProviderError).uncertain).toBe(true);
 
         const net = fakeHttp(new Error("socket closed"));
-        const e2 = await createResendClient(net.http, "k", noSleep).createBroadcast(input).catch((e: unknown) => e);
-        expect((e2 as ResendError).uncertain).toBe(true);
+        const e2 = await createResendClient(net.http, "k", noSleep).sendBroadcast(input).catch((e: unknown) => e);
+        expect((e2 as ProviderError).uncertain).toBe(true);
 
         const bad = fakeHttp(json({ message: "invalid" }, 422));
-        const e3 = await createResendClient(bad.http, "k", noSleep).createBroadcast(input).catch((e: unknown) => e);
-        expect((e3 as ResendError).uncertain).toBe(false);
+        const e3 = await createResendClient(bad.http, "k", noSleep).sendBroadcast(input).catch((e: unknown) => e);
+        expect((e3 as ProviderError).uncertain).toBe(false);
     });
 
     it("finds a broadcast by its unique name", async () => {
         const { http } = fakeHttp(json({ data: [{ id: "x", name: "other" }, { id: "y", name: "mine" }], has_more: false }));
-        const found = await createResendClient(http, "k", noSleep).findBroadcastByName("mine");
+        const found = await createResendClient(http, "k", noSleep).findBroadcast("mine");
         expect(found?.id).toBe("y");
     });
 });

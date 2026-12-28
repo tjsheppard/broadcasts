@@ -5,9 +5,9 @@ import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, toEntry } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
-import { describeResendError } from "./resend.js";
 import { pageUpdate } from "./preview-page.js";
 import { previewLink, previewPath } from "./preview.js";
+import { describeError } from "./providers/provider.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, MAPPING_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
@@ -89,21 +89,22 @@ interface PageOptions {
 /** Everything is a tab of one page. Editors see the broadcasts only, as the settings are for administrators. */
 async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise<Block[]> {
     const { isAdmin, forceReload, sentCursor, routeCtx } = options;
+    const settings = await loadSettings(ctx);
+    const provider = settings.provider.name;
     const header: Block[] = [
         { type: "header", text: "Resend Broadcasts" },
         {
             type: "context",
-            text: "Emails an entry to your Resend subscribers when it is published. This is an unofficial plugin, not made by or affiliated with Resend.",
+            text: `Emails an entry to your ${provider} subscribers when it is published. This is an unofficial plugin, not made by or affiliated with ${provider}.`,
         },
     ];
-    const settings = await loadSettings(ctx);
     const client = clientFor(ctx, settings);
 
     if (!isAdmin) {
-        const notice = client ? [] : [banner("An administrator needs to connect Resend before broadcasts can be sent.", "alert")];
+        const notice = client ? [] : [banner(`An administrator needs to connect ${provider} before broadcasts can be sent.`, "alert")];
         return [...header, ...notice, ...(await overviewBlocks(ctx, settings, { isAdmin, rows: 15, sentCursor }))];
     }
-    if (!client) return [...header, ...connectBlocks()];
+    if (!client) return [...header, ...connectBlocks(settings.provider)];
 
     const { panels, problem } = await settingsTabs(ctx, settings, client, {
         forceReload,
@@ -137,7 +138,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
 
 const EMAIL_RE = /^[^<>@\s]+@[^<>@\s]+$|^[^<>]+<[^<>@\s]+@[^<>@\s]+>$/;
 
-/** Checks the key with Resend before keeping it, so a mistyped one never replaces a working one. */
+/** Checks the key with the provider before keeping it, so a mistyped one never replaces a working one. */
 async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     const current = await loadSettings(ctx);
     const apiKey = str(values.api_key, 500);
@@ -147,10 +148,10 @@ async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Pro
     try {
         await loadAudience(ctx, client, true);
     } catch (error) {
-        return fail(describeResendError(error));
+        return fail(describeError(error));
     }
     await ctx.settings.set("apiKey", apiKey);
-    return ok(current.apiKey ? "API key saved." : "Connected to Resend.");
+    return ok(current.apiKey ? "API key saved." : `Connected to ${current.provider.name}.`);
 }
 
 async function saveSender(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
@@ -166,13 +167,14 @@ async function saveSender(ctx: PluginContext, values: Record<string, unknown>): 
 }
 
 async function saveAudience(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
-    const client = clientFor(ctx, await loadSettings(ctx));
-    if (!client) return fail("Save a Resend API key first.");
+    const settings = await loadSettings(ctx);
+    const client = clientFor(ctx, settings);
+    if (!client) return fail(`Save a ${settings.provider.name} API key first.`);
     let lists: AudienceLists;
     try {
         lists = await loadAudience(ctx, client);
     } catch (error) {
-        return fail(describeResendError(error));
+        return fail(describeError(error));
     }
 
     const segment = str(values.segment, 100) || NONE_VALUE;
@@ -273,7 +275,7 @@ async function clear(ctx: PluginContext, value: string): Promise<Toast> {
     if (record?.status === "approved" || record?.status === "sending" || record?.status === "sent") {
         return fail("This broadcast has been scheduled or sent since, so it was not cleared.");
     }
-    // Keeps the name of an attempt that may have reached Resend, so a later broadcast still checks for it.
+    // Keeps the name of an attempt that may have reached the provider, so a later broadcast still checks for it.
     if (record && !(await revokeApproval(ctx, collectionSlug, entryId))) {
         return fail("This broadcast changed while it was being cleared. Try again.");
     }

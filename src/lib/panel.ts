@@ -6,7 +6,7 @@ import { toEntry } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { previewLink, type Link } from "./preview.js";
 import { prepare, type Prepared, type ResolvedAudience } from "./prepare.js";
-import { describeResendError, type ResendClient } from "./resend.js";
+import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { clientFor, deleteSelection, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
 import {
     approveEntry,
@@ -23,10 +23,9 @@ import {
     broadcastsLink,
     divided,
     fmtTime,
-    NO_API_KEY,
     NO_FROM_ADDRESS,
+    noApiKey,
     NONE_VALUE,
-    resendBroadcastUrl,
 } from "./ui.js";
 
 type Button = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "button" }>;
@@ -34,7 +33,7 @@ type Button = Extract<Extract<Block, { type: "actions" }>["elements"][number], {
 interface PanelEnv {
     ctx: PluginContext;
     settings: Settings;
-    client: ResendClient | null;
+    client: ProviderClient | null;
     collection: CollectionSchemaInfo;
     entry: EntryLike;
     user: SandboxedRouteContext["user"];
@@ -46,14 +45,14 @@ interface PanelEnv {
 
 async function fetchLists(
     ctx: PluginContext,
-    client: ResendClient | null,
+    client: ProviderClient | null,
     force: boolean,
 ): Promise<{ lists: AudienceLists | null; error: string | null }> {
     if (!client) return { lists: null, error: null };
     try {
         return { lists: await loadAudience(ctx, client, force), error: null };
     } catch (error) {
-        return { lists: null, error: describeResendError(error) };
+        return { lists: null, error: describeError(error) };
     }
 }
 
@@ -135,7 +134,7 @@ async function runAction(
 
         case "approve":
         case "send_now": {
-            if (!env.client) return fail(NO_API_KEY);
+            if (!env.client) return fail(noApiKey(settings));
             if (env.listError) return fail(env.listError);
             const now = action === "send_now";
             if (now && status !== "published") return fail("The entry is not published.");
@@ -182,7 +181,7 @@ async function runAction(
 /** Saves the Edit form. */
 async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Promise<Toast> {
     const { ctx, collection, entry, lists } = env;
-    if (!lists) return fail(env.listError ?? NO_API_KEY);
+    if (!lists) return fail(env.listError ?? noApiKey(env.settings));
     const segmentId = str(values.segment, 100) || NONE_VALUE;
     const topicId = str(values.topic, 100) || NONE_VALUE;
     if (segmentId === NONE_VALUE) return fail("Choose a segment.");
@@ -194,7 +193,7 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
     if (!subject && !prep.defaultSubject) return fail("Enter a subject.");
     const preheader = str(values.preheader, 200);
 
-    await saveSelection(ctx, collection.slug, entry.id, {
+    await saveSelection(ctx, env.settings, collection.slug, entry.id, {
         segmentId,
         topicId: topicId === NONE_VALUE ? "" : topicId,
         ...(subject && subject !== prep.defaultSubject ? { subject } : {}),
@@ -245,12 +244,12 @@ function summary(email: Summary, accessory?: Button): Block[] {
 
 async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     const { ctx, settings, collection, entry, lists } = env;
-    if (!env.client) return [banner(NO_API_KEY, "alert"), broadcastsLink(), ...links(env.preview)];
+    if (!env.client) return [banner(noApiKey(settings), "alert"), broadcastsLink(), ...links(env.preview)];
 
     let record = await getRecord(ctx, collection.slug, entry.id);
     if (record?.status === "sending") record = await reconcileStale(ctx, settings, record);
     if (record?.status === "sent" || record?.status === "sending" || record?.status === "approved") {
-        return progressView(record, env.preview);
+        return progressView(record, settings.provider, env.preview);
     }
 
     if (!lists) {
@@ -262,11 +261,11 @@ async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
 
     const prep = await prepare(ctx, settings, collection, entry, lists);
     const audience = currentAudience(prep, lists);
-    if (editing || !audience) return editView(prep, lists, audience !== null, env.preview);
+    if (editing || !audience) return editView(prep, lists, settings.provider.name, audience !== null, env.preview);
     return reviewView(env, prep, audience, record);
 }
 
-/** The chosen or default audience, or null when there is none or it has been deleted in Resend. */
+/** The chosen or default audience, or null when there is none or it has been deleted at the provider. */
 function currentAudience({ audience }: Prepared, lists: AudienceLists): ResolvedAudience | null {
     if (!audience || !lists.segments.some((item) => item.id === audience.segmentId)) return null;
     if (audience.topicId && !lists.topics.some((item) => item.id === audience.topicId)) return null;
@@ -274,7 +273,7 @@ function currentAudience({ audience }: Prepared, lists: AudienceLists): Resolved
 }
 
 /** A broadcast that is scheduled, on its way or sent. Nothing about it can be edited here. */
-function progressView(record: BroadcastRecord, preview: Link[]): Block[] {
+function progressView(record: BroadcastRecord, provider: Provider, preview: Link[]): Block[] {
     if (record.status === "sending") {
         return [banner("Reopen this panel in a moment to see the result.", "default", "Sending"), ...summary(record), ...links(preview)];
     }
@@ -283,13 +282,13 @@ function progressView(record: BroadcastRecord, preview: Link[]): Block[] {
         return [
             banner(`${fmtTime(record.sentAt)}, ${by}.`, "default", "Sent"),
             ...summary(record),
-            // Resend has the email that went out. The plugin does not keep a copy to preview.
+            // The provider has the email that went out. The plugin does not keep a copy to preview.
             ...(record.broadcastId
                 ? [
                       actions({
                           type: "link",
-                          label: "View in Resend",
-                          target: { kind: "external", url: resendBroadcastUrl(record.broadcastId) },
+                          label: `View in ${provider.name}`,
+                          target: { kind: "external", url: provider.broadcastUrl(record.broadcastId) },
                           appearance: "secondary",
                       }),
                   ]
@@ -331,7 +330,7 @@ const RESET_BUTTON: Button = {
 };
 
 /** One form, so nothing is saved until its button is pressed, and nothing can be sent before it is saved. */
-function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, preview: Link[]): Block[] {
+function editView(prep: Prepared, lists: AudienceLists, provider: string, canCancel: boolean, preview: Link[]): Block[] {
     const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved?: string) => ({
         type: "select" as const,
         action_id: actionId,
@@ -344,7 +343,7 @@ function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, prev
     const hasChoices = Object.keys(selection).length > 0;
     return [
         ...(isGone
-            ? [banner("The segment or topic chosen before no longer exists in Resend. Choose another.", "alert")]
+            ? [banner(`The segment or topic chosen before no longer exists in ${provider}. Choose another.`, "alert")]
             : []),
         {
             type: "form",
@@ -378,7 +377,7 @@ function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, prev
         },
         actions(
             ...(canCancel ? [{ type: "button", action_id: "cancel_edit", label: "Cancel", style: "secondary" } as const] : []),
-            { type: "button", action_id: "reload", label: "Reload from Resend", style: "secondary" },
+            { type: "button", action_id: "reload", label: `Reload from ${provider}`, style: "secondary" },
             ...preview,
             ...(hasChoices ? [RESET_BUTTON] : []),
         ),
@@ -388,6 +387,7 @@ function editView(prep: Prepared, lists: AudienceLists, canCancel: boolean, prev
 /** Exactly what will go out, then a test, then the button that sends it. */
 function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, record: BroadcastRecord | null): Block[] {
     const { status } = env.entry;
+    const provider = env.settings.provider.name;
     const { errors, sendErrors, warnings } = prep.render;
     const isLive = status === "published" || status === "scheduled";
     // A retry sends the email as it was approved, so that is what to show.
@@ -395,7 +395,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
 
     const notices: Block[] = [];
     if (record?.status === "failed") {
-        notices.push(banner(record.error ?? "Resend did not accept the broadcast.", "error", "Not sent"));
+        notices.push(banner(record.error ?? `${provider} did not accept the broadcast.`, "error", "Not sent"));
     } else if (record?.status === "lapsed") {
         notices.push(banner("The entry changed after this was scheduled. Review it and schedule it again.", "alert", "Unscheduled"));
     }
@@ -434,11 +434,17 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
     if (errors.length === 0) groups.push([test]);
     if (!isLive) groups.push([context("Publish or schedule this entry to send the broadcast.")]);
     else if (!env.settings.fromAddress) groups.push([banner(NO_FROM_ADDRESS, "alert")]);
-    else if (blockers.length === 0) groups.push(sendBlocks(env.entry, prep.subject, audience, failed));
+    else if (blockers.length === 0) groups.push(sendBlocks(env.entry, prep.subject, audience, failed, provider));
     return divided(groups);
 }
 
-function sendBlocks(entry: EntryLike, subject: string, audience: ResolvedAudience, failed: BroadcastRecord | null): Block[] {
+function sendBlocks(
+    entry: EntryLike,
+    subject: string,
+    audience: ResolvedAudience,
+    failed: BroadcastRecord | null,
+    provider: string,
+): Block[] {
     if (failed) {
         return [
             actions({
@@ -448,7 +454,7 @@ function sendBlocks(entry: EntryLike, subject: string, audience: ResolvedAudienc
                 style: "primary",
                 confirm: {
                     title: "Retry this broadcast?",
-                    text: `This sends “${failed.subject}” to ${audienceLabel(failed)}, unless Resend already sent it the first time.`,
+                    text: `This sends “${failed.subject}” to ${audienceLabel(failed)}, unless ${provider} already sent it the first time.`,
                     confirm: "Retry broadcast",
                     deny: "Cancel",
                     style: "danger",

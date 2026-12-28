@@ -5,7 +5,7 @@ import { content } from "./ctx.js";
 import { getDismissed } from "./settings.js";
 import { recordId } from "./state.js";
 import type { BroadcastRecord, Settings } from "./types.js";
-import { audienceLabel, divided, fmtTime, resendBroadcastUrl } from "./ui.js";
+import { audienceLabel, divided, fmtTime } from "./ui.js";
 
 type TableBlock = Extract<Block, { type: "table" }>;
 type Row = Record<string, unknown>;
@@ -28,7 +28,7 @@ const entryLink = (collection: string, id: string) => ({
     target: { kind: "content", collection, id },
 });
 
-function retryButton(record: BroadcastRecord) {
+function retryButton(record: BroadcastRecord, provider: string) {
     return {
         type: "button",
         action_id: "retry",
@@ -37,7 +37,7 @@ function retryButton(record: BroadcastRecord) {
         value: recordId(record.collection, record.entryId),
         confirm: {
             title: "Retry sending?",
-            text: "This sends the approved email, unless Resend already sent it the first time.",
+            text: `This sends the approved email, unless ${provider} already sent it the first time.`,
             confirm: "Retry",
             deny: "Cancel",
             style: "danger",
@@ -59,7 +59,7 @@ const clearButton = (id: string) => ({
     },
 });
 
-function unlinkButton(record: BroadcastRecord) {
+function unlinkButton(record: BroadcastRecord, provider: string) {
     return {
         type: "button",
         action_id: "unlink",
@@ -68,7 +68,7 @@ function unlinkButton(record: BroadcastRecord) {
         value: recordId(record.collection, record.entryId),
         confirm: {
             title: "Unlink this entry from its broadcast?",
-            text: "The entry will forget it was ever sent and can be scheduled and emailed again, so subscribers may receive it twice. The broadcast in Resend is not deleted or changed.",
+            text: `The entry will forget it was ever sent and can be scheduled and emailed again, so subscribers may receive it twice. The broadcast in ${provider} is not deleted or changed.`,
             confirm: "Unlink",
             deny: "Cancel",
             style: "danger",
@@ -116,6 +116,7 @@ async function entriesWithoutBroadcast(ctx: PluginContext, settings: Settings, a
 
 export async function overviewBlocks(ctx: PluginContext, settings: Settings, options: OverviewOptions): Promise<Block[]> {
     const { isAdmin, rows, sentCursor } = options;
+    const { provider } = settings;
     const store = ctx.storage.broadcasts as StorageCollection<BroadcastRecord>;
     const newest = (status: BroadcastRecord["status"], limit: number, cursor?: string) =>
         store.query({ where: { status }, orderBy: { updatedAt: "desc" }, limit, cursor });
@@ -133,7 +134,7 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
         detail: record.error ?? "",
         when: fmtTime(record.sendAfter ?? record.updatedAt),
         entry: entryLink(record.collection, record.entryId),
-        ...(record.status === "failed" ? { retry: retryButton(record) } : {}),
+        ...(record.status === "failed" ? { retry: retryButton(record, provider.name) } : {}),
         clear: clearButton(recordId(record.collection, record.entryId)),
     });
     const attention = [
@@ -197,14 +198,14 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
         ),
         list(
             "Sent",
-            "Open one in Resend to see its deliveries.",
+            `Open one in ${provider.name} to see its deliveries.`,
             {
                 columns: [
                     NAME,
                     AUDIENCE,
                     { key: "when", label: "Sent" },
                     action("entry"),
-                    action("resend"),
+                    action("broadcast"),
                     ...(isAdmin ? [action("unlink")] : []),
                 ],
                 rows: sent.items.map(({ data }) => ({
@@ -214,14 +215,14 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
                     entry: entryLink(data.collection, data.entryId),
                     ...(data.broadcastId
                         ? {
-                              resend: {
+                              broadcast: {
                                   type: "link",
-                                  label: "Open in Resend",
-                                  target: { kind: "external", url: resendBroadcastUrl(data.broadcastId) },
+                                  label: `Open in ${provider.name}`,
+                                  target: { kind: "external", url: provider.broadcastUrl(data.broadcastId) },
                               },
                           }
                         : {}),
-                    ...(isAdmin ? { unlink: unlinkButton(data) } : {}),
+                    ...(isAdmin ? { unlink: unlinkButton(data, provider.name) } : {}),
                 })),
                 ...(sent.hasMore && sent.cursor ? { next_cursor: sent.cursor } : {}),
                 page_action_id: "sent_page",

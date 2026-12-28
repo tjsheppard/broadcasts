@@ -1,11 +1,11 @@
 import type { BlockResponse } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
+import { describeError } from "./providers/provider.js";
 import { testCopy, type RenderResult } from "./render.js";
-import { describeResendError } from "./resend.js";
 import { countTestEmail } from "./send-limit.js";
 import { clientFor } from "./settings.js";
 import type { Settings } from "./types.js";
-import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
+import { NO_FROM_ADDRESS, noApiKey } from "./ui.js";
 
 export type Toast = NonNullable<BlockResponse["toast"]>;
 
@@ -43,7 +43,7 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
     const client = clientFor(ctx, settings);
     const { user } = email;
     if (!user) return fail("Sign in to send an email.");
-    if (!client) return fail(NO_API_KEY);
+    if (!client) return fail(noApiKey(settings));
     if (!settings.fromAddress) return fail(NO_FROM_ADDRESS);
     const to = str(email.to, 254) || user.email;
     if (!to) return fail("Your account has no email address. Enter one to send this to.");
@@ -57,10 +57,10 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
             from: settings.fromAddress,
             to,
             subject: `[${email.kind}] ${email.subject}`,
-            ...testCopy(email.render),
+            ...testCopy(email.render, settings.provider.unsubscribeUrl),
         });
         return ok(`${email.kind} email sent to ${to}.`);
     } catch (error) {
-        return fail(describeResendError(error));
+        return fail(describeError(error));
     }
 }

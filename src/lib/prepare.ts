@@ -121,6 +121,7 @@ export async function prepare(
         baseColor: settings.baseColor,
         footerText: settings.footerText,
         showReadOnline: webPage,
+        unsubscribeUrl: settings.provider.unsubscribeUrl,
         showSubject: selection.showSubject === true,
     });
 

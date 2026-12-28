@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { renderEmail } from "../src/lib/render";
 import { modernView, outlookView } from "./views";
 
+const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";
+
 const SITE = "https://example.com";
 const ENTRY = `${SITE}/posts/hello`;
 const after = { _type: "block", style: "normal", children: [{ _type: "span", text: "after" }] };
@@ -14,6 +16,7 @@ function render(block: Record<string, unknown>, entryUrl: string | null = ENTRY)
         entryUrl,
         siteUrl: SITE,
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
         showReadOnline: false,
     });

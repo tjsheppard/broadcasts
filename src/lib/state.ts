@@ -3,12 +3,12 @@ import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { contentHash, resolveFieldMap } from "./fields.js";
 import type { Prepared } from "./prepare.js";
-import { describeResendError, ResendError, type FoundBroadcast } from "./resend.js";
+import { describeError, ProviderError, type FoundBroadcast, type Provider } from "./providers/provider.js";
 import { clientFor } from "./settings.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
-import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
+import { NO_FROM_ADDRESS, noApiKey } from "./ui.js";
 
-/** A send stuck in `sending` for longer than this is reconciled against Resend. */
+/** A send stuck in `sending` for longer than this is reconciled against the provider. */
 export const STALE_SENDING_MS = 5 * 60 * 1000;
 
 export const recordId = (collection: string, entryId: string) => `${collection}:${entryId}`;
@@ -58,8 +58,8 @@ async function mutate(
     return null;
 }
 
-const HELD_AS_DRAFT =
-    "Resend has this broadcast as a draft and has not sent it. Send or delete the draft in Resend, then try again here.";
+const heldAsDraft = ({ name }: Provider) =>
+    `${name} has this broadcast as a draft and has not sent it. Send or delete the draft in ${name}, then try again here.`;
 
 const asSent = (record: BroadcastRecord, found: FoundBroadcast): BroadcastRecord => ({
     ...record,
@@ -73,7 +73,7 @@ const asSent = (record: BroadcastRecord, found: FoundBroadcast): BroadcastRecord
 });
 
 /**
- * A send that seemed to fail may still have reached Resend. Looks for it before anything is sent again.
+ * A send that seemed to fail may still have reached the provider. Looks for it before anything is sent again.
  * Returns why nothing may be sent, or null when it is safe to go ahead.
  */
 async function blockedByEarlierAttempt(
@@ -85,17 +85,17 @@ async function blockedByEarlierAttempt(
     if (!record.broadcastName || !client) return null;
     let found: FoundBroadcast | null;
     try {
-        found = await client.findBroadcastByName(record.broadcastName);
+        found = await client.findBroadcast(record.broadcastName);
     } catch (error) {
-        return `Nothing was sent, because the earlier attempt could not be checked. ${describeResendError(error)}`;
+        return `Nothing was sent, because the earlier attempt could not be checked. ${describeError(error)}`;
     }
     if (!found) return null;
-    if (found.isDraft) return HELD_AS_DRAFT;
+    if (found.isDraft) return heldAsDraft(settings.provider);
     const earlier = found;
     await mutate(ctx, recordId(record.collection, record.entryId), (r) =>
         r.broadcastName === record.broadcastName && r.status !== "sending" && r.status !== "sent" ? asSent(r, earlier) : null,
     );
-    return "Resend had already sent this broadcast, so it was not sent again.";
+    return `${settings.provider.name} had already sent this broadcast, so it was not sent again.`;
 }
 
 export type ApproveResult =
@@ -111,7 +111,7 @@ export async function approveEntry(
     sendAfter: string | null,
 ): Promise<ApproveResult> {
     const errors = [...prep.render.errors, ...prep.render.sendErrors];
-    if (!settings.apiKey) errors.push(NO_API_KEY);
+    if (!settings.apiKey) errors.push(noApiKey(settings));
     if (!settings.fromAddress) errors.push(NO_FROM_ADDRESS);
     if (!prep.audience) errors.push("Choose a segment.");
     if (errors.length > 0 || !prep.audience) return { ok: false, errors };
@@ -244,18 +244,15 @@ export type SendOutcome =
         message: string;
     };
 
-/** Resend rejects broadcast names longer than 70 characters. */
-const MAX_BROADCAST_NAME_LENGTH = 70;
-
-function broadcastName(record: BroadcastRecord, attemptId: string): string {
+function broadcastName(record: BroadcastRecord, attemptId: string, maxLength: number): string {
     const date = new Date().toISOString().slice(0, 10);
     const suffix = ` (${date}) #${attemptId}`;
     // The suffix keeps the name unique for later lookup, so shorten the title instead.
-    return `${record.title.slice(0, MAX_BROADCAST_NAME_LENGTH - suffix.length).trimEnd()}${suffix}`;
+    return `${record.title.slice(0, maxLength - suffix.length).trimEnd()}${suffix}`;
 }
 
 /**
- * Send the approved snapshot as a Resend broadcast, exactly once.
+ * Send the approved snapshot as a broadcast, exactly once.
  *
  * The approval is claimed with compare-and-set before any request is made, so a
  * double-fired hook, a retry click and a concurrent publish cannot both send.
@@ -302,6 +299,7 @@ export async function sendRecord(
         };
     }
 
+    const { provider } = settings;
     const attemptId = crypto.randomUUID().slice(0, 8);
     const claimed = await mutate(ctx, id, (r) => {
         const ok = isSendable(r) || (options.retry === true && r.status === "failed");
@@ -311,7 +309,7 @@ export async function sendRecord(
             status: "sending",
             prevStatus: undefined,
             attemptId,
-            broadcastName: broadcastName(r, attemptId),
+            broadcastName: broadcastName(r, attemptId, provider.maxNameLength),
             error: undefined,
         };
     });
@@ -335,11 +333,11 @@ export async function sendRecord(
     };
 
     const client = clientFor(ctx, settings);
-    if (!client) return fail("No Resend API key is configured.");
+    if (!client) return fail(`No ${provider.name} API key is configured.`);
     if (!settings.fromAddress) return fail("No From address is configured.");
 
     try {
-        const created = await client.createBroadcast({
+        const created = await client.sendBroadcast({
             segmentId: claimed.segmentId,
             topicId: claimed.topicId,
             from: settings.fromAddress,
@@ -347,23 +345,23 @@ export async function sendRecord(
             subject: claimed.subject,
             html: claimed.html,
             text: claimed.text,
-            name: claimed.broadcastName ?? broadcastName(claimed, attemptId),
+            name: claimed.broadcastName ?? broadcastName(claimed, attemptId, provider.maxNameLength),
         });
         return await succeed(created.id);
     } catch (error) {
-        if (error instanceof ResendError && error.uncertain && claimed.broadcastName) {
+        if (error instanceof ProviderError && error.uncertain && claimed.broadcastName) {
             try {
-                const found = await client.findBroadcastByName(claimed.broadcastName);
-                if (found?.isDraft) return fail(HELD_AS_DRAFT);
+                const found = await client.findBroadcast(claimed.broadcastName);
+                if (found?.isDraft) return fail(heldAsDraft(provider));
                 if (found) return await succeed(found.id);
             } catch {
                 // fall through to the uncertain failure below
             }
             return fail(
-                `${describeResendError(error)} Resend may still have sent the broadcast. Retry checks that before sending it again.`,
+                `${describeError(error)} ${provider.name} may still have sent the broadcast. Retry checks that before sending it again.`,
             );
         }
-        return fail(describeResendError(error));
+        return fail(describeError(error));
     }
 }
 
@@ -383,9 +381,9 @@ export async function reconcileStale(
 
     if (client && record.broadcastName) {
         try {
-            const found = await client.findBroadcastByName(record.broadcastName);
+            const found = await client.findBroadcast(record.broadcastName);
             if (found) {
-                return outcome((r) => (found.isDraft ? { ...r, status: "failed", error: HELD_AS_DRAFT } : asSent(r, found)));
+                return outcome((r) => (found.isDraft ? { ...r, status: "failed", error: heldAsDraft(settings.provider) } : asSent(r, found)));
             }
         } catch {
             // leave as failed-uncertain below
@@ -394,6 +392,6 @@ export async function reconcileStale(
     return outcome((r) => ({
         ...r,
         status: "failed",
-        error: "The send was interrupted. Retry checks whether Resend sent it before sending it again.",
+        error: `The send was interrupted. Retry checks whether ${settings.provider.name} sent it before sending it again.`,
     }));
 }

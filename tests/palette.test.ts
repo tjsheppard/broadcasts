@@ -4,6 +4,8 @@ import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "../src/lib/sample";
 import { modernView, outlookView } from "./views";
 
+const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";
+
 /** WCAG AA for text of any size. */
 const READABLE = 4.5;
 /** WCAG asks 3 of a line that carries meaning. Yellow falls just short on white, but bold text marks a link as well. */
@@ -51,6 +53,7 @@ const renderWith = (options: { font?: string; radius?: string }) =>
         entryUrl: "https://example.com/p",
         siteUrl: "https://example.com",
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         showSubject: true,
         ...options,
     }).html;

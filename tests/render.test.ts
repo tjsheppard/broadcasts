@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { EntryFields } from "../src/lib/fields";
-import { renderEmail, safeUrl, UNSUBSCRIBE_PLACEHOLDER } from "../src/lib/render";
+import { renderEmail, safeUrl } from "../src/lib/render";
 import { modernView, outlookView } from "./views";
+
+const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";
 
 const span = (text: string, marks: string[] = []) => ({ _type: "span", text, marks });
 const block = (children: unknown[], extra: Record<string, unknown> = {}) => ({
@@ -20,6 +22,7 @@ function render(body: unknown, overrides: Partial<EntryFields> = {}, entryUrl: s
         entryUrl,
         siteUrl: "https://example.com",
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
     });
 }
 
@@ -34,8 +37,8 @@ describe("renderEmail", () => {
         expect(result.html).toContain("<strong>bold</strong>");
         expect(result.html).toContain("&amp; &lt;tags&gt;");
         expect(result.html).not.toContain("<tags>");
-        expect(result.html).toContain(UNSUBSCRIBE_PLACEHOLDER);
-        expect(result.text).toContain(UNSUBSCRIBE_PLACEHOLDER);
+        expect(result.html).toContain(UNSUBSCRIBE_URL);
+        expect(result.text).toContain(UNSUBSCRIBE_URL);
         expect(result.text).toContain("Some bold & <tags>");
     });
 
@@ -159,6 +162,7 @@ describe("email header", () => {
         entryUrl: "https://example.com/posts/hello",
         siteUrl: "https://example.com",
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         logoUrl,
     });
 
@@ -223,6 +227,7 @@ describe("subject and preview text in the body", () => {
         entryUrl: "https://example.com/posts/hello",
         siteUrl: "https://example.com",
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         ...extra,
     });
 
@@ -250,6 +255,7 @@ describe("template options", () => {
         entryUrl: "https://example.com/posts/hello",
         siteUrl: "https://example.com",
         siteName: "Example",
+        unsubscribeUrl: UNSUBSCRIBE_URL,
         ...extra,
     });
 
@@ -287,7 +293,7 @@ describe("template options", () => {
 
     it("draws the small links at the top and in the footer like all others", () => {
         const { html } = renderEmail(input({ accentColor: "rose" }));
-        for (const [href, label] of [["https://example.com/posts/hello", "Read on the web"], ["https://example.com/", "Example"], [UNSUBSCRIBE_PLACEHOLDER, "Unsubscribe"]]) {
+        for (const [href, label] of [["https://example.com/posts/hello", "Read on the web"], ["https://example.com/", "Example"], [UNSUBSCRIBE_URL, "Unsubscribe"]]) {
             expect(html).toContain(
                 `<a href="${href}" class="em-link" style="color:#18181b;font-weight:bold;text-decoration:none;border-bottom:1px solid #ec003f;">${label}</a>`,
             );

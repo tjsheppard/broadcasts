@@ -3,7 +3,8 @@ import type { PluginContext } from "emdash/plugin";
 import { http } from "./ctx.js";
 import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, DEFAULT_RADIUS, isAccentColor, isBaseColor, isFont, isRadius } from "./palette.js";
 import { pageVersion } from "./preview-page.js";
-import { createResendClient, type ResendClient } from "./resend.js";
+import type { ProviderClient } from "./providers/provider.js";
+import { resend } from "./providers/resend.js";
 import type {
     AudienceLists,
     FieldMap,
@@ -37,6 +38,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const previewPageVersion = stored.get("previewPageVersion");
     const choicesResetAt = stored.get("choicesResetAt");
     return {
+        provider: resend,
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
         enabledCollections: Array.isArray(enabledCollections) ? enabledCollections : [],
         fieldMaps: fieldMaps && typeof fieldMaps === "object" ? fieldMaps : {},
@@ -76,14 +78,14 @@ export function effectiveSiteUrl(ctx: PluginContext): string {
 /** What the footer says when the site owner has not written a message. */
 export const defaultFooter = (ctx: PluginContext) => `You are receiving this email because you subscribed to ${ctx.site.name || "this site"}.`;
 
-export function clientFor(ctx: PluginContext, settings: Settings): ResendClient | null {
-    return settings.apiKey ? createResendClient(http(ctx), settings.apiKey) : null;
+export function clientFor(ctx: PluginContext, settings: Settings): ProviderClient | null {
+    return settings.apiKey ? settings.provider.connect(http(ctx), settings.apiKey) : null;
 }
 
-/** Segments and topics, cached briefly so the panel does not hit Resend's 2 req/s limit on every load. */
+/** Segments and topics, cached briefly so the panel does not run into the provider's rate limit. */
 export async function loadAudience(
     ctx: PluginContext,
-    client: ResendClient,
+    client: ProviderClient,
     force = false,
 ): Promise<AudienceLists> {
     if (!force) {
@@ -111,11 +113,14 @@ export async function getSelection(
 
 export async function saveSelection(
     ctx: PluginContext,
+    settings: Settings,
     collection: string,
     id: string,
     selection: Selection,
 ): Promise<void> {
-    await ctx.kv.set(selectionKey(collection, id), { ...selection, savedAt: Date.now() });
+    // The clock can be behind the one that timed the last clear, and what is saved after it must count.
+    const savedAt = Math.max(Date.now(), settings.choicesResetAt + 1);
+    await ctx.kv.set(selectionKey(collection, id), { ...selection, savedAt });
 }
 
 export async function deleteSelection(ctx: PluginContext, collection: string, id: string): Promise<void> {

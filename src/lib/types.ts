@@ -1,3 +1,5 @@
+import type { AudienceItem, Provider } from "./providers/provider.js";
+
 export type RecordStatus = "approved" | "sending" | "sent" | "failed" | "lapsed" | "inactive";
 
 /** Which content field feeds which part of the email. `null` = explicitly none. */
@@ -10,6 +12,8 @@ export interface FieldMap {
 export type FieldRole = keyof FieldMap;
 
 export interface Settings {
+    /** The service that sends the emails. Resend is the only one, so there is nothing to choose or save yet. */
+    provider: Provider;
     apiKey: string | null;
     enabledCollections: string[];
     fieldMaps: Record<string, FieldMap>;
@@ -55,19 +59,9 @@ export interface Selection {
     savedAt?: number;
 }
 
-export interface ResendSegment {
-    id: string;
-    name: string;
-}
-
-export interface ResendTopic {
-    id: string;
-    name: string;
-}
-
 export interface AudienceLists {
-    segments: ResendSegment[];
-    topics: ResendTopic[];
+    segments: AudienceItem[];
+    topics: AudienceItem[];
     fetchedAt: number;
 }
 

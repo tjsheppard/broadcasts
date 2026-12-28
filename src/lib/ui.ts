@@ -1,10 +1,11 @@
 import type { Block } from "@emdash-cms/blocks";
 import type { SandboxedRouteContext } from "emdash/plugin";
-import type { BroadcastRecord } from "./types.js";
+import type { BroadcastRecord, Settings } from "./types.js";
 
 export const NONE_VALUE = "__none__";
 
-export const NO_API_KEY = "Resend is not connected. An administrator can add an API key in Resend Broadcasts.";
+export const noApiKey = ({ provider }: Settings) =>
+    `${provider.name} is not connected. An administrator can add an API key in Resend Broadcasts.`;
 export const NO_FROM_ADDRESS = "There is no From address. An administrator can add one in the Sending tab of Resend Broadcasts.";
 
 /** `Role.ADMIN` from @emdash-cms/auth. */
@@ -59,8 +60,4 @@ export function broadcastsLink(): Block {
             },
         ],
     };
-}
-
-export function resendBroadcastUrl(id: string): string {
-    return `https://resend.com/broadcasts/${encodeURIComponent(id)}`;
 }
