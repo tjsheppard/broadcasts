@@ -1,4 +1,5 @@
 import type { PluginContext } from "emdash/plugin";
+import { ICON_URL } from "./icon.js";
 import type { Settings } from "./types.js";
 
 /** Before it had a version number, the page did not say which one it was. */
@@ -22,6 +23,7 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.18.1", change: "The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll, and the top of the page has the name of the plugin and says what the page is for." },
     { version: "0.20.0", change: "A way back to EmDash at the top, a Discard button when you have changes, and one place in the corner that says whether the plugin and this page are up to date." },
     { version: "0.21.0", change: "One version number in the corner, which also says when an update has a step left." },
+    { version: "0.22.0", change: "A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -52,8 +54,8 @@ export function isOlder(a: string, b: string): boolean {
 
 export interface About {
     name: string;
-    /** The address of a square picture, also as `data:`. The page shows it next to the name once there is one. */
-    logo?: string;
+    /** The address of a square picture, also as `data:`. The page shows it next to the name. */
+    logo: string;
     version: string;
     /** Set while replacing the page is still to do, and empty when it is done. Editors cannot do it, so they do not get this. */
     newerPage?: string;
@@ -72,6 +74,7 @@ export function about(ctx: PluginContext, page: string, admin: boolean): About {
     const report = `${REPO}/issues/new?${body}`;
     return {
         name: "Resend Broadcasts",
+        logo: ICON_URL,
         version,
         ...(admin ? { newerPage: old ? PAGE_VERSION : "" } : {}),
         page: LISTING,

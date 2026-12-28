@@ -144,6 +144,7 @@ describe("email preview", () => {
 		expect(missing.problem).toBeDefined();
 		expect(missing.about).toEqual(shown.about);
 		expect(shown.about?.name).toBe("Resend Broadcasts");
+		expect(shown.about).toMatchObject({ logo: expect.stringMatching(/^data:image\/svg\+xml,/) });
 		expect(shown.about?.version).toMatch(/^\d+\.\d+\.\d+$/);
 		expect(shown.about?.links.map((link) => link.label)).toEqual(["Plugin page", "GitHub", "Report a problem"]);
 		const { page, code, report: reportUrl } = shown.about!;

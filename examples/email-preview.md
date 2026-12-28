@@ -61,6 +61,7 @@ These are the updates that had this step:
 | 0.18.1 | The switches for desktop, mobile, light and dark float above the email and stay in view as you scroll. The top of the page has the name of the plugin and says what the page is for |
 | 0.20.0 | A way back to EmDash at the top, and a button that discards your changes when there are any. The name of the plugin moved to the corner, which now says whether the plugin and the page are up to date |
 | 0.21.0 | One version number in the corner, which also says when an update has a step left |
+| 0.22.0 | A new look that matches EmDash, with the plugin's new icon and a lime button for what to do next |
 
 Older copies count from 1 instead: no number is 0.8.0, 2 is 0.9.0, 3 is 0.12.0 and 4 is 0.14.0. The plugin understands both, so a copy with a 4 in it does not need to be replaced.
 

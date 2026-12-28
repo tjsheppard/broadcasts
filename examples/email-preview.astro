@@ -199,7 +199,7 @@ const views = [
 
 		<script>
 			/** The plugin version that last changed this file. The plugin says so when it comes with a newer one. */
-			const PAGE_VERSION = "0.21.0";
+			const PAGE_VERSION = "0.22.0";
 
 			interface Option {
 				label: string;
@@ -875,17 +875,28 @@ const views = [
 		</script>
 
 		<style is:global>
-			/* The greys of EmDash's admin. The page has no other colours, so the ones in the email stand out. */
+			/*
+			 * The look of Kumo (https://kumo-ui.com), which EmDash's admin is made with: its greys, sizes, corners, rings and
+			 * shadows. The lime of the plugin's icon is only on the one button to press next, so the colours in the email stand out.
+			 */
 			:root {
 				color-scheme: light dark;
 				--canvas: light-dark(oklch(98.75% 0 0), oklch(10% 0 0));
 				--surface: light-dark(#ffffff, oklch(17% 0 0));
-				--recessed: light-dark(oklch(96% 0 0), oklch(12% 0 0));
-				--raised: light-dark(#ffffff, oklch(26.9% 0 0));
+				--control: light-dark(#ffffff, oklch(20.5% 0 0));
+				--recessed: light-dark(oklch(96% 0 0), oklch(15% 0 0));
+				--tint: light-dark(oklch(97% 0 0), oklch(26.9% 0 0));
 				--line: light-dark(oklch(14.5% 0 0 / 0.1), oklch(32% 0 0));
 				--text: light-dark(oklch(20.5% 0 0), oklch(97% 0 0));
 				--muted: light-dark(oklch(50% 0 0), oklch(70.8% 0 0));
-				--bar: 64px;
+				--danger: light-dark(oklch(50.5% 0.213 27.518), oklch(70.4% 0.191 22.216));
+				--lime: #9ae600;
+				--light-lime: #b4f02c;
+				--on-lime: #192e03;
+				--ring: 0 0 0 1px var(--line);
+				--small-shadow: 0 1px 3px rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+				--large-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+				--bar: 60px;
 			}
 			* {
 				box-sizing: border-box;
@@ -894,7 +905,7 @@ const views = [
 				margin: 0;
 				background: var(--canvas);
 				color: var(--text);
-				font: 14px/1.45 ui-sans-serif, system-ui, sans-serif;
+				font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", Arial, sans-serif;
 				-webkit-font-smoothing: antialiased;
 			}
 			h1,
@@ -906,8 +917,8 @@ const views = [
 			}
 			svg {
 				flex: none;
-				width: 18px;
-				height: 18px;
+				width: 16px;
+				height: 16px;
 				fill: currentColor;
 			}
 			button {
@@ -937,10 +948,10 @@ const views = [
 			#back {
 				display: flex;
 				align-items: center;
-				gap: 7px;
-				height: 34px;
-				margin-left: -10px;
-				padding: 0 12px 0 10px;
+				gap: 6px;
+				height: 36px;
+				margin-left: -12px;
+				padding: 0 12px;
 				border-radius: 8px;
 				color: inherit;
 				font-weight: 500;
@@ -948,7 +959,7 @@ const views = [
 				white-space: nowrap;
 			}
 			#back:hover {
-				background: var(--recessed);
+				background: var(--tint);
 			}
 			/* Only read out, as the page shows by itself what it is. */
 			#title {
@@ -981,7 +992,7 @@ const views = [
 			}
 			/* Wide enough for its longest words, so nothing next to it moves when they change. */
 			#save-button {
-				min-width: 118px;
+				min-width: 116px;
 			}
 			#save-button:not([data-saved]) svg {
 				display: none;
@@ -996,18 +1007,16 @@ const views = [
 				align-items: start;
 				gap: 12px;
 				width: min(340px, calc(100vw - 32px));
-				padding: 12px 14px;
-				border: 1px solid var(--line);
-				border-radius: 10px;
-				background: var(--raised);
-				box-shadow: 0 8px 28px rgb(0 0 0 / 0.16);
+				padding: 16px;
+				border-radius: 12px;
+				background: var(--control);
+				box-shadow: var(--ring), var(--large-shadow);
 				animation: arrive 0.2s ease-out;
 			}
 			/* The words are read out when they change, so their place is always there. */
 			#toast:not([data-open]) {
 				width: 0;
 				padding: 0;
-				border: 0;
 				box-shadow: none;
 				animation: none;
 			}
@@ -1019,12 +1028,13 @@ const views = [
 			}
 			#toast strong {
 				display: block;
-				font-weight: 600;
+				font-weight: 500;
+			}
+			#toast[data-open="problem"] strong {
+				color: var(--danger);
 			}
 			#toast svg {
 				display: block;
-				width: 16px;
-				height: 16px;
 			}
 			@keyframes arrive {
 				from {
@@ -1038,20 +1048,18 @@ const views = [
 				top: calc(var(--bar) + 12px);
 				z-index: 1;
 				display: flex;
-				gap: 6px;
+				gap: 4px;
 				width: fit-content;
-				margin: 0 auto 14px;
+				margin: 0 auto 16px;
 				padding: 4px;
-				border: 1px solid var(--line);
-				border-radius: 13px;
+				border-radius: 12px;
 				background: var(--surface);
-				box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+				box-shadow: var(--ring), var(--large-shadow);
 			}
 			.switch {
 				display: flex;
-				gap: 2px;
-				padding: 3px;
-				border-radius: 9px;
+				padding: 2px;
+				border-radius: 8px;
 				background: var(--recessed);
 			}
 			.switch button {
@@ -1059,18 +1067,17 @@ const views = [
 				align-items: center;
 				gap: 6px;
 				height: 32px;
-				padding: 0 11px 0 9px;
+				padding: 0 10px;
 				border-radius: 6px;
 				background: none;
 				color: var(--muted);
-				font-weight: 500;
 			}
 			.switch button:hover {
 				color: var(--text);
 			}
 			.switch button[aria-pressed="true"] {
-				background: var(--raised);
-				box-shadow: 0 0 0 1px var(--line);
+				background: light-dark(#ffffff, oklch(26.9% 0 0));
+				box-shadow: var(--ring), var(--small-shadow);
 				color: var(--text);
 			}
 
@@ -1083,8 +1090,8 @@ const views = [
 				background: var(--surface);
 			}
 			h2 {
-				font-size: 14px;
-				font-weight: 600;
+				font-size: 16px;
+				font-weight: 500;
 			}
 			#update-prompt {
 				align-self: start;
@@ -1107,19 +1114,32 @@ const views = [
 				flex: none;
 				align-items: center;
 				justify-content: center;
-				gap: 7px;
-				height: 34px;
-				padding: 0 13px;
+				gap: 6px;
+				height: 36px;
+				padding: 0 12px;
 				border-radius: 8px;
-				background: var(--text);
-				color: var(--surface);
 				font-weight: 500;
+				line-height: 20px;
 				white-space: nowrap;
 			}
+			/* Kumo's main button, with its light edge at the top, in lime. */
+			.primary {
+				background: linear-gradient(var(--light-lime), var(--lime));
+				box-shadow:
+					0 0 0 1px color-mix(in oklch, var(--lime), black 14%),
+					inset 0 1px #d8f999;
+				color: var(--on-lime);
+			}
+			.primary:hover {
+				background: var(--light-lime);
+			}
 			.secondary {
-				background: var(--raised);
-				box-shadow: inset 0 0 0 1px var(--line);
+				background: var(--surface);
+				box-shadow: var(--ring), var(--small-shadow);
 				color: var(--text);
+			}
+			.secondary:hover {
+				background: var(--tint);
 			}
 			.primary[aria-disabled="true"],
 			.secondary[aria-disabled="true"] {
@@ -1137,6 +1157,7 @@ const views = [
 			}
 			.plain {
 				padding: 0;
+				border-radius: 4px;
 				background: none;
 				color: inherit;
 				font-weight: 500;
@@ -1151,7 +1172,7 @@ const views = [
 			main {
 				flex: 1;
 				min-width: 0;
-				padding: 24px 20px 56px;
+				padding: 20px 20px 56px;
 			}
 			#status {
 				padding: 20vh 0;
@@ -1171,6 +1192,7 @@ const views = [
 				border: 1px solid var(--line);
 				border-radius: 12px;
 				background: var(--surface);
+				box-shadow: var(--small-shadow);
 				color: var(--text);
 				transition: width 0.2s ease-out;
 			}
@@ -1182,9 +1204,8 @@ const views = [
 				border-bottom: 1px solid var(--line);
 			}
 			#subject {
-				font-size: 17px;
-				font-weight: 600;
-				line-height: 1.35;
+				font-size: 16px;
+				font-weight: 500;
 			}
 			#from,
 			#preheader {
@@ -1228,7 +1249,7 @@ const views = [
 			legend {
 				margin-bottom: 8px;
 				padding: 0;
-				font-weight: 600;
+				font-weight: 500;
 			}
 			.help {
 				margin: -4px 0 10px;
@@ -1244,7 +1265,7 @@ const views = [
 			.picture img {
 				min-width: 0;
 				max-width: 110px;
-				height: 40px;
+				height: 36px;
 				padding: 4px;
 				border-radius: 8px;
 				background: var(--recessed);
@@ -1260,7 +1281,7 @@ const views = [
 				display: flex;
 				align-items: center;
 				gap: 8px;
-				height: 34px;
+				height: 36px;
 				padding: 0 10px 0 8px;
 				border-radius: 8px;
 				color: var(--muted);
@@ -1271,8 +1292,8 @@ const views = [
 				color: var(--text);
 			}
 			label:has(:checked) {
-				background: var(--recessed);
-				box-shadow: inset 0 0 0 1px var(--line);
+				background: var(--tint);
+				box-shadow: inset var(--ring);
 				color: var(--text);
 				font-weight: 500;
 			}
@@ -1285,12 +1306,18 @@ const views = [
 				display: block;
 				width: 100%;
 				padding: 8px 12px;
-				border: 1px solid var(--line);
+				border: 0;
 				border-radius: 8px;
-				background: var(--recessed);
+				background: var(--control);
+				box-shadow: var(--ring);
 				color: inherit;
 				font: inherit;
 				resize: vertical;
+			}
+			textarea:focus,
+			#picker-search:focus {
+				outline: 0;
+				box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--text), transparent 35%);
 			}
 			textarea::placeholder {
 				color: var(--muted);
@@ -1345,7 +1372,7 @@ const views = [
 			#product,
 			#version-status[data-todo] {
 				color: var(--text) !important;
-				font-weight: 600;
+				font-weight: 500;
 			}
 			#version-status[data-todo] svg {
 				display: none;
@@ -1365,12 +1392,16 @@ const views = [
 			}
 
 			dialog {
-				width: min(380px, calc(100vw - 32px));
-				padding: 20px;
-				border: 1px solid var(--line);
+				width: min(400px, calc(100vw - 32px));
+				padding: 24px;
+				border: 0;
 				border-radius: 12px;
 				background: var(--surface);
+				box-shadow: var(--ring), var(--large-shadow);
 				color: var(--text);
+			}
+			#leave-text {
+				margin-top: 4px;
 			}
 			#picker {
 				width: min(720px, calc(100vw - 32px));
@@ -1387,16 +1418,17 @@ const views = [
 				flex-wrap: wrap;
 				justify-content: space-between;
 				gap: 12px;
-				padding: 20px 0 14px;
+				padding: 24px 0 14px;
 				background: var(--surface);
 			}
 			#picker-search {
 				width: 100%;
 				height: 36px;
 				padding: 0 12px;
-				border: 1px solid var(--line);
+				border: 0;
 				border-radius: 8px;
-				background: var(--recessed);
+				background: var(--control);
+				box-shadow: var(--ring);
 				color: inherit;
 				font: inherit;
 			}
@@ -1413,7 +1445,7 @@ const views = [
 			}
 			#picker-place strong {
 				min-width: 0;
-				font-weight: 600;
+				font-weight: 500;
 				overflow-wrap: anywhere;
 			}
 			#picker-files,
@@ -1436,13 +1468,13 @@ const views = [
 				height: 40px;
 				padding: 0 12px;
 				border-radius: 8px;
-				background: var(--raised);
-				box-shadow: inset 0 0 0 1px var(--line);
+				background: var(--surface);
+				box-shadow: inset var(--ring);
 				color: var(--text);
 				font-weight: 500;
 			}
 			.folder:hover {
-				background: var(--recessed);
+				background: var(--tint);
 			}
 			.folder span {
 				overflow: hidden;
@@ -1459,11 +1491,11 @@ const views = [
 			}
 			.file:hover,
 			.file[aria-current] {
-				background: var(--recessed);
+				background: var(--tint);
 				color: var(--text);
 			}
 			.file[aria-current] {
-				box-shadow: inset 0 0 0 1px var(--line);
+				box-shadow: inset var(--ring);
 			}
 			.file img {
 				display: block;
@@ -1552,7 +1584,7 @@ const views = [
 				/* Next to the save button there is only room for the icons. */
 				#discard,
 				#actions:has(#save-button:not([hidden])) #send-button {
-					width: 34px;
+					width: 36px;
 					padding: 0;
 				}
 				#discard-label,
@@ -1568,6 +1600,12 @@ const views = [
 				}
 			}
 			@media (max-width: 389px) {
+				#bar {
+					gap: 8px;
+				}
+				#actions {
+					gap: 6px;
+				}
 				#back-to,
 				.switch span {
 					position: absolute;
