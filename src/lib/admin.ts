@@ -6,7 +6,7 @@ import { FIELD_ROLES, toEntry, OPTIONAL_ROLES, ROLE_LABELS } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
 import { checkDomain, senderDomains } from "./bimi.js";
-import { afterDeploy, pageUpdate } from "./preview-page.js";
+import { AFTER_DEPLOY, pageUpdate } from "./preview-page.js";
 import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath, pageCheck } from "./preview.js";
 import { describeError } from "./providers/provider.js";
@@ -101,7 +101,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     const settings = await loadSettings(ctx);
     const provider = settings.provider.name;
     const header: Block[] = [
-        { type: "header", text: "Resend Broadcasts" },
+        { type: "header", text: "Broadcasts" },
         {
             type: "context",
             text: `Emails an entry to your ${provider} subscribers when it is published. This is an unofficial plugin, not made by or affiliated with ${provider}.`,
@@ -130,7 +130,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         ...(problem ? [problem] : []),
         ...(update
             ? [
-                  banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${afterDeploy(settings)} Until then, everything keeps working as before.`, "alert", update.title),
+                  banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${AFTER_DEPLOY} Until then, everything keeps working as before.`, "alert", update.title),
                   { type: "actions" as const, elements: [{ type: "button" as const, action_id: "refresh", label: "Check again", style: "secondary" as const }] },
               ]
             : []),
@@ -192,9 +192,8 @@ async function saveSender(ctx: PluginContext, values: Record<string, unknown>): 
     if (footerTooLong(values.footer_text)) return fail(TOO_LONG);
     await ctx.settings.set("fromAddress", from);
     await ctx.settings.set("replyTo", replyTo);
-    // A form that was opened before the address moved here does not have it.
-    if (typeof values.sender_address === "string") await ctx.settings.set("senderAddress", str(values.sender_address, 500));
-    if (typeof values.footer_text === "string") await ctx.settings.set("footerText", values.footer_text.trim());
+    await ctx.settings.set("senderAddress", str(values.sender_address, 500));
+    await ctx.settings.set("footerText", str(values.footer_text, FOOTER_LENGTH));
     return ok("Sender saved.");
 }
 

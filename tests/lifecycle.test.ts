@@ -809,13 +809,6 @@ describe("admin pages", () => {
 		expect(html).not.toContain("on the web");
 	});
 
-	it("follows the old switch for every collection until a collection has its own", async () => {
-		host = await createEnv({ settings: { showReadOnline: false } });
-		expect(await webPageToggle()).toBe("false");
-		await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: true });
-		expect(await webPageToggle()).toBe("true");
-	});
-
 	it("puts every setting under one tab", async () => {
 		host = await createEnv();
 		const tabs = tabsOf(await host.admin.loadPage("/overview"));
@@ -838,9 +831,8 @@ describe("admin pages", () => {
 	it("saves one section without touching the others", async () => {
 		host = await createEnv();
 		const keys = ["fromAddress", "replyTo", "enabledCollections", "audiences", "senders", "senderAddress", "footerText", "logoUrl"];
-		await host.fixtures.plugin.setting("footerText", "Hello");
 		await host.fixtures.plugin.setting("logoUrl", "/logo.png");
-		const sender = { from_address: "News <news@example.com>", reply_to: "hi@example.com" };
+		const sender = { from_address: "News <news@example.com>", reply_to: "hi@example.com", footer_text: "Hello" };
 		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "1 Example Street\nLondon" });
 		await host.admin.submit("/overview", "save_delivery:posts", { collection_from: "Events <events@example.com>", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const read = async () => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await host.inspect.setting(key)])));
@@ -858,9 +850,6 @@ describe("admin pages", () => {
 
 		await host.admin.submit("/overview", "save_collections", { collections: [] });
 		expect(await read()).toEqual({ ...before, enabledCollections: [] });
-		// A form from before the postal address was part of it.
-		await host.admin.submit("/overview", "save_sender", sender);
-		expect((await read()).senderAddress).toBe("1 Example Street\nLondon");
 		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "" });
 		expect((await read()).senderAddress).toBe("");
 	});
@@ -947,7 +936,6 @@ describe("admin pages", () => {
 		const appearance = { logoUrl: "/logo.png", iconUrl: "/icon.png", baseColor: "stone", accentColor: "emerald", font: "serif", radius: "large", footerText: "Hello" };
 		for (const [key, value] of Object.entries(appearance)) await host.fixtures.plugin.setting(key, value);
 		await host.fixtures.plugin.setting("previewPageVersion", 1);
-		await host.fixtures.plugin.setting("showReadOnline", false);
 
 		const response = await host.admin.act("/overview", "reset_settings");
 		expect(response.toast).toMatchObject({ type: "success", message: "Settings reset. Your broadcasts were kept." });
@@ -958,7 +946,7 @@ describe("admin pages", () => {
 		}
 		const keys = [
 			"apiKey", "fromAddress", "replyTo", "audiences", "senders", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
-			"accentColor", "font", "radius", "senderAddress", "footerText", "footerTexts", "webPages", "showTitles", "showReadOnline", "previewPath", "previewPageVersion",
+			"accentColor", "font", "radius", "senderAddress", "footerText", "footerTexts", "webPages", "showTitles", "previewPath", "previewPageVersion",
 		];
 		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();
 		expect((await record(id))?.status).toBe("approved");

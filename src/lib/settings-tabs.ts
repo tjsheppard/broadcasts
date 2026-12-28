@@ -6,7 +6,7 @@ import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
 import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
-import { afterDeploy, pageUpdate, previewGuideUrl, readmeUrl } from "./preview-page.js";
+import { AFTER_DEPLOY, pageUpdate, previewGuideUrl, readmeUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
@@ -220,16 +220,14 @@ const pathForm = (path: string, label: string): Block =>
         { type: "text_input", action_id: "preview_path", label: "Path of the page", placeholder: PAGE_PATH, initial_value: path },
     ]);
 
-/** The logo or icon. EmDash refuses to show a page with a picture of another site, which older versions of the plugin allowed. */
+/** The logo or icon. EmDash refuses to show a page with a picture of another site, so only one of this site is shown. */
 const picture = (ctx: PluginContext, role: "logo" | "icon", url: string, copy: string | null): Block[] => {
     const label = role === "logo" ? "Logo" : "Icon";
     return [
         { type: "context", text: label },
-        ...(url && isSitePath(url)
+        ...(isSitePath(url)
             ? [{ type: "image" as const, url: copy ?? url, alt: `Your ${role}` }]
-            : url
-              ? [{ type: "section" as const, text: "On another site" }]
-              : [{ type: "image" as const, url: swatchUrl(ctx, { show: "none", value: role }), alt: `No ${role} chosen` }, { type: "context" as const, text: `No ${role} chosen` }]),
+            : [{ type: "image" as const, url: swatchUrl(ctx, { show: "none", value: role }), alt: `No ${role} chosen` }, { type: "context" as const, text: `No ${role} chosen` }]),
     ];
 };
 
@@ -296,7 +294,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
                 siteTask(
                     "Set it up with your AI assistant",
                     "Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open.",
-                    `Set up the email preview page for the Resend Broadcasts plugin in this EmDash site, following ${guide}`,
+                    `Set up the email preview page for the Broadcasts plugin in this EmDash site, following ${guide}`,
                     "Set it up yourself",
                     guide,
                 ),
@@ -310,7 +308,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
             ? [
                   row(
                       update.title,
-                      `${update.text} ${afterDeploy(settings)}`,
+                      `${update.text} ${AFTER_DEPLOY}`,
                       siteTask(
                           "Finish it with your AI assistant",
                           "Copy this into your AI assistant, with your site's project open.",

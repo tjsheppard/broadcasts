@@ -76,8 +76,6 @@ export interface Settings {
     webPages: Record<string, boolean>;
     /** Whether emails of a collection show the title and subtitle above the body, by collection slug. See `showsTitle`. */
     showTitles: Record<string, boolean>;
-    /** The one switch for every collection that came before `webPages`. Still counts where that says nothing. */
-    showReadOnline: boolean;
     /** Path of the site's own email preview page; empty when it has none. */
     previewPath: string;
     /** The plugin version that page was from when it was last opened; empty when it has not been yet. */

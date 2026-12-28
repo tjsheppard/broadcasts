@@ -15,6 +15,8 @@ afterEach(async () => {
 
 const PANEL = "send-broadcast";
 const PATH = "/email-preview";
+/** A version of the page from before the newest one. */
+const OLD = "0.26.0";
 
 type User = Awaited<ReturnType<PluginRuntimeTestHost["fixtures"]["user"]>>;
 interface Preview {
@@ -26,12 +28,10 @@ interface Preview {
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string; copy: string | null; file?: string | null }>;
 	library?: boolean;
-	texts?: Array<{ name: string; value: string; saved: string; placeholder: string }>;
-	icon?: string;
 	sendTo?: string;
 	resizer?: boolean | null;
 	update?: { title: string; text: string; prompt: string; guide: string };
-	about?: { name: string; version: string; newerPage?: string; page: string; code: string; report: string; links: Array<{ label: string; url: string }> };
+	about?: { name: string; logo: string };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -47,7 +47,7 @@ const user = (role: "author" | "editor" | "admin") => host.fixtures.user({ email
 const request = (query: Record<string, string>, as?: User) =>
 	host.actions.routes.request("preview", {
 		method: "GET",
-		url: `https://example.com/_emdash/api/plugins/resend-broadcasts/preview?${new URLSearchParams(query)}`,
+		url: `https://example.com/_emdash/api/plugins/broadcasts/preview?${new URLSearchParams(query)}`,
 		headers: { "X-EmDash-Request": "1" },
 		...(as ? { user: as } : {}),
 	});
@@ -62,7 +62,7 @@ async function preview(query: Record<string, string>, as: User): Promise<Preview
 async function press(route: "preview/save" | "preview/send" | "preview/picture" | "preview/stored" | "preview/resizer", body: unknown, as?: User, headers: Record<string, string> = { "X-EmDash-Request": "1" }, method = "POST") {
 	const response = await host.actions.routes.request(route, {
 		method,
-		url: `https://example.com/_emdash/api/plugins/resend-broadcasts/${route}`,
+		url: `https://example.com/_emdash/api/plugins/broadcasts/${route}`,
 		headers,
 		...(method === "POST" ? { body } : {}),
 		...(as ? { user: as } : {}),
@@ -139,34 +139,14 @@ describe("email preview", () => {
 		expect(email.html.light).not.toContain("Georgia");
 	});
 
-	it("says which version is installed and where to report a problem, also when there is no email to show", async () => {
+	it("tells the page what the plugin is called, also when there is no email to show", async () => {
 		host = await createEnv();
 		const editor = await user("editor");
-		const shown = await preview({ collection: "posts", entry: await createEntry(), page: "0.15.0" }, editor);
-		const missing = await preview({ collection: "posts", entry: "nope", page: "0.15.0" }, editor);
+		const shown = await preview({ collection: "posts", entry: await createEntry() }, editor);
+		const missing = await preview({ collection: "posts", entry: "nope" }, editor);
 		expect(missing.problem).toBeDefined();
 		expect(missing.about).toEqual(shown.about);
-		expect(shown.about?.name).toBe("Resend Broadcasts");
-		expect(shown.about).toMatchObject({ logo: expect.stringMatching(/^data:image\/svg\+xml,/) });
-		expect(shown.about?.version).toMatch(/^\d+\.\d+\.\d+$/);
-		expect(shown.about?.links.map((link) => link.label)).toEqual(["Plugin page", "GitHub", "Report a problem"]);
-		const { page, code, report: reportUrl } = shown.about!;
-		expect(shown.about?.links.map((link) => link.url)).toEqual([page, code, reportUrl]);
-		const report = new URL(reportUrl);
-		expect(report.pathname).toBe("/tjsheppard/resend-broadcasts/issues/new");
-		expect(report.searchParams.get("body")).toContain(`Version: ${shown.about?.version} (preview page from 0.15.0)`);
-		// Only administrators can replace the page.
-		expect(shown.about).not.toHaveProperty("newerPage");
-		const admin = await user("admin");
-		const asAdmin = async (page: string) => (await preview({ collection: "posts", entry: "nope", page }, admin)).about!;
-		expect((await asAdmin("0.15.0")).newerPage).toBe(PAGE_VERSION);
-		for (const page of [PAGE_VERSION, "99.0.0"]) {
-			const current = await asAdmin(page);
-			expect(current.newerPage, page).toBe("");
-			expect(new URL(current.report).searchParams.get("body")).not.toContain("preview page");
-		}
-		// It is posted in public, so it must not name the site.
-		expect(report.href).not.toContain("example.com");
+		expect(shown.about).toEqual({ name: "Broadcasts", logo: expect.stringMatching(/^data:image\/svg\+xml,/) });
 	});
 
 	it("is only for people who can publish", async () => {
@@ -252,22 +232,12 @@ describe("brand preview", () => {
 		expect((await stored()).every((value) => value == null)).toBe(true);
 	});
 
-	it("says how to save on a page that has no save button yet", async () => {
-		host = await createEnv();
-		const admin = await user("admin");
-		for (const page of ["1", "2"]) expect((await preview({ page }, admin)).note).toContain("replace this page with its newer version");
-		expect((await preview({ page: "3" }, admin)).note).not.toContain("newer version");
-	});
-
 	it("shows the footer text from the Sending tab, which the page cannot change", async () => {
 		host = await createEnv({ settings: { footerText: "A registered charity", senderAddress: "1 Example Street" } });
 		const admin = await user("admin");
 		const shown = await preview({ footer: "Other words" }, admin);
 		expect(shown.html.light).toContain("A registered charity<br><br>1 Example Street");
 		expect(shown.html.light).not.toContain("Other words");
-		// A page from 0.22.0 or before still sends one.
-		await save({ ...PICKED, footer: "Other words" }, admin);
-		expect(await host.inspect.setting("footerText")).toBe("A registered charity");
 	});
 
 	it("tries and saves a logo and icon from the media library, and takes them away again", async () => {
@@ -278,7 +248,6 @@ describe("brand preview", () => {
 			["logo", FILE, "https://cdn.example.com/old.png"],
 			["icon", "/icon.png", ""],
 		]);
-		expect(tried.icon).toBe("/icon.png");
 		expect(tried.html.light).toContain(`src="https://example.com${FILE}"`);
 		expect(tried.html.light).toContain('src="https://example.com/icon.png"');
 
@@ -289,10 +258,6 @@ describe("brand preview", () => {
 
 		await save({ ...PICKED, logo: "https://cdn.example.com/old.png", icon: FILE }, admin);
 		expect(await host.inspect.setting("logoUrl")).toBe("https://cdn.example.com/old.png");
-		expect((await preview({}, admin)).icon).toBe(FILE);
-		// Older pages show it at the top, to editors too.
-		const id = await createEntry();
-		expect((await preview({ collection: "posts", entry: id }, await user("editor"))).icon).toBe(FILE);
 
 		await save({ ...PICKED, logo: "", icon: "" }, admin);
 		expect((await preview({}, admin)).images?.map((image) => image.saved)).toEqual(["", ""]);
@@ -322,7 +287,7 @@ describe("copies of the logo and icon", () => {
 	const [LOGO_COPY, ICON_COPY] = ["/_emdash/api/media/file/01LOGO.png", "/_emdash/api/media/file/01ICON.png"];
 	/** The way an inbox loads it, without a login or any header. */
 	const load = (address: string) => host.actions.routes.request("picture", { method: "GET", url: new URL(address, "https://example.com").href });
-	const addresses = (html: string) => [...html.matchAll(/https:\/\/example\.com(\/_emdash\/api\/plugins\/resend-broadcasts\/picture\?[^"]+)"/g)].map(([, path]) => path.replaceAll("&amp;", "&"));
+	const addresses = (html: string) => [...html.matchAll(/https:\/\/example\.com(\/_emdash\/api\/plugins\/broadcasts\/picture\?[^"]+)"/g)].map(([, path]) => path.replaceAll("&amp;", "&"));
 
 	it("sends a small copy instead of the original, which anyone can load", async () => {
 		host = await createEnv({ settings: { previewPath: PATH, logoUrl: LOGO, iconUrl: ICON } });
@@ -562,7 +527,7 @@ describe("copies of the logo and icon", () => {
 	it("serves nothing but copies", async () => {
 		host = await createEnv();
 		for (const query of ["", "?id=nope", `?id=${"a".repeat(32)}`, "?id=cache:audience", "?id=1&id=2"]) {
-			const response = await load(`/_emdash/api/plugins/resend-broadcasts/picture${query}`);
+			const response = await load(`/_emdash/api/plugins/broadcasts/picture${query}`);
 			expect(response.status).toBe(404);
 			await response.arrayBuffer();
 		}
@@ -764,8 +729,8 @@ describe("preview page setting", () => {
 		const id = await createEntry();
 		const before = await host.admin.loadPage("/overview");
 		expect(previewLinks([before, await host.admin.loadEditorPanel(PANEL, "posts", id)])).toEqual([]);
-		expect(JSON.stringify(before)).toContain("Set up the email preview page for the Resend Broadcasts plugin");
-		expect(JSON.stringify(before)).toMatch(/blob\/resend-broadcasts%40\d+\.\d+\.\d+\/examples\/email-preview\.md/);
+		expect(JSON.stringify(before)).toContain("Set up the email preview page for the Broadcasts plugin");
+		expect(JSON.stringify(before)).toMatch(/blob\/broadcasts%40\d+\.\d+\.\d+\/examples\/email-preview\.md/);
 
 		const bad = await host.admin.submit("/overview", "save_preview_page", { preview_path: "https://example.com/x" });
 		expect(bad.toast?.type).toBe("error");
@@ -801,7 +766,7 @@ describe("preview page setting", () => {
 		}
 		expect(drawn.size).toBe(4);
 		for (const query of ["show=base&value=teal", "show=accent&value=nope", "show=font&value=__proto__", "show=other&value=sans"]) {
-			const response = await host.actions.routes.request("picture", { method: "GET", url: `https://example.com/_emdash/api/plugins/resend-broadcasts/picture?${query}` });
+			const response = await host.actions.routes.request("picture", { method: "GET", url: `https://example.com/_emdash/api/plugins/broadcasts/picture?${query}` });
 			expect(response.status, query).toBe(404);
 			await response.arrayBuffer();
 		}
@@ -815,7 +780,7 @@ describe("preview page setting", () => {
 		await host.fixtures.plugin.setting("logoUrl", "https://cdn.example.com/old.png");
 		const changed = await tab();
 		expect(changed).not.toContain("cdn.example.com");
-		expect(changed).toContain('"text":"On another site"');
+		expect(changed).toContain('"text":"No logo chosen"');
 
 		await host.fixtures.plugin.setting("logoUrl", "");
 		const empty = await tab();
@@ -835,7 +800,7 @@ describe("preview page setting", () => {
 			const links = previewLinks(view);
 			expect(links).toHaveLength(1);
 			expect(Object.fromEntries(links[0].searchParams)).toEqual({
-				plugin: "resend-broadcasts",
+				plugin: "broadcasts",
 				collection: "posts",
 				entry: id,
 			});
@@ -863,10 +828,8 @@ describe("version of the preview page", () => {
 		// Nothing is known about the page before it is opened.
 		expect(await appearance()).not.toContain(TITLE);
 
-		// The first version of the page says no number, and can only show a note.
-		const old = await preview({}, admin);
-		expect(old.update).toBeUndefined();
-		expect(old.note).toContain(`${TITLE}. See the Appearance tab`);
+		const old = await preview({ page: OLD }, admin);
+		expect(old.update?.title).toContain(TITLE);
 		const tab = await appearance();
 		// Above the tabs, so it is there whichever one is open.
 		const { blocks } = await host.admin.loadPage("/overview");
@@ -881,50 +844,39 @@ describe("version of the preview page", () => {
 		expect(await appearance()).not.toContain(TITLE);
 	});
 
-	it("still knows pages that count from 1, and what an older plugin stored about them", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: 4 } });
-		const admin = await user("admin");
-		expect((await preview({ page: "4" }, admin)).update?.text).not.toContain("sends the email you are looking at");
-		expect((await preview({ page: "3" }, admin)).update?.text).toContain("sends the email you are looking at");
-		expect(await host.inspect.setting("previewPageVersion")).toBe("0.12.0");
-	});
-
 	it("keeps the big message off the email of an entry", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
-		const entry = { collection: "posts", entry: await createEntry(), page: "0.23.0" };
+		const entry = { collection: "posts", entry: await createEntry(), page: OLD };
 		const admin = await user("admin");
 		const shown = await preview(entry, admin);
 		expect(shown.update).toBeUndefined();
-		expect(shown.about?.newerPage).toBe(PAGE_VERSION);
-		expect((await preview({ page: "0.23.0" }, admin)).update?.title).toContain(TITLE);
+		expect((await preview({ page: OLD }, admin)).update?.title).toContain(TITLE);
 	});
 
 	it("learns from the page that it was replaced, without anyone opening it, and only with the secret", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: "0.23.0" } });
+		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: OLD } });
 		const load = async () => (await host.admin.loadPage("/overview")).blocks;
-		// A page from before 0.24.0 cannot answer, and asking it would leave a broken picture.
-		expect((await load()).some((block) => block.type === "image")).toBe(false);
-		expect(JSON.stringify(await load())).toContain("open the preview page once");
-		// The next change of the page is the first that a copy from 0.24.0 can be asked about.
+		// Out of date, so the settings ask the page by showing it as a picture.
+		expect((await load()).some((block) => block.type === "image")).toBe(true);
+		expect(JSON.stringify(await load())).toContain("press Check again");
 		const kv = new Map<string, unknown>();
 		const ctx = { plugin: { id: "test" }, kv: { get: async (key: string) => kv.get(key) ?? null, set: async (key: string, value: unknown) => void kv.set(key, value) } } as unknown as PluginContext;
 		const check = (previewPageVersion: string) => pageCheck(ctx, { previewPath: PATH, previewPageVersion } as Settings, "99.0.0");
 		expect(await check("")).toEqual([]);
-		expect(await check("0.23.0")).toEqual([]);
 		expect(await check("99.0.0")).toEqual([]);
-		const [picture] = (await check("0.24.0")) as Array<{ url: string }>;
+		const [picture] = (await check(OLD)) as Array<{ url: string }>;
 		const asked = new URL(picture.url, "https://example.com");
 		expect(asked.pathname).toBe(PATH);
 		expect(asked.searchParams.get("plugin")).toBe("test");
 		// The secret the fake above made, stored where the route looks for it.
 		await host.fixtures.plugin.kv("state:page-check", asked.searchParams.get("check")!);
 
-		// What a page from 0.24.0 on sends the browser to.
+		// What the page sends the browser to.
 		const answer = (check: string) =>
 			host.actions.routes.request("page-check", { method: "GET", url: `https://example.com/?${new URLSearchParams({ check, page: PAGE_VERSION })}` });
 
 		expect((await answer("guess")).status).toBe(404);
-		expect(await host.inspect.setting("previewPageVersion")).toBe("0.23.0");
+		expect(await host.inspect.setting("previewPageVersion")).toBe(OLD);
 		const response = await answer(asked.searchParams.get("check")!);
 		expect(response.headers.get("content-type")).toBe("image/png");
 		expect(await host.inspect.setting("previewPageVersion")).toBe(PAGE_VERSION);
@@ -936,13 +888,13 @@ describe("version of the preview page", () => {
 	it("does not tell editors, who cannot change the site", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
 		const id = await createEntry();
-		const email = await preview({ collection: "posts", entry: id }, await user("editor"));
+		const email = await preview({ collection: "posts", entry: id, page: OLD }, await user("editor"));
 		expect(email.note).not.toContain(TITLE);
 		expect(await appearance()).toContain(TITLE);
 	});
 
 	it("starts over when the address of the page changes", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: 1 } });
+		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: OLD } });
 		await host.admin.submit("/overview", "save_preview_page", { preview_path: PATH });
 		expect(await appearance()).toContain(TITLE);
 		await host.admin.submit("/overview", "save_preview_page", { preview_path: "/emails" });
@@ -956,19 +908,17 @@ describe("message about a newer page", () => {
 
 	it("only shows for older pages, names the installed version, and links to the guide of the installed plugin", () => {
 		for (const version of ["", PAGE_VERSION, "99.0.0"]) expect(update(version), version).toBeNull();
-		expect(update("0.8.0")?.prompt).toContain("resend-broadcasts%409.9.9/examples/email-preview.md");
-		const { title, text } = update("0.12.0")!;
+		const { title, text, prompt } = update(OLD)!;
+		expect(prompt).toContain("broadcasts%409.9.9/examples/email-preview.md");
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-		// Only what is new since then.
-		expect(text).toContain("sends the email you are looking at");
-		expect(text).not.toContain("Choose your logo and icon from the media library");
+		expect(text).toContain("under its new name");
 	});
 
-	it("reads the numbers of older pages as plugin versions, and anything else as the first page", () => {
-		expect(["1", "2", "3", "4", 4, "0.14.0", "1.2.30"].map(pageVersion)).toEqual(["0.8.0", "0.9.0", "0.12.0", "0.14.0", "0.14.0", "0.14.0", "1.2.30"]);
-		for (const value of [undefined, "", "x", "-2", "0", "1.5", "1e9", "1.2.3-beta", "<b>"]) expect(pageVersion(value), String(value)).toBe("0.8.0");
+	it("reads the version a page says, and nothing else", () => {
+		expect(["1.0.0", "1.2.30"].map(pageVersion)).toEqual(["1.0.0", "1.2.30"]);
+		for (const value of [undefined, "", "x", "1", 4, "1.5", "1e9", "1.2.3-beta", "<b>"]) expect(pageVersion(value), String(value)).toBe("");
 	});
 
 	it("compares versions as numbers", () => {

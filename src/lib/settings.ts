@@ -36,10 +36,8 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     const footerText = stored.get("footerText") as string | undefined;
     const footerTexts = stored.get("footerTexts") as Record<string, string> | undefined;
     const webPages = stored.get("webPages") as Record<string, boolean> | undefined;
-    const showReadOnline = stored.get("showReadOnline");
     const showTitles = stored.get("showTitles") as Record<string, boolean> | undefined;
     const previewPath = stored.get("previewPath") as string | undefined;
-    const previewPageVersion = stored.get("previewPageVersion");
     const choicesResetAt = stored.get("choicesResetAt");
     return {
         provider: resend,
@@ -64,9 +62,8 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         footerTexts: footerTexts && typeof footerTexts === "object" ? footerTexts : {},
         webPages: webPages && typeof webPages === "object" ? webPages : {},
         showTitles: showTitles && typeof showTitles === "object" ? showTitles : {},
-        showReadOnline: showReadOnline !== false,
         previewPath: previewPath ?? "",
-        previewPageVersion: previewPageVersion ? pageVersion(previewPageVersion) : "",
+        previewPageVersion: pageVersion(stored.get("previewPageVersion")),
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };
 }
@@ -82,7 +79,7 @@ export const senderFor = (settings: Settings, slug?: string) => ({
 
 /** Whether emails link to the entry on the site. EmDash gives entries of a collection that is not routable no address. */
 export function hasWebPage(settings: Settings, collection: CollectionSchemaInfo): boolean {
-    return collection.routable && (settings.webPages[collection.slug] ?? settings.showReadOnline);
+    return collection.routable && (settings.webPages[collection.slug] ?? true);
 }
 
 /** Whether the entry's title and subtitle are at the top of its email, as they are unless an administrator turns that off. */

@@ -4,8 +4,8 @@ import type { BroadcastRecord, Settings } from "./types.js";
 
 export const NONE_VALUE = "__none__";
 
-export const noApiKey = (_settings: Settings) => "Sending is not set up yet. An administrator can add an API key in Resend Broadcasts.";
-export const NO_FROM_ADDRESS = "There is no From address. An administrator can add one in the Sending tab of Resend Broadcasts.";
+export const noApiKey = (_settings: Settings) => "Sending is not set up yet. An administrator can add an API key in Broadcasts.";
+export const NO_FROM_ADDRESS = "There is no From address. An administrator can add one in the Sending tab of Broadcasts.";
 
 /** `Role.ADMIN` from @emdash-cms/auth. */
 const ADMIN_ROLE = 50;
@@ -59,7 +59,7 @@ export function broadcastsLink(): Block {
         elements: [
             {
                 type: "link",
-                label: "Open Resend Broadcasts",
+                label: "Open Broadcasts",
                 target: { kind: "plugin-page", path: BROADCASTS_PAGE },
                 appearance: "secondary",
             },

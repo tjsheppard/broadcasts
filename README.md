@@ -1,4 +1,4 @@
-# resend-broadcasts
+# Broadcasts
 
 Email marketing for your entries: review each email, then send it on publish. Works with Resend. Not made by Resend.
 
@@ -12,7 +12,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
 
 1. Create a Resend API key (Full access, or one that can read segments and topics and send
    broadcasts). A sending-only key will be rejected with a clear message.
-2. Open **Resend Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
+2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
    and the tabs appear once it works. Only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
    - **Sending**: the API key, a verified From address, an optional reply-to address, and footer text and a postal
@@ -60,8 +60,8 @@ and dark mode. A button sends what is on the page to the address of your own EmD
 placeholder pictures load from placehold.co.
 
 Most plugin updates are done once you install them in EmDash. Some have one step left, which is to replace this page with a
-new copy. Administrators then see **One step left** in **Resend Broadcasts** and on the page, with a prompt and steps to
-finish it. Everything keeps working until then. Only updates that end in .0, such as 0.21.0, can have that step.
+new copy. Administrators then see **One step left** in **Broadcasts** and on the page, with a prompt and steps to
+finish it. Everything keeps working until then. Only updates that end in .0, such as 1.1.0, can have that step.
 
 The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
 EmDash** at the top closes the page, and warns you when you have changes that are not saved.
@@ -91,7 +91,7 @@ entry has a saved choice, and on **Edit** otherwise.
 - The full entry is always sent. At the first block that cannot be rendered in email (another plugin's
   custom block) the email stops and shows a **Continue reading on the web** button. If the collection's entries have
   no web page, such a block is left out instead and the rest is sent. The panel says so either way.
-- The **Overview** tab of **Resend Broadcasts** lists what needs attention, what is scheduled and what was sent.
+- The **Overview** tab of **Broadcasts** lists what needs attention, what is scheduled and what was sent.
   **Clear** takes an entry off the first list without sending anything, and forgets the broadcast choices saved for it.
 
 ### Safety rules
@@ -113,7 +113,7 @@ is generated per recipient.
 
 ### Starting again
 
-The **Advanced** tab of **Resend Broadcasts** also has two separate options for administrators. Neither one changes your
+The **Advanced** tab of **Broadcasts** also has two separate options for administrators. Neither one changes your
 entries or anything in Resend.
 
 - **Clear broadcasts** removes every sent, scheduled and failed broadcast, and the choices saved on each entry. Your
@@ -190,8 +190,8 @@ pnpm run build
 
 To test against a running EmDash site, run `pnpm run dev` in this
 directory (rebuilds on save) and `pnpm add file:../path/to/this`
-in the site. Then `import resendBroadcasts from "resend-broadcasts"` and pass
-it into `emdash({ sandboxed: [resendBroadcasts] })`.
+in the site. Then `import broadcasts from "broadcasts"` and pass
+it into `emdash({ sandboxed: [broadcasts] })`.
 
 `pnpm run test` builds the plugin and runs its tests through Worker Loader using
 EmDash's production sandbox wrapper and host bridge.

@@ -72,7 +72,7 @@ export async function handlePanel(
     if (!settings.enabledCollections.includes(ref.collection)) {
         return {
             blocks: [
-                banner("Broadcasts are not enabled for this collection. An administrator can enable it in the Collections tab of Resend Broadcasts.", "default"),
+                banner("Broadcasts are not enabled for this collection. An administrator can enable it in the Collections tab of the Broadcasts plugin.", "default"),
                 broadcastsLink(),
             ],
         };

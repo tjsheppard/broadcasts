@@ -8,7 +8,7 @@ import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, keepEarlier } from "./pictures.js";
 import { prepare } from "./prepare.js";
-import { answersChecks, about, type About, FIRST_PAGE, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { ABOUT, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import { lastTestAt, testEmailWait } from "./send-limit.js";
 import type { RenderResult } from "./render.js";
@@ -48,21 +48,10 @@ interface Picture {
     file?: string | null;
 }
 
-/** Words the page has a field for. `placeholder` is what the emails say when it is empty. */
-interface TextField {
-    name: string;
-    label: string;
-    help: string;
-    placeholder: string;
-    maxLength: number;
-    value: string;
-    saved: string;
-}
-
 /**
  * What examples/email-preview.astro shows. Site owners keep their own copy of that page, and an old copy has to keep
  * working, so only ever add to this. `problem` is shown in place of the email. The page asks again with the picked value
- * of each of the `choices`, `images` and `texts` in its query string. An `update` is shown above the email, and
+ * of each of the `choices` and `images` in its query string. An `update` is shown above the email, and
  * `about` names the plugin for the browser tab, also when there is a problem.
  */
 interface Email {
@@ -77,9 +66,6 @@ interface Email {
     images?: Picture[];
     /** Whether the page has to add the copies to the media library. Only administrators get it. */
     library?: boolean;
-    texts?: TextField[];
-    /** The site's icon. Pages from before 0.18.1 have it at the top. */
-    icon?: string;
     /** The reader's own address, which is the only one the page can send this email to. */
     sendTo?: string;
     /** The reader's last test email, and the seconds until they can send the next. */
@@ -87,9 +73,9 @@ interface Email {
     /** Whether the site is known to resize pictures, for the page to check. Editors cannot change it, so they do not get this. */
     resizer?: boolean | null;
     update?: PageUpdate;
-    about?: About;
+    about?: typeof ABOUT;
 }
-type Problem = { problem: string; about?: About };
+type Problem = { problem: string; about?: typeof ABOUT };
 type Preview = Problem | Email;
 
 /** What the page shows, and the same email as it can be sent. */
@@ -114,13 +100,12 @@ const CHECK_KEY = "state:page-check";
 const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
 
 /**
- * A plugin cannot see the pages of its site, so while the page is out of date the settings show it as a picture. A page
- * from 0.24.0 on sends the browser on to `handlePageCheck` with its version, and nobody has to open it for that. An older
- * page would show as a broken picture, so only a copy known to answer is asked.
+ * A plugin cannot see the pages of its site, so while the page is out of date the settings show it as a picture. The page
+ * sends the browser on to `handlePageCheck` with its version, and nobody has to open it for that.
  */
 export async function pageCheck(ctx: PluginContext, settings: Settings, latest = PAGE_VERSION): Promise<Block[]> {
     const version = settings.previewPageVersion;
-    if (!settings.previewPath || !answersChecks(version) || !isOlder(version, latest)) return [];
+    if (!settings.previewPath || !version || !isOlder(version, latest)) return [];
     let secret = await ctx.kv.get<string>(CHECK_KEY);
     if (!secret) {
         secret = crypto.randomUUID();
@@ -173,11 +158,10 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         settings.previewPageVersion = version;
     }
     const admin = isAdmin(routeCtx.user);
-    const shown = await show(ctx, settings, query, admin, version);
-    if ("problem" in shown) return { ...shown, about: about(ctx, version, admin) };
+    const shown = await show(ctx, settings, query, admin);
+    if ("problem" in shown) return { ...shown, about: ABOUT };
     const { preview } = shown;
-    preview.about = about(ctx, version, admin);
-    preview.icon ??= settings.iconUrl;
+    preview.about = ABOUT;
     preview.sendTo = routeCtx.user?.email;
     if (routeCtx.user) {
         const [sentAt, wait] = await Promise.all([lastTestAt(ctx, routeCtx.user.id), testEmailWait(ctx, routeCtx.user.id)]);
@@ -193,10 +177,7 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
 
     // Editors cannot change the site, so they are not told. Nor is anyone looking at an entry, which is about that email only.
     const update = admin && !shown.collection ? pageUpdate(ctx, settings) : null;
-    if (!update) return preview;
-    // The first version of the page only knows how to show a note.
-    if (version === FIRST_PAGE) return { ...preview, note: `${update.title}. See the Appearance tab of Resend Broadcasts. ${preview.note}` };
-    return { ...preview, update };
+    return update ? { ...preview, update } : preview;
 }
 
 /**
@@ -211,7 +192,7 @@ export async function handleSendToMe(
     if (!user?.email) return { problem: "Your EmDash account has no email address." };
     const ctx = frugal(rawCtx);
     const settings = await loadSettings(ctx);
-    const shown = await show(ctx, settings, (routeCtx.input ?? {}) as Record<string, unknown>, isAdmin(user), PAGE_VERSION);
+    const shown = await show(ctx, settings, (routeCtx.input ?? {}) as Record<string, unknown>, isAdmin(user));
     if ("problem" in shown) return shown;
     const { message, type } = await sendTestEmail(ctx, settings, {
         kind: "Preview",
@@ -226,11 +207,11 @@ export async function handleSendToMe(
 }
 
 /** The entry that is asked for, or the brand when none is. */
-async function show(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, admin: boolean, version: string): Promise<Problem | Shown> {
+async function show(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, admin: boolean): Promise<Problem | Shown> {
     const collection = str(query.collection, 100);
     const id = str(query.entry, 100);
     if (collection && id) return showEntry(ctx, settings, collection, id);
-    return admin ? showBrand(ctx, settings, query, version) : { problem: "Only administrators can preview the brand." };
+    return admin ? showBrand(ctx, settings, query) : { problem: "Only administrators can preview the brand." };
 }
 
 async function showEntry(ctx: PluginContext, settings: Settings, slug: string, id: string): Promise<Problem | Shown> {
@@ -307,11 +288,8 @@ const CHOICES: Array<Omit<Choice, "value" | "saved">> = [
 const pickedImage = (value: unknown, saved: string): string =>
     typeof value === "string" && value.length <= 500 && (value === "" || isSitePath(value)) ? value : saved;
 
-/** The first version of the page with a save button. */
-const SAVING_PAGE = "0.12.0";
-
 /** The sample email with the pictures, colours, font and corners that are being tried out. Nothing is saved. */
-function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>, version: string): Shown {
+function showBrand(ctx: PluginContext, settings: Settings, query: Record<string, unknown>): Shown {
     const baseColor = isBaseColor(query.base) ? query.base : settings.baseColor;
     const accentColor = isAccentColor(query.accent) ? query.accent : settings.accentColor;
     const font = isFont(query.font) ? query.font : settings.font;
@@ -325,12 +303,8 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
     const preview: Email = {
         title: ctx.site.name || "Your brand",
         description: "A sample email",
-        note:
-            !isOlder(version, SAVING_PAGE)
-                ? "Links do not open here."
-                : "Your choices here are not saved. To save them, replace this page with its newer version first. Links do not open here.",
+        note: "Links do not open here.",
         html: bothModes(render.html),
-        icon: iconUrl,
         images: [
             { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither.", value: logoUrl, saved: settings.logoUrl, ...copies(logoUrl) },
             { name: "icon", label: "Icon", help: "In the footer of your emails, as a small sign-off. Without a logo, it is at the top instead. A square picture works best.", value: iconUrl, saved: settings.iconUrl, ...copies(iconUrl) },

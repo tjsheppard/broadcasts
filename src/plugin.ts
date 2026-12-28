@@ -88,7 +88,7 @@ const plugin: SandboxedPlugin = {
 	},
 
 	routes: {
-		// The Resend Broadcasts page. Settings writes are re-checked for admin role inside.
+		// The Broadcasts page. Settings writes are re-checked for admin role inside.
 		admin: { permission: "content:publish_any", handler: handleAdmin },
 		// Editor sidebar panel declared in emdash-plugin.jsonc.
 		"editor/panel": { permission: "content:publish_any", handler: handlePanel },

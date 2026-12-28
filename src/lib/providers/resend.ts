@@ -20,7 +20,7 @@ function describe(status: number, name: string | undefined, message: string | un
         return "The Resend API key is restricted. Use a key with Full access, or one that can read segments and topics and send broadcasts.";
     }
     if (name === "missing_api_key" || name === "invalid_api_key" || status === 401) {
-        return "Resend rejected the API key. Check it in the Sending tab of Resend Broadcasts.";
+        return "Resend rejected the API key. Check it in the Sending tab of Broadcasts.";
     }
     if (status === 429) return "Resend is rate limiting requests. Try again in a moment.";
     return message ?? `Resend returned HTTP ${status}`;
