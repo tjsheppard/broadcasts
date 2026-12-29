@@ -9,11 +9,11 @@ Without the page, emails still go out, but there are no previews and the look ca
 1. Copy [`email-preview.astro`](./email-preview.astro) into your site's `src/pages/` folder. Leave the file as it is.
 2. If your site uses `@astrojs/sitemap`, leave the page out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
-4. In the EmDash admin, open **Broadcasts → Appearance**, check that the path is `/email-preview` and select **Turn on**. The tab appears once an API key is connected.
+4. In the EmDash admin, open **Broadcasts → Appearance** and press **Open the page**. If you see a sample email, it works. Then go back to EmDash and press **Check**. The tab appears once an API key is connected.
 
 **Preview and test** now shows in the **Send as broadcast** panel of every entry in an enabled collection, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
 
-To use another address, rename the file and enter that address instead. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
+To use another address, rename the file, and enter that address under **My page has another address** instead of step 4. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
 
 ## Keep it private
 
@@ -77,7 +77,7 @@ If you were asked to set this page up, follow these rules:
 6. Do not change anything else. Do not install packages.
 7. Run the project's usual type check or build. If it made a sitemap, check that the page is not in it.
 8. Do not deploy unless you are asked to, and do not set up Cloudflare Access yourself.
-9. Finish by telling the site owner to deploy, and then to turn the page on in **Broadcasts → Appearance**, with the path `/email-preview`. Mention that the page can also go behind Cloudflare Access, with a link to [Keep it private](#keep-it-private). You cannot do those parts for them.
+9. Finish by telling the site owner to deploy, and then to go to **Broadcasts → Appearance** in EmDash and press **Open the page**, which is the last step. If the file has another name, they enter its address under **My page has another address** instead. Mention that the page can also go behind Cloudflare Access, with a link to [Keep it private](#keep-it-private). You cannot do those parts for them.
 
 ## Who can see it
 
@@ -91,7 +91,7 @@ That button cannot be used to email other people, or by visitors:
 
 - It needs the same EmDash login and rights as the preview, and other websites cannot press it for you.
 - It only sends to the address of the EmDash account that is signed in. The page never says where to send, so changing the page or its requests does not help.
-- Each person can send one email a minute, and 20 in 24 hours. The button counts down until the next one can go, and shows when the last one went. Broadcasts do not count.
+- Each person can send one email a minute, and 20 in 24 hours. The button counts down until the next one can go, and for an hour it shows when the last one went. Broadcasts do not count.
 
 ## Your logo and icon
 

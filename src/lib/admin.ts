@@ -8,7 +8,7 @@ import { overviewBlocks } from "./overview.js";
 import { checkDomain, senderDomains } from "./bimi.js";
 import { AFTER_DEPLOY, pageUpdate } from "./preview-page.js";
 import { keepEarlier } from "./pictures.js";
-import { previewLink, previewPath, pageCheck } from "./preview.js";
+import { previewLink, previewPath, pageCheck, setupLink } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs } from "./settings-tabs.js";
@@ -59,6 +59,10 @@ export async function handleAdmin(
                 await resetSettings(ctx);
             }
             toast = isAdmin ? ok("Settings reset. Your broadcasts were kept.") : fail("Only administrators can reset the settings.");
+        } else if (input.action_id === "check_page") {
+            // The page has said so itself by now, when it was opened.
+            const { previewPath: found } = await loadSettings(ctx);
+            toast = found ? ok("Your page works. This is how your emails look now.") : fail("Your page has not been opened yet. Press Open the page first.");
         } else if (input.action_id === "check_domain" && typeof input.value === "string") {
             toast = isAdmin ? await lookUpDomain(ctx, input.value) : fail("Only administrators can check a domain.");
         } else if (input.action_id === "retry" && typeof input.value === "string") {
@@ -118,13 +122,15 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     const { panels, problem } = await settingsTabs(ctx, settings, client, {
         forceReload,
         appearance: previewLink(routeCtx, ctx, settings, "Open appearance"),
+        setup: setupLink(routeCtx, ctx),
         maxValues: MAX_VALUES - LISTS * MIN_ROWS * VALUES_PER_ROW,
     });
     const rows = Math.floor((MAX_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
     const overview = await overviewBlocks(ctx, settings, { isAdmin, rows: Math.min(Math.max(rows, MIN_ROWS), 15), sentCursor });
     const update = pageUpdate(ctx, settings);
-    // Opens on whatever is left to set up.
-    const firstTab = !settings.fromAddress ? 1 : settings.enabledCollections.length === 0 ? 2 : 0;
+    // Opens on whatever is left to set up. An empty path was saved by someone who does not want the page.
+    const noPage = !settings.previewPath && (await ctx.settings.get<string>("previewPath")) !== "";
+    const firstTab = !settings.fromAddress ? 1 : settings.enabledCollections.length === 0 ? 2 : noPage ? 3 : 0;
     return [
         ...header,
         ...(problem ? [problem] : []),

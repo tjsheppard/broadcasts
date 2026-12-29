@@ -8,7 +8,7 @@ import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, keepEarlier } from "./pictures.js";
 import { prepare } from "./prepare.js";
-import { ABOUT, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { ABOUT, isOlder, PAGE_PATH, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import { lastTestAt, testEmailWait } from "./send-limit.js";
 import type { RenderResult } from "./render.js";
@@ -140,14 +140,22 @@ export function previewLink(
     entry?: { collection: string; id: string },
 ): Link[] {
     if (!settings.previewPath) return [];
-    const { headers, url } = routeCtx.request;
-    const target = new URL(settings.previewPath, /^https?:\/\//.test(headers.origin ?? "") ? headers.origin : url);
-    target.search = new URLSearchParams({
-        plugin: ctx.plugin.id,
-        ...(entry ? { collection: entry.collection, entry: entry.id } : {}),
-    }).toString();
-    return [{ type: "link", label, target: { kind: "external", url: target.href }, appearance: "secondary" }];
+    return [linkTo(routeCtx, ctx, settings.previewPath, label, entry ? { collection: entry.collection, entry: entry.id } : {})];
 }
+
+function linkTo(routeCtx: SandboxedRouteContext, ctx: PluginContext, path: string, label: string, query: Record<string, string>): Link {
+    const { headers, url } = routeCtx.request;
+    const target = new URL(path, /^https?:\/\//.test(headers.origin ?? "") ? headers.origin : url);
+    target.search = new URLSearchParams({ plugin: ctx.plugin.id, ...query }).toString();
+    return { type: "link", label, target: { kind: "external", url: target.href }, appearance: "secondary" };
+}
+
+/**
+ * Opens the page for the first time, which is also what turns it on. The page passes its query on to `handlePreview`, so that
+ * hears from it only when it is really there.
+ */
+export const setupLink = (routeCtx: SandboxedRouteContext, ctx: PluginContext): Link =>
+    linkTo(routeCtx, ctx, PAGE_PATH, "Open the page", { setup: PAGE_PATH });
 
 export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<Preview> {
     const ctx = frugal(rawCtx);
@@ -160,6 +168,12 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         settings.previewPageVersion = version;
     }
     const admin = isAdmin(routeCtx.user);
+    // Opened with `setupLink`.
+    const setup = admin && version && !settings.previewPath ? previewPath(str(query.setup)) : null;
+    if (setup) {
+        await ctx.settings.set("previewPath", setup);
+        settings.previewPath = setup;
+    }
     const shown = await show(ctx, settings, query, admin);
     if ("problem" in shown) return { ...shown, about: ABOUT };
     const { preview } = shown;

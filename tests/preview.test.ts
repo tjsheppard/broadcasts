@@ -646,6 +646,17 @@ describe("send to me", () => {
 		expect((await send(entry, admin)).data?.problem).toBeTruthy();
 		// The refused one is not the last that went.
 		expect((await shown())?.sentAt).toBe(first.sentAt);
+
+		// After an hour the button is back to normal.
+		const ago = async (minutes: number) => {
+			const at = new Date(Date.now() - minutes * 60_000).toISOString();
+			await host.fixtures.plugin.kv(`state:last-test:${admin.id}`, at);
+			return at;
+		};
+		const recent = await ago(59);
+		expect((await shown())?.sentAt).toBe(recent);
+		await ago(61);
+		expect((await shown())?.sentAt).toBeNull();
 	});
 
 	it("says whether the sender's domain can show a logo, and shows it in the preview of an entry", async () => {
@@ -729,7 +740,9 @@ describe("preview page setting", () => {
 		host = await createEnv();
 		const id = await createEntry();
 		const before = await host.admin.loadPage("/overview");
-		expect(previewLinks([before, await host.admin.loadEditorPanel(PANEL, "posts", id)])).toEqual([]);
+		expect(previewLinks(await host.admin.loadEditorPanel(PANEL, "posts", id))).toEqual([]);
+		// Only the one that turns the page on.
+		expect(previewLinks(before).map(({ searchParams }) => searchParams.get("setup"))).toEqual([PATH]);
 		expect(JSON.stringify(before)).toContain("Set up the email preview page for the Broadcasts plugin");
 		expect(JSON.stringify(before)).toMatch(/blob\/broadcasts%40\d+\.\d+\.\d+\/examples\/email-preview\.md/);
 
@@ -744,8 +757,49 @@ describe("preview page setting", () => {
 		expect([...brand.searchParams.keys()]).toEqual(["plugin"]);
 
 		const off = await host.admin.submit("/overview", "save_preview_page", { preview_path: "" });
-		expect(previewLinks(off)).toEqual([]);
+		expect(previewLinks(off).map(({ searchParams }) => searchParams.get("setup"))).toEqual([PATH]);
 		expect(JSON.stringify(off)).toContain("Set up the email preview page");
+	});
+
+	it("turns the page on when an administrator opens it for the first time, and checks that before it says so", async () => {
+		host = await createEnv();
+		const load = async () => (await host.admin.loadPage("/overview")).blocks;
+		const openTab = (blocks: Awaited<ReturnType<typeof load>>) => {
+			const tabs = blocks.find((block) => block.type === "tab");
+			return tabs?.panels[tabs.default_tab ?? 0].label;
+		};
+		// The last thing to set up, so that is where the settings open.
+		expect(openTab(await load())).toBe("Appearance");
+		const early = await host.admin.act("/overview", "check_page");
+		expect(early.toast).toMatchObject({ type: "error", message: expect.stringContaining("Press Open the page first") });
+		const [, address] = /"label":"Open the page","target":\{"kind":"external","url":"([^"]+)"\},"appearance":"primary"/.exec(JSON.stringify(early)) ?? [];
+		const link = new URL(address);
+		expect(link.pathname).toBe(PATH);
+		expect(link.searchParams.get("plugin")).toBe("broadcasts");
+
+		// The page passes on everything in its address but the plugin, and adds its version.
+		link.searchParams.delete("plugin");
+		const query = { ...Object.fromEntries(link.searchParams), page: PAGE_VERSION };
+		const admin = await user("admin");
+		await preview(query, await user("editor"));
+		await preview({ page: PAGE_VERSION }, admin);
+		await preview({ setup: PATH }, admin);
+		await preview({ ...query, setup: "https://example.com/x" }, admin);
+		expect((await host.inspect.setting("previewPath")) ?? "").toBe("");
+		expect((await preview(query, admin)).problem).toBeUndefined();
+		expect(await host.inspect.setting("previewPath")).toBe(PATH);
+
+		const found = await host.admin.act("/overview", "check_page");
+		expect(found.toast).toMatchObject({ type: "success", message: expect.stringContaining("Your page works") });
+		expect(JSON.stringify(found)).toContain("Open appearance");
+		expect(JSON.stringify(found)).not.toContain("Open the page");
+		expect(openTab(await load())).toBe("Overview");
+
+		// It does not change an address that is set, and someone who turned the page off is not sent to it each time.
+		await preview({ ...query, setup: "/emails" }, admin);
+		expect(await host.inspect.setting("previewPath")).toBe(PATH);
+		await host.admin.submit("/overview", "save_preview_page", { preview_path: "" });
+		expect(openTab(await load())).toBe("Overview");
 	});
 
 	it("shows the design that is saved, next to the button that opens the page", async () => {

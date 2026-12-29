@@ -17,6 +17,9 @@ const PAGE_CHANGES: Array<{ version: string; change: string }> = [
 /** The plugin version that last changed the page. */
 export const PAGE_VERSION = PAGE_CHANGES[PAGE_CHANGES.length - 1].version;
 
+/** The address the guide uses. */
+export const PAGE_PATH = "/email-preview";
+
 /** What clears the message once a newer page is deployed. */
 export const AFTER_DEPLOY = "Once it is deployed, reload this page and press Check again.";
 

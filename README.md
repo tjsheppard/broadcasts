@@ -62,7 +62,7 @@ The same goes for updating, turning off and removing any plugin, so deploy after
 ## Appearance and email preview
 
 How your emails look is set on a page of your own site, because EmDash does not let a plugin show an HTML page. Copy
-[one file](examples/email-preview.astro) into `src/pages/`, deploy, and enter its path in the **Appearance** tab. The
+[one file](examples/email-preview.astro) into `src/pages/`, deploy, and press **Open the page** in the **Appearance** tab. The
 [guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets your AI assistant do it. Without
 the page, emails still go out, in the default look.
 

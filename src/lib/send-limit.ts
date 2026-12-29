@@ -14,8 +14,14 @@ export async function testEmailWait(ctx: PluginContext, userId: string): Promise
 
 const lastKey = (userId: string) => `state:last-test:${userId}`;
 
-/** When this person last sent a test email that went out. */
-export const lastTestAt = (ctx: PluginContext, userId: string) => ctx.kv.get<string>(lastKey(userId));
+/** By then the email has long arrived, so nobody needs to be told that it went out. */
+const RECENT_MS = 60 * 60 * 1000;
+
+/** When this person last sent a test email that went out, or nothing when that was more than an hour ago. */
+export async function lastTestAt(ctx: PluginContext, userId: string): Promise<string | null> {
+    const at = await ctx.kv.get<string>(lastKey(userId));
+    return at && Date.parse(at) > Date.now() - RECENT_MS ? at : null;
+}
 
 /** Keeps that time. The email has gone by now, so a failure here is only logged. */
 export async function noteTestSent(ctx: PluginContext, userId: string): Promise<void> {

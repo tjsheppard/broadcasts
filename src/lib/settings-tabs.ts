@@ -6,7 +6,7 @@ import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
 import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
-import { AFTER_DEPLOY, pageUpdate, previewGuideUrl, readmeUrl } from "./preview-page.js";
+import { AFTER_DEPLOY, PAGE_PATH, pageUpdate, previewGuideUrl, readmeUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
@@ -212,9 +212,6 @@ const siteTask = (title: string, description: string, prompt: string, link: stri
     actions: [{ type: "link", label: link, target: { kind: "external", url: guide }, appearance: "secondary" }],
 });
 
-/** The address the guide uses. */
-const PAGE_PATH = "/email-preview";
-
 const pathForm = (path: string, label: string): Block =>
     form("preview_page", "save_preview_page", label, [
         { type: "text_input", action_id: "preview_path", label: "Path of the page", placeholder: PAGE_PATH, initial_value: path },
@@ -284,7 +281,7 @@ function earlierRow(pictures: Earlier): Block {
  * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
  * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when an update has a step left.
  */
-function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], { earlier }: PictureHistory): Block[] {
+function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], setup: Link, { earlier }: PictureHistory): Block[] {
     const guide = previewGuideUrl(ctx);
     if (!settings.previewPath) {
         return [
@@ -293,13 +290,30 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
                 "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also use it to see an entry as an email. EmDash does not let a plugin show a page like that, so your site needs one extra file. Until then, your emails keep the look they have.",
                 siteTask(
                     "Set it up with your AI assistant",
-                    "Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open.",
+                    "Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open. Deploy your site when it is done.",
                     `Set up the email preview page for the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${guide}`,
                     "Set it up yourself",
                     guide,
                 ),
             ),
-            row("2. Turn it on", "Do this once your site is deployed with the page.", pathForm(PAGE_PATH, "Turn on")),
+            row(
+                "2. Open the page",
+                "The last step, once your site is deployed. Opening the page checks that it works, and it is where you choose your design.",
+                [
+                    {
+                        type: "empty",
+                        size: "sm",
+                        title: "Is your site deployed?",
+                        description: "Open the page. If you see a sample email, it works. Then come back here and press Check.",
+                        actions: [
+                            { ...setup, appearance: "primary" },
+                            { type: "button", action_id: "check_page", label: "Check", style: "secondary" },
+                        ],
+                    },
+                    { type: "context", text: "Page not found? Wait until your site has finished deploying, then try again." },
+                    { type: "accordion", label: "My page has another address", blocks: [pathForm(PAGE_PATH, "Save address")] },
+                ],
+            ),
         ];
     }
     const update = pageUpdate(ctx, settings);
@@ -431,6 +445,8 @@ interface TabOptions {
     forceReload: boolean;
     /** Link to the page of the site where the look is set, if it has one. */
     appearance: Link[];
+    /** Link that opens that page for the first time. */
+    setup: Link;
     /** The most values the tabs may use between them, as EmDash refuses to show a page with too many. */
     maxValues: number;
 }
@@ -439,7 +455,7 @@ export async function settingsTabs(
     ctx: PluginContext,
     settings: Settings,
     client: ProviderClient,
-    { forceReload, appearance: links, maxValues }: TabOptions,
+    { forceReload, appearance: links, setup, maxValues }: TabOptions,
 ): Promise<{ panels: TabPanel[]; problem: Block | null }> {
     const collections = (await schema(ctx).listCollections()).filter((c) => !c.hidden);
     let lists: AudienceLists | null = null;
@@ -455,7 +471,7 @@ export async function settingsTabs(
     const logo = domains.length > 0 ? [logoRow(ctx, domains, await domainChecks(ctx))] : [];
     const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), ...logo]);
     const history = await pictureHistory(ctx, settings);
-    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, history));
+    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, setup, history));
     const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };
 
     const enabledRow = collectionsRow(collections, settings);
