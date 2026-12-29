@@ -2,7 +2,7 @@
 
 This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
-Without the page, emails still go out, but there are no previews and the look cannot be changed. This page is for the Broadcasts plugin, version 1.0.0 or later. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
+Without the page, emails still go out, but there are no previews and the look cannot be changed. This page is for the Broadcasts plugin, version 0.27.0 or later. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
 
 ## Steps
 
@@ -51,7 +51,7 @@ These versions changed the page:
 
 | Version | What changed on the page |
 | --- | --- |
-| 1.0.0 | The first page for Broadcasts |
+| 0.27.0 | The first page for Broadcasts |
 
 ## For AI assistants
 

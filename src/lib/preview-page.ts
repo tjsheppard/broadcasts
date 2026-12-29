@@ -11,7 +11,7 @@ import type { Settings } from "./types.js";
  * is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
  */
 const PAGE_CHANGES: Array<{ version: string; change: string }> = [
-    { version: "1.0.0", change: "The first page for Broadcasts." },
+    { version: "0.27.0", change: "The first page for Broadcasts." },
 ];
 
 /** The plugin version that last changed the page. */
