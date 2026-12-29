@@ -6,7 +6,7 @@ import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, type PictureHistory } from "./pictures.js";
 import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
-import { AFTER_DEPLOY, isOlder, PAGE_PATH, pageUpdate, previewGuideUrl, readmeUrl, signUpGuideUrl } from "./preview-page.js";
+import { isOlder, PAGE_PATH, pageUpdate, readmeUrl, setupGuideUrl, setupPrompt, signUpGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
@@ -168,18 +168,40 @@ function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
 }
 
 // ---------------------------------------------------------------------------
-// Appearance
+// What is left to do in the site itself
 // ---------------------------------------------------------------------------
 
-/** Something to do in the site's project: a prompt to copy for your AI assistant, or a guide to follow instead. */
-const siteTask = (title: string, description: string, prompt: string, link: string, guide: string): Block => ({
-    type: "empty",
-    size: "sm",
-    title,
-    description,
-    command_line: prompt,
-    actions: [external(link, guide)],
-});
+/**
+ * Above the tabs, whichever one is open, until the site has the newest copy of everything Broadcasts adds to it. There is one
+ * thing to copy, for a new site and for an update. `setup` opens the preview page for the first time, which turns it on.
+ */
+export function siteStep(ctx: PluginContext, settings: Settings, setup: Link, pageOff: boolean): Block[] {
+    const update = pageUpdate(ctx, settings);
+    if (!update && (settings.previewPath || pageOff)) return [];
+    const { title, text, guide } = update ?? {
+        title: "One step left: finish setting up your site",
+        text: "This adds a page where you preview emails and choose their design, and a sign-up form for your visitors. EmDash does not let a plugin add these by itself.",
+        guide: `${setupGuideUrl(ctx)}#set-it-up-yourself`,
+    };
+    return [
+        banner(text, "alert", title),
+        {
+            type: "empty",
+            size: "sm",
+            title: "Finish it with your AI assistant",
+            description: `Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open. It does everything in one go. Deploy your site when it is done, then ${update ? "come back here and press Check again" : "press Open the page. If you see a sample email, it works, and you can come back here and press Check"}.`,
+            command_line: setupPrompt(ctx),
+            actions: [
+                ...(update ? [button("refresh", "Check again", { style: "primary" })] : [{ ...setup, appearance: "primary" as const }, button("check_page", "Check")]),
+                external("Finish it yourself", guide),
+            ],
+        },
+    ];
+}
+
+// ---------------------------------------------------------------------------
+// Appearance
+// ---------------------------------------------------------------------------
 
 const pathForm = (path: string, label: string): Block =>
     form("preview_page", "save_preview_page", label, [
@@ -255,61 +277,23 @@ function earlierRow(pictures: Earlier): Block {
 }
 
 /**
- * How emails look is set on a page of the site itself, as EmDash has no block that can show one. Until there is such a page
- * this tab explains how to add it. Afterwards it shows what is saved, opens the page, and says when an update has a step left.
+ * How emails look is set on a page of the site itself, as EmDash has no block that can show one. `siteStep` adds that page.
+ * Afterwards this tab shows what is saved, and opens the page.
  */
-function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], setup: Link, { earlier }: PictureHistory): Block[] {
-    const guide = previewGuideUrl(ctx);
+function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], pageOff: boolean, { earlier }: PictureHistory): Block[] {
     if (!settings.previewPath) {
+        const about = "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also use it to see an entry as an email.";
         return [
-            row(
-                "1. Add the page to your site",
-                "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also use it to see an entry as an email. EmDash does not let a plugin show a page like that, so your site needs one extra file. Until then, your emails keep the look they have.",
-                siteTask(
-                    "Set it up with your AI assistant",
-                    "Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open. Deploy your site when it is done.",
-                    `Set up the email preview page for the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${guide}`,
-                    "Set it up yourself",
-                    guide,
-                ),
-            ),
-            row(
-                "2. Open the page",
-                "The last step, once your site is deployed. Opening the page checks that it works, and it is where you choose your design.",
-                [
-                    {
-                        type: "empty",
-                        size: "sm",
-                        title: "Is your site deployed?",
-                        description: "Open the page. If you see a sample email, it works. Then come back here and press Check.",
-                        actions: [
-                            { ...setup, appearance: "primary" },
-                            button("check_page", "Check"),
-                        ],
-                    },
-                    context("Page not found? Wait until your site has finished deploying, then try again."),
-                    { type: "accordion", label: "My page has another address", blocks: [pathForm(PAGE_PATH, "Save address")] },
-                ],
-            ),
+            pageOff
+                ? row("Your email design", `${about} You turned that page off. Your emails keep the look you saved.`, pathForm(PAGE_PATH, "Turn it on"), [actions(external("Set-up guide", setupGuideUrl(ctx)))])
+                : row("Your email design", `${about} The step at the top of this page adds it. Until then, your emails keep the look they have.`, {
+                      type: "accordion",
+                      label: "My page has another address",
+                      blocks: [pathForm(PAGE_PATH, "Save address")],
+                  }),
         ];
     }
-    const update = pageUpdate(ctx, settings);
     return [
-        ...(update
-            ? [
-                  row(
-                      update.title,
-                      `${update.text} ${AFTER_DEPLOY}`,
-                      siteTask(
-                          "Finish it with your AI assistant",
-                          "Copy this into your AI assistant, with your site's project open.",
-                          update.prompt,
-                          "Finish it yourself",
-                          update.guide,
-                      ),
-                  ),
-              ]
-            : []),
         row(
             "Your email design",
             "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
@@ -339,7 +323,6 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
     const enabled = collections.filter(({ slug }) => settings.enabledCollections.includes(slug));
     const ready = enabled.filter(({ slug }) => canOffer(settings, slug));
     const missing = missingForSignUp(ctx, settings, secret);
-    const guide = signUpGuideUrl(ctx);
     return [
         context(
             missing.length > 0
@@ -375,15 +358,10 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
             [actions(external("Create a widget", "https://dash.cloudflare.com/?to=/:account/turnstile"))],
         ),
         row(
-            "Add the form to your site",
-            "It takes the font and colours of the page it is on. The button has the accent colour and corners from Appearance. Editors add it to an entry like any other block, and it is left out of emails.",
-            siteTask(
-                "Set it up with your AI assistant",
-                "Copy this into your AI assistant, with your site's project open. Deploy your site when it is done.",
-                `Add the sign-up form of the Broadcasts plugin to this EmDash site, following the rules under "For AI assistants" in ${guide}`,
-                "Set it up yourself",
-                guide,
-            ),
+            "Where the form goes",
+            "In an entry, type / and choose Newsletter sign-up. It takes the font and colours of the page it is on. The button has the accent colour and corners from Appearance. It is left out of emails.",
+            context("The form is part of what the set-up step adds to your site. If you do not see it in the / menu, or want it in a page of your own, the guide has what to do."),
+            [actions(external("Open the guide", signUpGuideUrl(ctx)))],
         ),
     ];
 }
@@ -476,8 +454,8 @@ interface TabOptions {
     forceReload: boolean;
     /** Link to the page of the site where the look is set, if it has one. */
     appearance: Link[];
-    /** Link that opens that page for the first time. */
-    setup: Link;
+    /** Whether an administrator does not want that page. */
+    pageOff: boolean;
     /** The most values the tabs may use between them, as EmDash refuses to show a page with too many. */
     maxValues: number;
 }
@@ -486,7 +464,7 @@ export async function settingsTabs(
     ctx: PluginContext,
     settings: Settings,
     client: ProviderClient,
-    { forceReload, appearance: links, setup, maxValues }: TabOptions,
+    { forceReload, appearance: links, pageOff, maxValues }: TabOptions,
 ): Promise<{ panels: TabPanel[]; problem: Block | null }> {
     const collections = (await schema(ctx).listCollections()).filter((c) => !c.hidden);
     let lists: AudienceLists | null = null;
@@ -502,7 +480,7 @@ export async function settingsTabs(
     const logo = domains.length > 0 ? [logoRow(ctx, domains, await domainChecks(ctx))] : [];
     const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), ...logo]);
     const history = await pictureHistory(ctx, settings);
-    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, setup, history));
+    const appearance = panel("Appearance", appearanceRows(ctx, settings, links, pageOff, history));
     const signUp = panel("Sign-up", signUpRows(ctx, settings, collections, Boolean(await ctx.settings.get("turnstileSecret"))));
     const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };
 

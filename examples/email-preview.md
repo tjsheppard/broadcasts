@@ -1,19 +1,14 @@
-# Set up the email preview page
+# The email preview page
 
-This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
+This is a page of your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
-Without the page, emails still go out, but there are no previews and the look cannot be changed. This page is for the Broadcasts plugin, version 0.29.0 or later. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
+Without the page, emails still go out, but there are no previews and the look cannot be changed. To add or update it, follow [Finish setting up Broadcasts on your site](README.md), which also adds the sign-up form.
 
-## Steps
+## Where it opens
 
-1. Copy [`email-preview.astro`](./email-preview.astro) into your site's `src/pages/` folder. Leave the file as it is.
-2. If your site uses `@astrojs/sitemap`, leave the page out of it. See [Keep it private](#keep-it-private).
-3. Deploy your site.
-4. In the EmDash admin, open **Broadcasts → Appearance** and press **Open the page**. If you see a sample email, it works. Then go back to EmDash and press **Check**. The tab appears once an API key is connected.
+**Preview and test** shows in the **Send as broadcast** panel of every entry in an enabled collection, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
 
-**Preview and test** now shows in the **Send as broadcast** panel of every entry in an enabled collection, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
-
-To use another address, rename the file, and enter that address under **My page has another address** instead of step 4. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
+To use another address, rename the file and enter that address in **Appearance**. To turn the page off, clear its address there. Your emails keep the look you saved.
 
 ## Keep it private
 
@@ -33,52 +28,6 @@ If your domain is on Cloudflare, Access can ask for a login before the page even
 4. Select **Create**, then open the page in a private window. Cloudflare should ask you to log in.
 
 Access only guards the addresses you add. If the site also answers on a `workers.dev` address, add that one too or turn it off. Editors still need to be signed in to EmDash as well.
-
-## Update the page
-
-Most updates of the plugin do not change this page. Some have one step left, which is to replace it with a new copy. Administrators then see **One step left** in **Broadcasts** and on the page itself. Your emails go out as usual until you have done it, but previews may not work. Only updates that end in .0, such as 1.1.0, can have that step.
-
-There is one version number, the one of the plugin. EmDash shows it on its plugins page, with any newer version. The preview page only says something when an update has a step left: administrators see a message above the sample email.
-
-1. Replace your copy with the new [`email-preview.astro`](./email-preview.astro). Keep the name your file has now.
-2. If your site uses `@astrojs/sitemap`, check that the page is left out of it. See [Keep it private](#keep-it-private).
-3. Deploy your site.
-4. Open the page once from **Preview and test** or **Open appearance**. The plugin then knows that the step is done, and the message is gone.
-
-If you changed something in your copy, make that change again in the new one.
-
-These versions changed the page:
-
-| Version | What changed on the page |
-| --- | --- |
-| 0.27.0 | The first page for Broadcasts |
-| 0.29.0 | Holds the sample email, and draws the pictures of your design in **Appearance**. Until you replace it, previews do not work and the design is shown in words only |
-
-## For AI assistants
-
-If you were asked to update the page, follow these rules:
-
-1. Find the site's copy. It is usually `src/pages/email-preview.astro`, but the site owner may have renamed it. It starts with a comment that names the Broadcasts plugin. If there is no copy, stop and ask.
-2. Compare it with the page of the version it came from. `PAGE_VERSION` in the file is that version of the plugin, and can be lower than the installed one. The tag in the repository is `broadcasts@` followed by the plugin version. A difference in `PAGE_VERSION` itself, or in the comments about it, is not a change by the site owner. If you cannot tell which changes are the site owner's own, show them the differences and ask.
-3. Replace the whole file with [`email-preview.astro`](./email-preview.astro) from the same version as this guide, and keep the name and place of the site's file. Do not merge the two by hand.
-4. If the site owner had made changes of their own, list them and ask whether to make them again in the new file.
-5. Follow rules 5 to 8 below.
-6. Finish by telling the site owner to deploy, and then to reload **Broadcasts** in EmDash and press **Check again**. If the message is still there, they open the preview page once from the **Appearance** tab.
-
-If you were asked to set this page up, follow these rules:
-
-1. Check that the project is an EmDash site: `emdash` is a dependency in `package.json`, and the Astro config uses it. Stop if it is not.
-2. Find the pages folder. It is `src/pages/`, unless the Astro config sets another `srcDir`.
-3. If `email-preview.astro`, or another page with the address `/email-preview`, is already there, stop and ask whether to update it.
-4. Copy [`email-preview.astro`](./email-preview.astro) from the same version as this guide. Copy it exactly. Do not restyle it, rewrite it, or wrap it in the site's layout. To fetch it as plain text, replace `github.com` with `raw.githubusercontent.com` in the address and remove `/blob`.
-5. Keep the page out of search, using its real address if the file has another name:
-   - If the Astro config uses `@astrojs/sitemap`, add the page to its `filter` as shown in [Keep it private](#keep-it-private), and keep any filter that is there. If the project makes a sitemap or `llms.txt` in another way, leave the page out of that too.
-   - Do not add the page to `robots.txt`, a menu or any other list of links.
-   - Leave the `noindex` tag, the headers and `prerender = false` in the page as they are.
-6. Do not change anything else. Do not install packages.
-7. Run the project's usual type check or build. If it made a sitemap, check that the page is not in it.
-8. Do not deploy unless you are asked to, and do not set up Cloudflare Access yourself.
-9. Finish by telling the site owner to deploy, and then to go to **Broadcasts → Appearance** in EmDash and press **Open the page**, which is the last step. If the file has another name, they enter its address under **My page has another address** instead. Mention that the page can also go behind Cloudflare Access, with a link to [Keep it private](#keep-it-private). You cannot do those parts for them.
 
 ## Who can see it
 

@@ -7,18 +7,17 @@ import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { DASHBOARD_PAGE, dashboardCard } from "./dashboard.js";
 import { overviewBlocks } from "./overview.js";
 import { checkDomain, senderDomains } from "./bimi.js";
-import { AFTER_DEPLOY, pageUpdate } from "./preview-page.js";
 import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath, pageCheck, setupLink } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { backToReports, customPeriod, parsePeriod, reportBlocks, REPORT_PAGE_ACTION, resultsBlocks, splitPeriod, type Period } from "./reports.js";
 import { clientFor, deleteSelection, dismiss, isSitePath, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
-import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs } from "./settings-tabs.js";
+import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs, siteStep } from "./settings-tabs.js";
 import { canOffer, isTurnstileSecret } from "./sign-up.js";
 import { getCollectionInfo, getRecord, reconcileStale, revokeApproval, sendRecord } from "./state.js";
 import { countSubscribers, forgetSubscribers, subscribersBlocks } from "./subscribers.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
-import { actions, banner, button, context, countValues, isAdmin as isAdminUser, isEditor, NONE_VALUE } from "./ui.js";
+import { banner, context, countValues, isAdmin as isAdminUser, isEditor, NONE_VALUE } from "./ui.js";
 
 type Save = (ctx: PluginContext, values: Record<string, unknown>) => Promise<Toast>;
 
@@ -200,28 +199,23 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     }
     if (!client) return [...header, ...connectBlocks(settings.provider)];
 
+    // Someone who does not want the page saved an empty path.
+    const pageOff = (await ctx.settings.get<string>("previewPath")) === "";
     const { panels, problem } = await settingsTabs(ctx, settings, client, {
         forceReload,
         appearance: previewLink(routeCtx, ctx, settings, "Open appearance"),
-        setup: setupLink(routeCtx, ctx),
+        pageOff,
         maxValues: MAX_VALUES - REPORT_VALUES - LISTS * MIN_ROWS * VALUES_PER_ROW,
     });
     const room = Math.floor((MAX_VALUES - REPORT_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
     const rows = Math.min(Math.max(room, MIN_ROWS), 15);
     const [overview, reports] = await Promise.all([overviewBlocks(ctx, settings, rows), reportBlocks(ctx, settings, client, { ...report, isAdmin, rows })]);
-    const update = pageUpdate(ctx, settings);
-    // Opens on whatever is left to set up. An empty path was saved by someone who does not want the page.
-    const noPage = !settings.previewPath && (await ctx.settings.get<string>("previewPath")) !== "";
-    const firstTab = options.report ? REPORTS_TAB : !settings.fromAddress ? 2 : settings.enabledCollections.length === 0 ? 3 : noPage ? 4 : 0;
+    // Opens on whatever is left to set up here.
+    const firstTab = options.report ? REPORTS_TAB : !settings.fromAddress ? 2 : settings.enabledCollections.length === 0 ? 3 : 0;
     return [
         ...header,
         ...(problem ? [problem] : []),
-        ...(update
-            ? [
-                  banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${AFTER_DEPLOY} Until then, previews do not work, but your emails go out as usual.`, "alert", update.title),
-                  actions(button("refresh", "Check again")),
-              ]
-            : []),
+        ...siteStep(ctx, settings, setupLink(routeCtx, ctx), pageOff),
         ...(await pageCheck(ctx, settings)),
         tabs([{ label: "Overview", blocks: overview }, { label: "Reports", blocks: reports }, ...panels], firstTab),
     ];

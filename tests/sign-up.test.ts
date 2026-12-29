@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import component from "../examples/sign-up/SignUp.astro?raw";
 import block from "../examples/sign-up/sign-up.ts?raw";
-import guide from "../examples/sign-up/README.md?raw";
 import { createResendClient } from "../src/lib/providers/resend";
 import { createEnv, json, SEGMENT_ID, TOPIC_ID } from "./helpers";
 
@@ -240,7 +239,6 @@ describe("the files for the site", () => {
 	it("uses the same names as the plugin", () => {
 		for (const name of ['"sign-up/form"', '"sign-up"', '"sign-up/confirm"']) expect(component).toContain(name);
 		expect(block).toContain('type: "broadcasts-sign-up"');
-		expect(guide).toContain("\n## For AI assistants\n");
 		// Each answer of the plugin has its words.
 		for (const problem of ["email", "lists", "robot", "busy", "sent", "closed", "expired", "failed"]) expect(component).toMatch(new RegExp(`\\n\\t\\t${problem}: "`));
 	});

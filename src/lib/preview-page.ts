@@ -2,16 +2,17 @@ import type { PluginContext } from "emdash/plugin";
 import type { Settings } from "./types.js";
 
 /**
- * The plugin versions that changed examples/email-preview.astro, oldest first. Site owners keep their own copy of that page,
- * which says the version it is from when it asks for an email. That is only for telling whether replacing the page is the
- * one step left of an update. People only see the version of the plugin.
+ * The plugin versions that changed a file site owners copy, oldest first: examples/email-preview.astro and the two in
+ * examples/sign-up. The page says the version it is from when it asks for an email, and stands for all of them, as they are
+ * always added and replaced together. That is only for telling whether an update has one step left. People only see the
+ * version of the plugin.
  *
- * A change to the page needs an entry here with the version it will be released in, and the same version in the page. That
+ * A change to any of them needs an entry here with the version it will be released in, and the same version in the page. That
  * is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
  */
 const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.27.0", change: "The first page for Broadcasts." },
-    { version: "0.29.0", change: "It now holds the sample email and draws your design in the Appearance tab." },
+    { version: "0.29.0", change: "The preview page holds the sample email and draws your design in the Appearance tab, and there is a sign-up form for your visitors." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -20,20 +21,24 @@ export const PAGE_VERSION = PAGE_CHANGES[PAGE_CHANGES.length - 1].version;
 /** The address the guide uses. */
 export const PAGE_PATH = "/email-preview";
 
-/** What clears the message once a newer page is deployed. */
-export const AFTER_DEPLOY = "Once it is deployed, reload this page and press Check again.";
-
 const REPO = "https://github.com/tjsheppard/broadcasts";
 
-/** The guide of the installed version, so it cannot change after the plugin is installed. */
-export const previewGuideUrl = (ctx: PluginContext) =>
-    `${REPO}/blob/${encodeURIComponent(`broadcasts@${ctx.plugin.version}`)}/examples/email-preview.md`;
+/** A file of the installed version, so it cannot change after the plugin is installed. */
+const fileUrl = (ctx: PluginContext, file: string) => `${REPO}/blob/${encodeURIComponent(`broadcasts@${ctx.plugin.version}`)}/${file}`;
 
-/** The same for the sign-up form. */
-export const signUpGuideUrl = (ctx: PluginContext) => previewGuideUrl(ctx).replace("email-preview.md", "sign-up/README.md");
+/** The one guide for everything that Broadcasts adds to a site. */
+export const setupGuideUrl = (ctx: PluginContext) => fileUrl(ctx, "examples/README.md");
+export const signUpGuideUrl = (ctx: PluginContext) => fileUrl(ctx, "examples/sign-up/README.md");
 
 /** A part of the README of the installed version. */
-export const readmeUrl = (ctx: PluginContext, part: string) => `${REPO}/blob/${encodeURIComponent(`broadcasts@${ctx.plugin.version}`)}/README.md#${part}`;
+export const readmeUrl = (ctx: PluginContext, part: string) => fileUrl(ctx, `README.md#${part}`);
+
+/**
+ * The only thing people ever copy into their AI assistant. It is the same for a first set-up and for an update, as the rules
+ * in the guide add what is missing and replace what is old.
+ */
+export const setupPrompt = (ctx: PluginContext) =>
+    `Finish setting up the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${setupGuideUrl(ctx)}`;
 
 /** The plugin version a copy of the page says it is from, or empty when it says none. */
 export function pageVersion(value: unknown): string {
@@ -62,11 +67,10 @@ export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate |
     const version = settings.previewPageVersion;
     if (!version || !isOlder(version, PAGE_VERSION)) return null;
     const changes = PAGE_CHANGES.filter((item) => isOlder(version, item.version)).map((item) => item.change);
-    const guide = previewGuideUrl(ctx);
     return {
         title: `Version ${ctx.plugin.version}: one step left`,
-        text: `Use your AI assistant to complete the installation of the latest update, which replaces the email preview page of your site. Until then, previews do not work, but your emails go out as usual. New on the page: ${changes.join(" ")}`,
-        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${guide}`,
-        guide: `${guide}#update-the-page`,
+        text: `The files that Broadcasts has in your site need replacing. Until then, previews do not work, but your emails go out as usual. What is new: ${changes.join(" ")}`,
+        prompt: setupPrompt(ctx),
+        guide: `${setupGuideUrl(ctx)}#update-it-yourself`,
     };
 }

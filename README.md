@@ -53,19 +53,30 @@ The same goes for updating, turning off and removing any plugin, so deploy after
      only go out as email. A collection that is not **Routable** in EmDash never links to its entries, so it has no such
      switch. Each collection can also have footer text of its own, which goes above the text for every email.
    - **Appearance**: shows how your emails look now, with your logo, icon, colours, font and corners, and opens the [page of your own site](#appearance-and-email-preview)
-     where you change it. Until your site has that page, the tab explains how to add it.
+     where you change it.
+   - **Sign-up**: what visitors can sign up for on your site, and the keys that keep bots out of the [sign-up form](#sign-up-form).
    - **Advanced**: sets where emails load your logo and icon from, and [clears the broadcasts or resets the settings](#starting-again).
 
    Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
    include dark-mode styles and an Outlook-safe button.
 3. Open an entry of an enabled collection: the **Send as broadcast** panel appears in the editor sidebar.
 
+### Finish setting up your site
+
+A plugin cannot add pages or blocks to your site by itself, so there is one step left: adding the
+[email preview page](#appearance-and-email-preview) and the [sign-up form](#sign-up-form). **Broadcasts** shows it above its tabs
+until it is done. Copy the text there into your AI assistant, with your site's project open, and it adds both in one go. Then
+deploy your site and press **Open the page**. To do it by hand instead, follow the [guide](examples/README.md#set-it-up-yourself).
+
+Most plugin updates do not change these files. Some have one step left, which is to replace them. Administrators then see a
+message such as **Version 1.1.0: one step left** in the same place, with the same text to copy. Until then your emails go out as
+usual, but previews may not work. Only updates that end in .0, such as 1.1.0, can have that step.
+
 ## Appearance and email preview
 
-How your emails look is set on a page of your own site, because EmDash does not let a plugin show an HTML page. Copy
-[one file](examples/email-preview.astro) into `src/pages/`, deploy, and press **Open the page** in the **Appearance** tab. The
-[guide](examples/email-preview.md) has the steps, and **Appearance** has a prompt that lets your AI assistant do it. Without
-the page, emails still go out, in the default look.
+How your emails look is set on [a page of your own site](examples/email-preview.md), because EmDash does not let a plugin
+show an HTML page. The [last step of the setup](#finish-setting-up-your-site) adds it. Without the page, emails still go out,
+in the default look.
 
 Administrators open the page with **Open appearance**. Next to a sample email with one of every supported block, they set:
 
@@ -84,19 +95,15 @@ Editors use the same page to see an entry as an email in one click. Both can swi
 and dark mode. A button sends what is on the page to the address of your own EmDash account, and to no other. The sample's
 placeholder pictures load from placehold.co.
 
-Most plugin updates do not change this page. Some have one step left, which is to replace it with a
-new copy. Administrators then see a message such as **Version 1.1.0: one step left** in **Broadcasts** and on the page, with a prompt and steps to
-finish it. Until then your emails go out as usual, but previews may not work. Only updates that end in .0, such as 1.1.0, can have that step.
-
 The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
 EmDash** at the top closes the page, and warns you when you have changes that are not saved.
 
 ## Sign-up form
 
-Visitors can sign up for your emails on your site. It is optional, and starts in the **Sign-up** tab: choose what people can
-sign up for, and add two free keys of [Cloudflare Turnstile](https://www.cloudflare.com/application-services/products/turnstile/),
-which keeps bots out. Then copy [two files](examples/sign-up) into your site. The [guide](examples/sign-up/README.md) has the
-steps, and the tab has a prompt that lets your AI assistant do it.
+Visitors can sign up for your emails on your site. The [last step of the setup](#finish-setting-up-your-site) adds the form,
+which stays hidden until you want it. In the **Sign-up** tab, choose what people can sign up for, and add two free keys of
+[Cloudflare Turnstile](https://www.cloudflare.com/application-services/products/turnstile/), which keeps bots out. The
+[guide](examples/sign-up/README.md) has the details.
 
 Editors then add a **Newsletter sign-up** block to an entry, in the text or as a card, and you can put the same form in any
 page of your site. It takes the font and colours of the page, and the button follows your **Appearance**. Emails leave the
@@ -292,11 +299,11 @@ creates one shared workflow at the Git repository root.
 `version` in `package.json` is the only one; the build copies it into the plugin. Bump major for
 breaking changes, minor for new features and patch for fixes.
 
-People only see this version. A change to the [preview page](examples/email-preview.astro) gives an update one step left, so
-it always goes in a version that ends in .0. When you change it, set `PAGE_VERSION` to the version
-you will release it in, in the page and in `src/lib/preview-page.ts`, add a row to the guide, and update
-`PAGE_HASH` in `tests/preview-page.test.ts`. Leave it alone otherwise, as
-site owners are asked to replace their copy when it goes up.
+People only see this version. A change to a file that site owners copy, which are the [preview page](examples/email-preview.astro)
+and the two of the [sign-up form](examples/sign-up), gives an update one step left. So it always goes in a version that ends
+in .0. When you change one, set `PAGE_VERSION` to the version you will release it in, in the page and in
+`src/lib/preview-page.ts`, add a row to the [guide](examples/README.md), and update `FILES_HASH` in
+`tests/preview-page.test.ts`. Leave it alone otherwise, as site owners are asked to replace their copies when it goes up.
 
 Always bump the plugin version when `capabilities`, `allowedHosts` or `storage` change in the manifest, because people who
 installed the plugin agreed to the old ones.

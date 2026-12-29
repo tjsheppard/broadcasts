@@ -168,7 +168,7 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         settings.previewPageVersion = version;
     }
     if (version && isOlder(version, FIRST_PAGE)) {
-        return { problem: "This page is from an older version of Broadcasts. An administrator can finish the update in the Appearance tab.", about: {} };
+        return { problem: "This page is from an older version of Broadcasts. An administrator can finish the update at the top of Broadcasts in EmDash.", about: {} };
     }
     const admin = isAdmin(routeCtx.user);
     // Opened with `setupLink`.

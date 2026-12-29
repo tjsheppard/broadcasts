@@ -18,6 +18,8 @@ afterEach(async () => {
 
 const PANEL = "send-broadcast";
 const PATH = "/email-preview";
+/** How the one text for an AI assistant starts. */
+const PROMPT = "Finish setting up the Broadcasts plugin in this EmDash site";
 /** A version of the page from before the newest one. */
 const OLD = "0.26.0";
 
@@ -737,22 +739,24 @@ describe("preview page setting", () => {
 		expect(previewLinks(await host.admin.loadEditorPanel(PANEL, "posts", id))).toEqual([]);
 		// Only the one that turns the page on.
 		expect(previewLinks(before).map(({ searchParams }) => searchParams.get("setup"))).toEqual([PATH]);
-		expect(JSON.stringify(before)).toContain("Set up the email preview page for the Broadcasts plugin");
-		expect(JSON.stringify(before)).toMatch(/blob\/broadcasts%40\d+\.\d+\.\d+\/examples\/email-preview\.md/);
+		expect(JSON.stringify(before)).toContain(PROMPT);
+		expect(JSON.stringify(before)).toMatch(/blob\/broadcasts%40\d+\.\d+\.\d+\/examples\/README\.md/);
 
 		const bad = await host.admin.submit("/overview", "save_preview_page", { preview_path: "https://example.com/x" });
 		expect(bad.toast?.type).toBe("error");
 		const after = await host.admin.submit("/overview", "save_preview_page", { preview_path: PATH });
 		expect(after.toast?.type).toBe("success");
-		expect(JSON.stringify(after)).not.toContain("Set up the email preview page");
+		expect(JSON.stringify(after)).not.toContain(PROMPT);
 		expect(JSON.stringify(after)).toContain("Open appearance");
 		const [brand] = previewLinks(after);
 		expect(brand.pathname).toBe(PATH);
 		expect([...brand.searchParams.keys()]).toEqual(["plugin"]);
 
 		const off = await host.admin.submit("/overview", "save_preview_page", { preview_path: "" });
-		expect(previewLinks(off).map(({ searchParams }) => searchParams.get("setup"))).toEqual([PATH]);
-		expect(JSON.stringify(off)).toContain("Set up the email preview page");
+		// Someone who turned it off is not asked again, and can turn it on where they turned it off.
+		expect(previewLinks(off)).toEqual([]);
+		expect(JSON.stringify(off)).not.toContain(PROMPT);
+		expect(JSON.stringify(off)).toContain("You turned that page off.");
 	});
 
 	it("turns the page on when an administrator opens it for the first time, and checks that before it says so", async () => {
@@ -762,8 +766,11 @@ describe("preview page setting", () => {
 			const tabs = blocks.find((block) => block.type === "tab");
 			return tabs?.panels[tabs.default_tab ?? 0].label;
 		};
-		// The last thing to set up, so that is where the settings open.
-		expect(openTab(await load())).toBe("Appearance");
+		// The last thing to set up is above the tabs, whichever one is open, and there is one thing to copy.
+		const blocks = await load();
+		expect(openTab(blocks)).toBe("Overview");
+		expect(JSON.stringify(blocks.slice(0, blocks.findIndex((block) => block.type === "tab")))).toContain(PROMPT);
+		expect(JSON.stringify(blocks).match(/"command_line"/g)).toHaveLength(1);
 		const early = await host.admin.act("/overview", "check_page");
 		expect(early.toast).toMatchObject({ type: "error", message: expect.stringContaining("Press Open the page first") });
 		const [, address] = /"label":"Open the page","target":\{"kind":"external","url":"([^"]+)"\},"appearance":"primary"/.exec(JSON.stringify(early)) ?? [];
@@ -865,7 +872,7 @@ describe("version of the preview page", () => {
 	const TITLE = ": one step left";
 	const appearance = async () => JSON.stringify(await host.admin.loadPage("/overview"));
 
-	it("tells administrators about a newer page, on the page and in Appearance, until they open the new one", async () => {
+	it("tells administrators about a newer page, on the page and above the tabs, until they open the new one", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
 		const admin = await user("admin");
 		// Nothing is known about the page before it is opened.
@@ -879,14 +886,15 @@ describe("version of the preview page", () => {
 			user: admin,
 		});
 		const old = ((await response.json()) as { data: Preview & { about?: object } }).data;
-		expect(old).toEqual({ problem: expect.stringContaining("Appearance tab"), about: {} });
+		expect(old).toEqual({ problem: expect.stringContaining("at the top of Broadcasts"), about: {} });
 		const tab = await appearance();
 		// Above the tabs, so it is there whichever one is open.
 		const { blocks } = await host.admin.loadPage("/overview");
 		expect(blocks.find((block) => block.type === "banner")?.title).toContain(TITLE);
 		expect(tab).toContain(TITLE);
-		expect(tab).toContain(`Update the email preview page (${PATH})`);
-		expect(tab).toContain("examples/email-preview.md#update-the-page");
+		expect(JSON.stringify(blocks.slice(0, blocks.findIndex((block) => block.type === "tab")))).toContain(PROMPT);
+		expect(tab.match(/"command_line"/g)).toHaveLength(1);
+		expect(tab).toContain("examples/README.md#update-it-yourself");
 
 		const current = await preview({ page: PAGE_VERSION }, admin);
 		expect(current.update).toBeUndefined();
@@ -958,7 +966,7 @@ describe("message about a newer page", () => {
 	it("only shows for older pages, names the installed version, and links to the guide of the installed plugin", () => {
 		for (const version of ["", PAGE_VERSION, "99.0.0"]) expect(update(version), version).toBeNull();
 		const { title, text, prompt } = update(OLD)!;
-		expect(prompt).toContain("broadcasts%409.9.9/examples/email-preview.md");
+		expect(prompt).toContain("broadcasts%409.9.9/examples/README.md");
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
