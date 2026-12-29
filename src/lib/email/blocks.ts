@@ -19,6 +19,8 @@ import {
 import { renderInline } from "./inline.js";
 import { renderLists } from "./lists.js";
 import {
+    CLOSE_CELL,
+    openCell,
     bodyText,
     button,
     buttonRow,
@@ -107,8 +109,8 @@ const renderImage: BlockRenderer = (block, c) => {
             html: wrap(
                 draw(width),
                 [
-                    `<table ${LAYOUT_TABLE} align="${alignment}" width="${width + FLOAT_GAP}"><tr><td style="padding:${space};">`,
-                    "</td></tr></table>",
+                    openCell(`style="padding:${space};"`, `align="${alignment}" width="${width + FLOAT_GAP}"`),
+                    CLOSE_CELL,
                 ],
                 [`<div class="em-float" style="float:${alignment};width:${width}px;max-width:50%;margin:${space};">`, "</div>"],
             ),
@@ -124,7 +126,7 @@ const renderImage: BlockRenderer = (block, c) => {
     return {
         html: wrap(
             picture,
-            [`<table ${LAYOUT_TABLE} width="100%"><tr><td align="center" style="padding:0 0 16px;">`, "</td></tr></table>"],
+            [openCell('align="center" style="padding:0 0 16px;"'), CLOSE_CELL],
             [`<div style="clear:both;${size}margin:0 auto 16px;">`, "</div>"],
         ),
         text,
@@ -247,7 +249,7 @@ const renderPullquote: BlockRenderer = (block, c) => {
         : "";
     return {
         html: spaced(
-            `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-rule" align="center" style="border-top:2px solid ${t.quoteBorder};border-bottom:2px solid ${t.quoteBorder};padding:18px 16px;"><p class="em-head" style="margin:0;${t.font}font-size:20px;line-height:1.45;font-style:italic;text-align:center;color:${t.head};">${escapeHtml(quote).replace(/\n/g, "<br>")}</p>${source}</td></tr></table>`,
+            `${openCell(`class="em-rule" align="center" style="border-top:2px solid ${t.quoteBorder};border-bottom:2px solid ${t.quoteBorder};padding:18px 16px;"`)}<p class="em-head" style="margin:0;${t.font}font-size:20px;line-height:1.45;font-style:italic;text-align:center;color:${t.head};">${escapeHtml(quote).replace(/\n/g, "<br>")}</p>${source}${CLOSE_CELL}`,
             "8px 0 24px",
         ),
         text: `${quoteText(quote)}${citation ? `\n> — ${citation}` : ""}`,

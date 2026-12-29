@@ -37,6 +37,7 @@ const image = (label: string, width: number, height: number, extra: Json = {}): 
     ...extra,
 });
 
+const rule = (style: string) => ({ _type: "break", style });
 const cell = (value: string, extra: Json = {}) => ({ _type: "tableCell", content: [span(value)], ...extra });
 const row = (...cells: unknown[]) => ({ _type: "tableRow", cells });
 
@@ -64,7 +65,7 @@ export const SAMPLE_BODY: Json[] = [
     { _type: "file", url: `${LINK}/programme.pdf`, filename: "programme.pdf" },
     image("Full width", 1200, 400, { caption: "A full-width image with a caption" }),
     text("The rest of this email has one of everything you can add to an entry."),
-    { _type: "break", style: "lineBreak" },
+    rule("lineBreak"),
 
     rich([
         span("Text can be "),
@@ -128,9 +129,9 @@ export const SAMPLE_BODY: Json[] = [
 
     heading("Dividers"),
     text("A line, then dots, then a space:"),
-    { _type: "break", style: "lineBreak" },
-    { _type: "break", style: "dots" },
-    { _type: "break", style: "space" },
+    rule("lineBreak"),
+    rule("dots"),
+    rule("space"),
 
     heading("Table"),
     {

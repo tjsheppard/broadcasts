@@ -15,7 +15,7 @@ import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings } from "./settings.js";
 import { canRetry, getCollectionInfo, getRecord } from "./state.js";
 import type { BroadcastRecord, Settings } from "./types.js";
-import { isAdmin } from "./ui.js";
+import { ADMINS_ONLY, external, isAdmin } from "./ui.js";
 
 export type Link = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "link" }>;
 
@@ -147,7 +147,7 @@ function linkTo(routeCtx: SandboxedRouteContext, ctx: PluginContext, path: strin
     const { headers, url } = routeCtx.request;
     const target = new URL(path, /^https?:\/\//.test(headers.origin ?? "") ? headers.origin : url);
     target.search = new URLSearchParams({ plugin: ctx.plugin.id, ...query }).toString();
-    return { type: "link", label, target: { kind: "external", url: target.href }, appearance: "secondary" };
+    return external(label, target.href);
 }
 
 /**
@@ -332,7 +332,7 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
 
 /** Saves what an administrator picked on the preview page. It sends every choice, by the names in `showBrand`. */
 export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
-    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the appearance." };
+    if (!isAdmin(routeCtx.user)) return ADMINS_ONLY;
     const { base, accent, font, radius, logo, icon } = (routeCtx.input ?? {}) as Record<string, unknown>;
     if (!isBaseColor(base) || !isAccentColor(accent) || !isFont(font) || !isRadius(radius)) {
         return { problem: "One of these choices is no longer on the list. Reload the page and choose again." };

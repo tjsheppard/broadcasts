@@ -9,6 +9,10 @@ export const CONTENT_WIDTH = 536;
 /** Tables lay out the pieces below because classic Outlook ignores padding and widths on most other elements. */
 export const LAYOUT_TABLE = `role="presentation" cellpadding="0" cellspacing="0" border="0"`;
 
+/** Opens and closes a table of one cell. `cell` and `table` are the attributes of each. */
+export const openCell = (cell: string, table = 'width="100%"') => `<table ${LAYOUT_TABLE}${table && ` ${table}`}><tr><td ${cell}>`;
+export const CLOSE_CELL = "</td></tr></table>";
+
 /** Markup only classic Outlook reads. It draws email with Word; every other client sees a comment. */
 export const outlookOnly = (html: string) => `<!--[if mso]>${html}<![endif]-->`;
 /** Markup every client except classic Outlook reads. */
@@ -28,7 +32,7 @@ export function wrap(html: string, outlook: Wrapper, others: Wrapper): string {
 export function spaced(html: string, space: string): string {
     return wrap(
         html,
-        [`<table ${LAYOUT_TABLE} width="100%"><tr><td style="padding:${space};">`, "</td></tr></table>"],
+        [openCell(`style="padding:${space};"`), CLOSE_CELL],
         [`<div style="clear:both;margin:${space};">`, "</div>"],
     );
 }
@@ -51,8 +55,8 @@ export function paragraph(html: string, t: Theme, extra = ""): string {
 
 export function divider(t: Theme): string {
     // Classic Outlook draws its own thick grey bar for an <hr>.
-    const line = `<table ${LAYOUT_TABLE} width="100%"><tr><td style="border-top:1px solid ${t.rule};font-size:1px;line-height:1px;">&nbsp;</td></tr></table>`;
-    return `${exceptOutlook(`<hr class="em-rule" style="clear:both;border:0;border-top:1px solid ${t.rule};margin:24px 0;">`)}${outlookOnly(`<table ${LAYOUT_TABLE} width="100%"><tr><td style="padding:24px 0;">${line}</td></tr></table>`)}`;
+    const line = `${openCell(`style="border-top:1px solid ${t.rule};font-size:1px;line-height:1px;"`)}&nbsp;${CLOSE_CELL}`;
+    return `${exceptOutlook(`<hr class="em-rule" style="clear:both;border:0;border-top:1px solid ${t.rule};margin:24px 0;">`)}${outlookOnly(`${openCell('style="padding:24px 0;"')}${line}${CLOSE_CELL}`)}`;
 }
 
 const HEADING_STYLES: Record<string, { tag: string; style: string }> = {
@@ -76,7 +80,7 @@ export function quoteBox(html: string, t: Theme): string {
     return wrap(
         html,
         [
-            `<table ${LAYOUT_TABLE}><tr><td style="border-left:3px solid ${t.quoteBorder};padding:4px 0 4px 16px;">`,
+            openCell(`style="border-left:3px solid ${t.quoteBorder};padding:4px 0 4px 16px;"`, ""),
             '</td></tr><tr><td height="16" style="font-size:1px;line-height:16px;mso-line-height-rule:exactly;">&nbsp;</td></tr></table>',
         ],
         [
@@ -94,7 +98,7 @@ export function contentTable(rows: string, t: Theme): string {
     const border = `border:1px solid ${t.rule};`;
     const framed = wrap(
         `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;">${rows}</table>`,
-        [`<table ${LAYOUT_TABLE} width="100%"><tr><td style="${border}">`, "</td></tr></table>"],
+        [openCell(`style="${border}"`), CLOSE_CELL],
         [`<div class="em-rule" style="${border}border-radius:${t.radius.table};overflow:auto;">`, "</div>"],
     );
     return spaced(framed, "0 0 16px");
@@ -122,13 +126,13 @@ function buttonTable(label: string, href: string, t: Theme, outline = false): st
     const cell = outline
         ? `class="em-outline" style="border:1px solid ${t.accent};border-radius:${t.radius.button};mso-padding-alt:12px 22px;"`
         : `class="em-button" bgcolor="${t.accent}" style="background:${t.accent};border-radius:${t.radius.button};mso-padding-alt:12px 22px;"`;
-    return `<table ${LAYOUT_TABLE}><tr><td ${cell}><a href="${escapeHtml(href)}" class="${outline ? "em-head" : "em-on-button"}" style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.head : t.onAccent};text-decoration:none;">${escapeHtml(label)}</a></td></tr></table>`;
+    return `${openCell(cell, "")}<a href="${escapeHtml(href)}" class="${outline ? "em-head" : "em-on-button"}" style="display:inline-block;padding:12px 22px;mso-padding-alt:0;${t.font}font-size:16px;font-weight:600;color:${outline ? t.head : t.onAccent};text-decoration:none;">${escapeHtml(label)}</a>${CLOSE_CELL}`;
 }
 
 export function button(label: string, href: string, t: Theme, outline = false): string {
     return wrap(
         buttonTable(label, href, t, outline),
-        [`<table ${LAYOUT_TABLE}><tr><td style="padding:8px 0 16px;">`, "</td></tr></table>"],
+        [openCell('style="padding:8px 0 16px;"', ""), CLOSE_CELL],
         ['<div style="margin:8px 0 16px;">', "</div>"],
     );
 }
@@ -187,8 +191,8 @@ export function image({ src, darkSrc, alt, caption, width, href }: ImageOptions,
 function box(html: string, t: Theme, style: string, extraClass = ""): string {
     const border = `border:1px solid ${t.rule};`;
     const framed = wrap(
-        `<table ${LAYOUT_TABLE} width="100%"><tr><td class="em-shade em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};padding:14px 16px;${style}">${html}</td></tr></table>`,
-        [`<table ${LAYOUT_TABLE} width="100%"><tr><td style="${border}">`, "</td></tr></table>"],
+        `${openCell(`class="em-shade em-text${extraClass}" bgcolor="${t.shade}" style="background:${t.shade};padding:14px 16px;${style}"`)}${html}${CLOSE_CELL}`,
+        [openCell(`style="${border}"`), CLOSE_CELL],
         [`<div class="em-rule" style="${border}border-radius:${t.radius.box};overflow:hidden;">`, "</div>"],
     );
     return spaced(framed, "0 0 16px");

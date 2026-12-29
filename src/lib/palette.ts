@@ -1,42 +1,44 @@
 // Tailwind CSS v4 colours as hex, since email clients do not support oklch().
 
-/** Shades 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950. */
-type Scale = readonly [string, string, string, string, string, string, string, string, string, string, string];
+/** Reads a table with a name and its colours on each line, which takes half the space of writing them out as objects. */
+const colours = (table: string): Record<string, string[]> =>
+    Object.fromEntries(table.trim().split("\n").map((line) => line.trim().split(" ")).map(([name, ...rest]) => [name, rest.map((hex) => `#${hex}`)]));
 
-const BASES: Record<string, { label: string; scale: Scale }> = {
-    neutral: { label: "Neutral", scale: ["#fafafa", "#f5f5f5", "#e5e5e5", "#d4d4d4", "#a1a1a1", "#737373", "#525252", "#404040", "#262626", "#171717", "#0a0a0a"] },
-    stone: { label: "Stone", scale: ["#fafaf9", "#f5f5f4", "#e7e5e4", "#d6d3d1", "#a6a09b", "#79716b", "#57534d", "#44403b", "#292524", "#1c1917", "#0c0a09"] },
-    zinc: { label: "Zinc", scale: ["#fafafa", "#f4f4f5", "#e4e4e7", "#d4d4d8", "#9f9fa9", "#71717b", "#52525c", "#3f3f46", "#27272a", "#18181b", "#09090b"] },
-    mauve: { label: "Mauve", scale: ["#fafafa", "#f3f1f3", "#e7e4e7", "#d7d0d7", "#a89ea9", "#79697b", "#594c5b", "#463947", "#2a212c", "#1d161e", "#0c090c"] },
-    olive: { label: "Olive", scale: ["#fbfbf9", "#f4f4f0", "#e8e8e3", "#d8d8d0", "#abab9c", "#7c7c67", "#5b5b4b", "#474739", "#2b2b22", "#1d1d16", "#0c0c09"] },
-    mist: { label: "Mist", scale: ["#f9fbfb", "#f1f3f3", "#e3e7e8", "#d0d6d8", "#9ca8ab", "#67787c", "#4b585b", "#394447", "#22292b", "#161b1d", "#090b0c"] },
-    taupe: { label: "Taupe", scale: ["#fbfaf9", "#f3f1f1", "#e8e4e3", "#d8d2d0", "#aba09c", "#7c6d67", "#5b4f4b", "#473c39", "#2b2422", "#1d1816", "#0c0a09"] },
-};
+/** Shades 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 950. */
+const BASES = colours(`
+neutral fafafa f5f5f5 e5e5e5 d4d4d4 a1a1a1 737373 525252 404040 262626 171717 0a0a0a
+stone fafaf9 f5f5f4 e7e5e4 d6d3d1 a6a09b 79716b 57534d 44403b 292524 1c1917 0c0a09
+zinc fafafa f4f4f5 e4e4e7 d4d4d8 9f9fa9 71717b 52525c 3f3f46 27272a 18181b 09090b
+mauve fafafa f3f1f3 e7e4e7 d7d0d7 a89ea9 79697b 594c5b 463947 2a212c 1d161e 0c090c
+olive fbfbf9 f4f4f0 e8e8e3 d8d8d0 abab9c 7c7c67 5b5b4b 474739 2b2b22 1d1d16 0c0c09
+mist f9fbfb f1f3f3 e3e7e8 d0d6d8 9ca8ab 67787c 4b585b 394447 22292b 161b1d 090b0c
+taupe fbfaf9 f3f1f1 e8e4e3 d8d2d0 aba09c 7c6d67 5b4f4b 473c39 2b2422 1d1816 0c0a09
+`);
 
 /**
  * Shade 600 for light mode and 400 for dark mode. The accent only colours buttons and the lines under links, never text,
  * as some of these are too pale on white to read. tests/palette.test.ts checks them with every base colour.
  */
-const ACCENTS: Record<string, { label: string; light: string; dark: string }> = {
-    red: { label: "Red", light: "#e7000b", dark: "#ff6467" },
-    orange: { label: "Orange", light: "#f54900", dark: "#ff8904" },
-    amber: { label: "Amber", light: "#e17100", dark: "#ffb900" },
-    yellow: { label: "Yellow", light: "#d08700", dark: "#fdc700" },
-    lime: { label: "Lime", light: "#5ea500", dark: "#9ae600" },
-    green: { label: "Green", light: "#00a63e", dark: "#05df72" },
-    emerald: { label: "Emerald", light: "#009966", dark: "#00d492" },
-    teal: { label: "Teal", light: "#009689", dark: "#00d5be" },
-    cyan: { label: "Cyan", light: "#0092b8", dark: "#00d3f2" },
-    sky: { label: "Sky", light: "#0084d1", dark: "#00bcff" },
-    blue: { label: "Blue", light: "#155dfc", dark: "#51a2ff" },
-    indigo: { label: "Indigo", light: "#4f39f6", dark: "#7c86ff" },
-    violet: { label: "Violet", light: "#7f22fe", dark: "#a684ff" },
-    purple: { label: "Purple", light: "#9810fa", dark: "#c27aff" },
-    fuchsia: { label: "Fuchsia", light: "#c800de", dark: "#ed6aff" },
-    pink: { label: "Pink", light: "#e60076", dark: "#fb64b6" },
-    rose: { label: "Rose", light: "#ec003f", dark: "#ff637e" },
-    slate: { label: "Slate", light: "#45556c", dark: "#90a1b9" },
-};
+const ACCENTS = colours(`
+red e7000b ff6467
+orange f54900 ff8904
+amber e17100 ffb900
+yellow d08700 fdc700
+lime 5ea500 9ae600
+green 00a63e 05df72
+emerald 009966 00d492
+teal 009689 00d5be
+cyan 0092b8 00d3f2
+sky 0084d1 00bcff
+blue 155dfc 51a2ff
+indigo 4f39f6 7c86ff
+violet 7f22fe a684ff
+purple 9810fa c27aff
+fuchsia c800de ed6aff
+pink e60076 fb64b6
+rose ec003f ff637e
+slate 45556c 90a1b9
+`);
 
 /**
  * Fonts that readers already have, as Gmail, Yahoo and Outlook ignore any that an email brings along. `outlook` is for
@@ -67,10 +69,12 @@ export const DEFAULT_ACCENT = "blue";
 export const DEFAULT_FONT = "sans";
 export const DEFAULT_RADIUS = "small";
 
-export const BASE_OPTIONS = Object.entries(BASES).map(([value, { label }]) => ({ label, value }));
-export const ACCENT_OPTIONS = Object.entries(ACCENTS).map(([value, { label }]) => ({ label, value }));
-export const FONT_OPTIONS = Object.entries(FONTS).map(([value, { label }]) => ({ label, value }));
-export const RADIUS_OPTIONS = Object.entries(RADII).map(([value, { label }]) => ({ label, value }));
+const named = (all: object) => Object.keys(all).map((value) => ({ label: value.charAt(0).toUpperCase() + value.slice(1), value }));
+const labelled = (all: Record<string, { label: string }>) => Object.entries(all).map(([value, { label }]) => ({ label, value }));
+export const BASE_OPTIONS = named(BASES);
+export const ACCENT_OPTIONS = named(ACCENTS);
+export const FONT_OPTIONS = labelled(FONTS);
+export const RADIUS_OPTIONS = labelled(RADII);
 
 /** The font itself, for showing what a name in the list looks like. */
 export const fontStack = (font: string) => FONTS[isFont(font) ? font : DEFAULT_FONT].stack;
@@ -119,8 +123,8 @@ export function contrast(a: string, b: string): number {
 
 /** Unknown names fall back to the defaults. */
 export function resolveTheme(base?: string, accent?: string, font?: string, radius?: string): Theme {
-    const s = BASES[isBaseColor(base) ? base : DEFAULT_BASE].scale;
-    const a = ACCENTS[isAccentColor(accent) ? accent : DEFAULT_ACCENT];
+    const s = BASES[isBaseColor(base) ? base : DEFAULT_BASE] as string[];
+    const [light, dark] = ACCENTS[isAccentColor(accent) ? accent : DEFAULT_ACCENT] as [string, string];
     const f = FONTS[isFont(font) ? font : DEFAULT_FONT];
     return {
         font: `font-family:${f.stack};`,
@@ -135,9 +139,9 @@ export function resolveTheme(base?: string, accent?: string, font?: string, radi
         quote: s[6],
         quoteBorder: s[3],
         rule: s[2],
-        accent: a.light,
-        onAccent: contrast(a.light, "#ffffff") >= 4.5 ? "#ffffff" : s[10],
-        dark: { page: s[10], card: s[9], text: s[2], head: s[0], muted: s[4], rule: s[7], accent: a.dark, onAccent: s[10] },
+        accent: light,
+        onAccent: contrast(light, "#ffffff") >= 4.5 ? "#ffffff" : s[10],
+        dark: { page: s[10], card: s[9], text: s[2], head: s[0], muted: s[4], rule: s[7], accent: dark, onAccent: s[10] },
     };
 }
 

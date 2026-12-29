@@ -5,7 +5,7 @@ import { describeError, type BroadcastResults, type ClickedLink, type ProviderCl
 import { recordId } from "./state.js";
 import { subscribersBlocks } from "./subscribers.js";
 import type { BroadcastRecord, Settings } from "./types.js";
-import { audienceLabel, banner, entryLink, fmtDate, fmtNumber, fmtTime } from "./ui.js";
+import { actions, audienceLabel, banner, button, columns, context, entryLink, external, fmtDate, fmtNumber, fmtTime, section } from "./ui.js";
 
 type Stat = Extract<Block, { type: "stats" }>["items"][number];
 
@@ -175,21 +175,15 @@ const deliveredCard = (results: BroadcastResults): Stat => ({
 function aboutNumbers(settings: Settings, results: BroadcastResults, isAdmin: boolean): Block[] {
     const { name, trackingUrl } = settings.provider;
     const missing = [...(results.opened === 0 ? ["opens"] : []), ...(results.clicked === 0 ? ["clicks"] : [])].join(" or ");
-    const about: Block = {
-        type: "context",
-        text: "Numbers can be 15 minutes behind. Opened and clicked count each email once. Opens are an estimate, as some email apps load every picture and others none.",
-    };
+    const about: Block = context("Numbers can be 15 minutes behind. Opened and clicked count each email once. Opens are an estimate, as some email apps load every picture and others none.");
     if (!missing || results.delivered === 0) return [about];
     return [
         about,
-        {
-            type: "context",
-            text: isAdmin
+        context(isAdmin
                 ? `No ${missing} were counted. ${name} only counts them once tracking is on for your domain, and only in emails sent after that.`
-                : `No ${missing} were counted. An administrator can check whether they are being tracked.`,
-        },
+                : `No ${missing} were counted. An administrator can check whether they are being tracked.`),
         ...(isAdmin
-            ? [{ type: "actions" as const, elements: [{ type: "link" as const, label: "How to turn on tracking", target: { kind: "external" as const, url: trackingUrl }, appearance: "inline" as const }] }]
+            ? [actions(external("How to turn on tracking", trackingUrl, "inline"))]
             : []),
     ];
 }
@@ -220,11 +214,9 @@ export function splitPeriod(joined: unknown): { value: string; period: Period } 
 function periodBlocks(period: Period): Block[] {
     const custom = !Object.hasOwn(PRESETS, period.value);
     return [
-        { type: "section", text: "Results" },
-        { type: "context", text: `Broadcasts sent from ${fmtDate(period.from)} to ${fmtDate(period.to)}.` },
-        {
-            type: "actions",
-            elements: [
+        section("Results"),
+        context(`Broadcasts sent from ${fmtDate(period.from)} to ${fmtDate(period.to)}.`),
+        actions(
                 {
                     type: "menu",
                     action_id: "report_period",
@@ -232,8 +224,7 @@ function periodBlocks(period: Period): Block[] {
                     items: Object.entries(PRESETS).map(([value, { label }]) => ({ label, value })),
                     style: "secondary",
                 },
-            ],
-        },
+),
         {
             type: "accordion",
             label: "Choose your own dates",
@@ -273,21 +264,13 @@ export async function reportBlocks(ctx: PluginContext, settings: Settings, clien
             type: "section",
             text: `${fmtNumber(records.length)}${more ? "+" : ""} ${records.length === 1 ? "broadcast" : "broadcasts"}`,
             ...(offset > 0
-                ? { accessory: { type: "button", action_id: "reports", label: "Back to latest", style: "secondary", value: period.value } as const }
+                ? { accessory: button("reports", "Back to latest", { value: period.value }) }
                 : {}),
         },
-        ...(more ? [{ type: "context" as const, text: `A report covers up to ${records.length} broadcasts, so these are the newest. Choose a shorter period to see the others.` }] : []),
+        ...(more ? [context(`A report covers up to ${records.length} broadcasts, so these are the newest. Choose a shorter period to see the others.`)] : []),
         {
             type: "table",
-            columns: [
-                { key: "name", label: "Name" },
-                { key: "when", label: "Sent" },
-                { key: "delivered", label: "Delivered" },
-                { key: "opened", label: "Opened" },
-                { key: "clicked", label: "Clicked" },
-                { key: "unsubscribed", label: "Unsubscribed" },
-                { key: "open", label: "", format: "element" },
-            ],
+            columns: [...columns({ name: "Name", when: "Sent", delivered: "Delivered", opened: "Opened", clicked: "Clicked", unsubscribed: "Unsubscribed" }), { key: "open", label: "", format: "element" }],
             rows: shown.map((record) => {
                 const found = results.get(record.broadcastId ?? "");
                 const count = (part: keyof BroadcastResults) => (found ? withShare(found[part], found.delivered) : "–");
@@ -298,7 +281,7 @@ export async function reportBlocks(ctx: PluginContext, settings: Settings, clien
                     opened: count("opened"),
                     clicked: count("clicked"),
                     unsubscribed: count("unsubscribed"),
-                    open: { type: "button", action_id: "results", label: "Details", style: "secondary", value: joinPeriod(recordId(record.collection, record.entryId), period.value) },
+                    open: button("results", "Details", { value: joinPeriod(recordId(record.collection, record.entryId), period.value) }),
                 };
             }),
             ...(next < records.length ? { next_cursor: joinPeriod(next, period.value) } : {}),
@@ -312,26 +295,16 @@ export async function reportBlocks(ctx: PluginContext, settings: Settings, clien
 // One broadcast
 // ---------------------------------------------------------------------------
 
-export const backToReports = (period: string): Block => ({
-    type: "actions",
-    elements: [{ type: "button", action_id: "reports", label: "Back to Reports", style: "secondary", value: period }],
-});
+export const backToReports = (period: string): Block => (actions(button("reports", "Back to Reports", { value: period })));
 
 function unlinkButton(record: BroadcastRecord, provider: string) {
-    return {
-        type: "button" as const,
-        action_id: "unlink",
-        label: "Unlink",
-        style: "secondary" as const,
-        value: recordId(record.collection, record.entryId),
-        confirm: {
+    return button("unlink", "Unlink", { value: recordId(record.collection, record.entryId), confirm: {
             title: "Unlink this entry from its broadcast?",
             text: `It leaves the reports, and the entry can be scheduled and emailed again, so subscribers may receive it twice. The broadcast in ${provider} is not deleted or changed.`,
             confirm: "Unlink",
             deny: "Cancel",
             style: "danger" as const,
-        },
-    };
+        } });
 }
 
 const MAX_LINK_LENGTH = 90;
@@ -353,35 +326,28 @@ export async function resultsBlocks(settings: Settings, client: ProviderClient |
     const found = results.get(record.broadcastId ?? "");
     return [
         backToReports(period),
-        { type: "section", text: record.title || record.entryId },
-        { type: "context", text: `Sent ${fmtTime(record.sentAt ?? record.updatedAt)} to ${audienceLabel(record)}.${record.subject === record.title ? "" : ` Subject: ${record.subject}`}` },
+        section(record.title || record.entryId),
+        context(`Sent ${fmtTime(record.sentAt ?? record.updatedAt)} to ${audienceLabel(record)}.${record.subject === record.title ? "" : ` Subject: ${record.subject}`}`),
         ...(problem ? [banner(problem, "alert")] : []),
         ...(found ? [...cards(deliveredCard(found), found), ...aboutNumbers(settings, found, isAdmin)] : problem ? [] : [banner("There are no results for this broadcast yet. They can take 15 minutes to appear.")]),
         ...(links.length > 0
             ? [
-                  { type: "section" as const, text: "Most clicked links" },
+                  section("Most clicked links"),
                   {
                       type: "table" as const,
-                      columns: [
-                          { key: "url", label: "Link" },
-                          { key: "people", label: "People" },
-                          { key: "clicks", label: "Clicks" },
-                      ],
+                      columns: columns({ url: "Link", people: "People", clicks: "Clicks" }),
                       rows: links.map((link) => ({ url: shorten(link.url), people: fmtNumber(link.people), clicks: fmtNumber(link.clicks) })),
                       page_action_id: "results",
                   },
               ]
             : []),
-        {
-            type: "actions",
-            elements: [
+        actions(
                 { ...entryLink(record.collection, record.entryId), appearance: "secondary" },
                 // Editors have no account there.
                 ...(isAdmin && record.broadcastId
-                    ? [{ type: "link" as const, label: `Open in ${provider.name}`, target: { kind: "external" as const, url: provider.broadcastUrl(record.broadcastId) }, appearance: "secondary" as const }]
+                    ? [external(`Open in ${provider.name}`, provider.broadcastUrl(record.broadcastId))]
                     : []),
                 ...(isAdmin ? [unlinkButton(record, provider.name)] : []),
-            ],
-        },
+),
     ];
 }

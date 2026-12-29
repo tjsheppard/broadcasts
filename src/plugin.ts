@@ -24,6 +24,16 @@ async function guard(ctx: PluginContext, hook: string, run: () => Promise<void>)
 	}
 }
 
+type Route = NonNullable<SandboxedPlugin["routes"]>[string];
+
+/** A button of the preview page, for people who can publish. EmDash takes 1 MB unless told otherwise. */
+const post = (handler: Extract<Route, { handler: unknown }>["handler"], maxBytes?: number): Route => ({
+	permission: "content:publish_any",
+	methods: ["POST"],
+	request: { body: "json", ...(maxBytes ? { maxBytes } : {}) },
+	handler,
+});
+
 /**
  * Sandboxed plugin entry.
  *
@@ -103,13 +113,13 @@ const plugin: SandboxedPlugin = {
 		// What the site's own preview page shows. Called by examples/email-preview.astro.
 		preview: { permission: "content:publish_any", methods: ["GET"], handler: handlePreview },
 		// The save button on that page. Re-checked for admin role inside.
-		"preview/save": { permission: "content:publish_any", methods: ["POST"], request: { body: "json", maxBytes: 64 * 1024 }, handler: handleSaveBrand },
+		"preview/save": post(handleSaveBrand, 64 * 1024),
 		// That page makes a small copy of the logo and icon. Re-checked for admin role inside.
-		"preview/picture": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleSavePicture },
+		"preview/picture": post(handleSavePicture),
 		// And adds them to the media library, unless they are kept here. Re-checked for admin role inside.
-		"preview/stored": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleStoredPicture },
+		"preview/stored": post(handleStoredPicture),
 		// It also finds out whether the site can resize the pictures in entries. Re-checked for admin role inside.
-		"preview/resizer": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleResizer },
+		"preview/resizer": post(handleResizer),
 		// The preview page sends a browser here to say which version it is. It takes a secret instead of a login.
 		"page-check": {
 			public: true,
@@ -129,7 +139,7 @@ const plugin: SandboxedPlugin = {
 			handler: handlePicture,
 		},
 		// The button that emails what that page shows to the person who presses it, and to nobody else.
-		"preview/send": { permission: "content:publish_any", methods: ["POST"], request: { body: "json", maxBytes: 64 * 1024 }, handler: handleSendToMe },
+		"preview/send": post(handleSendToMe, 64 * 1024),
 	},
 };
 

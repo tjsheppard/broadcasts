@@ -1,6 +1,6 @@
 import { renderBlocks } from "./email/blocks.js";
 import { escapeHtml, imageText, imageUrl, isRecord, positiveNumber, safeUrl, str, type RenderContext } from "./email/html.js";
-import { button, CONTENT_WIDTH, exceptOutlook, image, LAYOUT_TABLE, linkCard, outlookOnly, textLink } from "./email/parts.js";
+import { CLOSE_CELL, openCell, button, CONTENT_WIDTH, exceptOutlook, image, LAYOUT_TABLE, linkCard, outlookOnly, textLink } from "./email/parts.js";
 import type { EntryFields } from "./fields.js";
 import { resolveTheme, type Theme } from "./palette.js";
 
@@ -212,7 +212,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     // Beside a wide logo on a phone, the link needs the room to break onto a second line.
     const header =
         entryUrl && hasWebPage
-            ? `<table ${LAYOUT_TABLE} width="100%"><tr><td valign="middle">${home}</td><td class="em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}</td></tr></table>`
+            ? `${openCell('valign="middle"')}${home}</td><td class="em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}${CLOSE_CELL}`
             : home;
 
     const titleRow = showTitle
@@ -286,7 +286,7 @@ ${footerNotesHtml}${addressHtml}${footerReasonHtml}<br>
 ${textLink("Unsubscribe", unsubscribeUrl, theme)}
 </td></tr>
 </table>
-${outlookOnly("</td></tr></table>")}
+${outlookOnly(CLOSE_CELL)}
 </td></tr>
 </table>
 </body>

@@ -250,6 +250,8 @@ it into `emdash({ sandboxed: [broadcasts] })`.
 `pnpm run test` builds the plugin and runs its tests through Worker Loader using
 EmDash's production sandbox wrapper and host bridge.
 
+EmDash takes a plugin of 128 KB at most. `pnpm run build` fails when it is larger, as a release would.
+
 ## Publish
 
 ```sh

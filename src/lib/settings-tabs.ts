@@ -12,7 +12,7 @@ import { describeError, type Provider, type ProviderClient } from "./providers/p
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
 import { hasWebPage, isSitePath, loadAudience, showsTitle } from "./settings.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
-import { banner, countValues, divided, fmtDate, fmtTime, NONE_VALUE } from "./ui.js";
+import { actions, banner, button, chooseFrom, context, countValues, divided, external, fmtDate, fmtTime, NONE_VALUE, section, textInput, toggle } from "./ui.js";
 
 export const MAPPING_ACTION = "save_mapping:";
 export const DELIVERY_ACTION = "save_delivery:";
@@ -30,7 +30,7 @@ function form(id: string, actionId: string, label: string, fields: FormBlock["fi
 function row(title: string, help: string, right: Block | Block[], below: Block[] = []): Block {
     return {
         type: "columns",
-        columns: [[{ type: "section", text: title }, { type: "context", text: help }, ...below], [right].flat()],
+        columns: [[section(title), context(help), ...below], [right].flat()],
     };
 }
 
@@ -39,10 +39,7 @@ function row(title: string, help: string, right: Block | Block[], below: Block[]
 // ---------------------------------------------------------------------------
 
 function accountRow({ name, apiKeysUrl, apiKeyPlaceholder }: Provider, connected: boolean): Block {
-    const link = (label: string, appearance: LinkAppearance): Block => ({
-        type: "actions",
-        elements: [{ type: "link", label, target: { kind: "external", url: apiKeysUrl }, appearance }],
-    });
+    const link = (label: string, appearance: LinkAppearance): Block => (actions(external(label, apiKeysUrl, appearance)));
     return row(
         `${name} account`,
         connected
@@ -60,29 +57,10 @@ function senderRow(settings: Settings): Block {
         "Sender",
         `Who your emails come from, unless a collection has its own sender. The domain must be verified in ${settings.provider.name}. The footer text and postal address go at the bottom of every email. Use the text for something like a disclaimer or a charity number. Many countries require the address in marketing email.`,
         form("sender", "save_sender", "Save sender", [
-            {
-                type: "text_input",
-                action_id: "from_address",
-                label: "From",
-                placeholder: "Site Name <news@example.com>",
-                initial_value: settings.fromAddress,
-            },
-            { type: "text_input", action_id: "reply_to", label: "Reply-to (optional)", initial_value: settings.replyTo },
-            {
-                type: "text_input",
-                action_id: "footer_text",
-                label: "Footer text (optional)",
-                multiline: true,
-                initial_value: settings.footerText,
-            },
-            {
-                type: "text_input",
-                action_id: "sender_address",
-                label: "Postal address",
-                placeholder: "Company name\nStreet, City, Postcode, Country",
-                multiline: true,
-                initial_value: settings.senderAddress,
-            },
+            textInput("from_address", "From", settings.fromAddress, { placeholder: "Site Name <news@example.com>" }),
+            textInput("reply_to", "Reply-to (optional)", settings.replyTo),
+            textInput("footer_text", "Footer text (optional)", settings.footerText, { multiline: true }),
+            textInput("sender_address", "Postal address", settings.senderAddress, { placeholder: "Company name\nStreet, City, Postcode, Country", multiline: true }),
         ]),
     );
 }
@@ -95,14 +73,11 @@ function logoRow(ctx: PluginContext, domains: string[], checks: DomainCheck[]): 
         domains.flatMap((domain): Block[] => {
             const check = checks.find((item) => item.domain === domain);
             return [
-                { type: "context", text: check ? `${domain}: ${describeCheck(check)} Checked ${fmtTime(check.at)}.` : `${domain}: not checked yet.` },
-                {
-                    type: "actions",
-                    elements: [{ type: "button", action_id: "check_domain", value: domain, label: check ? `Check ${domain} again` : `Check ${domain}`, style: "secondary" }],
-                },
+                context(check ? `${domain}: ${describeCheck(check)} Checked ${fmtTime(check.at)}.` : `${domain}: not checked yet.`),
+                actions(button("check_domain", check ? `Check ${domain} again` : `Check ${domain}`, { value: domain })),
             ];
         }),
-        [{ type: "actions", elements: [{ type: "link", label: "How to set it up", target: { kind: "external", url: readmeUrl(ctx, "sender-logo-bimi") }, appearance: "inline" }] }],
+        [actions(external("How to set it up", readmeUrl(ctx, "sender-logo-bimi"), "inline"))],
     );
 }
 
@@ -112,38 +87,31 @@ function logoRow(ctx: PluginContext, domains: string[], checks: DomainCheck[]): 
 
 /** Who the emails of a collection come from and go to. */
 function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists: AudienceLists | null): Block {
-    const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved: string | undefined) => ({
-        type: "select" as const,
-        action_id: actionId,
-        label,
-        options: [{ label: none, value: NONE_VALUE }, ...items.map((item) => ({ label: item.name, value: item.id }))],
-        initial_value: saved && items.some((item) => item.id === saved) ? saved : NONE_VALUE,
-    });
     const sender = settings.senders[collection.slug];
     const audience = settings.audiences[collection.slug];
     return row(
         "Who it is from and to",
         "Leave From and Reply-to empty to use the ones in the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
         form(`delivery:${collection.slug}`, `${DELIVERY_ACTION}${collection.slug}`, `Save ${collection.label} sender and audience`, [
-            { type: "text_input", action_id: "collection_from", label: "From (optional)", placeholder: settings.fromAddress, initial_value: sender?.fromAddress ?? "" },
-            { type: "text_input", action_id: "collection_reply_to", label: "Reply-to (optional)", placeholder: settings.replyTo, initial_value: sender?.replyTo ?? "" },
+            textInput("collection_from", "From (optional)", sender?.fromAddress ?? "", { placeholder: settings.fromAddress }),
+            textInput("collection_reply_to", "Reply-to (optional)", sender?.replyTo ?? "", { placeholder: settings.replyTo }),
             ...(lists
                 ? [
-                      select("segment", "Default segment (optional)", "Editor chooses each time", lists.segments, audience?.segmentId),
-                      { type: "toggle" as const, action_id: "lock_segment", label: "Lock this segment", initial_value: audience?.lockSegment === true },
+                      chooseFrom("segment", "Default segment (optional)", "Editor chooses each time", lists.segments, audience?.segmentId),
+                      toggle("lock_segment", "Lock this segment", audience?.lockSegment === true),
                       // Locked like this, the emails of the collection never have a topic.
-                      select("topic", "Default topic (optional)", "No topic", lists.topics, audience?.topicId),
-                      { type: "toggle" as const, action_id: "lock_topic", label: "Lock this topic", initial_value: audience?.lockTopic === true },
+                      chooseFrom("topic", "Default topic (optional)", "No topic", lists.topics, audience?.topicId),
+                      toggle("lock_topic", "Lock this topic", audience?.lockTopic === true),
                   ]
                 : []),
         ]),
-        lists ? [] : [{ type: "context", text: `The default segment and topic appear here once they load from ${settings.provider.name}.` }],
+        lists ? [] : [context(`The default segment and topic appear here once they load from ${settings.provider.name}.`)],
     );
 }
 
 function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings): Block {
     if (collections.length === 0) {
-        return { type: "context", text: "This site has no collections yet. Create one in EmDash, then come back to enable it." };
+        return context("This site has no collections yet. Create one in EmDash, then come back to enable it.");
     }
     return row(
         "Enabled collections",
@@ -160,7 +128,7 @@ function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings)
             },
         ]),
         // For the segments and topics that each collection below can pick from.
-        [{ type: "actions", elements: [{ type: "button", action_id: "reload", label: `Reload from ${settings.provider.name}`, style: "secondary" }] }],
+        [actions(button("reload", `Reload from ${settings.provider.name}`))],
     );
 }
 
@@ -189,11 +157,11 @@ function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
             : "Which field fills each part of the email. The subtitle is the preview text field. It has no link to the entry, because this collection is not routable in EmDash. The footer text is only for these emails, above the text for every email.",
         form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} content`, [
             ...selects,
-            { type: "toggle" as const, action_id: "show_title", label: "Show title and subtitle at the top", initial_value: title },
+            toggle("show_title", "Show title and subtitle at the top", title),
             ...(collection.routable
-                ? [{ type: "toggle" as const, action_id: "web_page", label: "Entries have a web page", initial_value: webPage }]
+                ? [toggle("web_page", "Entries have a web page", webPage)]
                 : []),
-            { type: "text_input" as const, action_id: "collection_footer", label: `Footer text for ${collection.label} (optional)`, multiline: true, initial_value: footer },
+            textInput("collection_footer", `Footer text for ${collection.label} (optional)`, footer, { multiline: true }),
         ]),
     );
 }
@@ -209,22 +177,22 @@ const siteTask = (title: string, description: string, prompt: string, link: stri
     title,
     description,
     command_line: prompt,
-    actions: [{ type: "link", label: link, target: { kind: "external", url: guide }, appearance: "secondary" }],
+    actions: [external(link, guide)],
 });
 
 const pathForm = (path: string, label: string): Block =>
     form("preview_page", "save_preview_page", label, [
-        { type: "text_input", action_id: "preview_path", label: "Path of the page", placeholder: PAGE_PATH, initial_value: path },
+        textInput("preview_path", "Path of the page", path, { placeholder: PAGE_PATH }),
     ]);
 
 /** The logo or icon. EmDash refuses to show a page with a picture of another site, so only one of this site is shown. */
 const picture = (ctx: PluginContext, role: "logo" | "icon", url: string, copy: string | null): Block[] => {
     const label = role === "logo" ? "Logo" : "Icon";
     return [
-        { type: "context", text: label },
+        context(label),
         ...(isSitePath(url)
             ? [{ type: "image" as const, url: copy ?? url, alt: `Your ${role}` }]
-            : [{ type: "image" as const, url: swatchUrl(ctx, { show: "none", value: role }), alt: `No ${role} chosen` }, { type: "context" as const, text: `No ${role} chosen` }]),
+            : [{ type: "image" as const, url: swatchUrl(ctx, { show: "none", value: role }), alt: `No ${role} chosen` }, context(`No ${role} chosen`)]),
     ];
 };
 
@@ -233,7 +201,7 @@ function design(ctx: PluginContext, settings: Settings): Block[] {
     // Each choice by name, with a picture of it.
     const choice = (label: string, options: Array<{ label: string; value: string }>, show: "base" | "accent" | "font" | "radius", value: string): Block[] => {
         const text = `${label}: ${options.find((option) => option.value === value)?.label ?? value}`;
-        return [{ type: "context", text }, { type: "image", url: swatchUrl(ctx, { show, value }), alt: text }];
+        return [context(text), { type: "image", url: swatchUrl(ctx, { show, value }), alt: text }];
     };
     return [
         // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. Two columns, as
@@ -269,10 +237,10 @@ function earlierRow(pictures: Earlier): Block {
                 const label = item.role === "logo" ? "Logo" : "Icon";
                 return {
                     type: "columns",
-                    columns: [[{ type: "image", url: item.url, alt: `Earlier ${item.role}` }], [{ type: "section", text: label }, { type: "context", text: use(item) }]],
+                    columns: [[{ type: "image", url: item.url, alt: `Earlier ${item.role}` }], [section(label), context(use(item))]],
                 };
             }),
-            ...(pictures.length > MOST_EARLIER ? [{ type: "context", text: `These are the latest ${MOST_EARLIER} of ${pictures.length}.` } as const] : []),
+            ...(pictures.length > MOST_EARLIER ? [context(`These are the latest ${MOST_EARLIER} of ${pictures.length}.`)] : []),
         ],
     );
 }
@@ -307,10 +275,10 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], s
                         description: "Open the page. If you see a sample email, it works. Then come back here and press Check.",
                         actions: [
                             { ...setup, appearance: "primary" },
-                            { type: "button", action_id: "check_page", label: "Check", style: "secondary" },
+                            button("check_page", "Check"),
                         ],
                     },
-                    { type: "context", text: "Page not found? Wait until your site has finished deploying, then try again." },
+                    context("Page not found? Wait until your site has finished deploying, then try again."),
                     { type: "accordion", label: "My page has another address", blocks: [pathForm(PAGE_PATH, "Save address")] },
                 ],
             ),
@@ -338,14 +306,11 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], s
             "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
             design(ctx, settings),
             [
-                {
-                    type: "actions",
-                    elements: [
+                actions(
                         ...links.map((link) => ({ ...link, appearance: "primary" as const })),
                         // Any action draws the page again.
-                        { type: "button", action_id: "refresh", label: "Refresh", style: "secondary" },
-                    ],
-                },
+                        button("refresh", "Refresh"),
+),
             ],
         ),
         ...(earlier.length > 0 ? [earlierRow(earlier)] : []),
@@ -374,7 +339,7 @@ const danger = (actionId: string, label: string, help: string, question: string,
             confirm: { title: question, text: warning, confirm: label, deny: "Cancel", style: "danger" },
         },
     },
-    { type: "context", text: help },
+    context(help),
 ];
 
 /** Where the copies of the logo and icon are loaded from, which decides what can break emails that were sent. */
@@ -383,15 +348,15 @@ function pictureHomeRow(settings: Settings, links: Link[], { needsPlugin }: Pict
     const notes: Block[] = [
         ...(missing.length > 0
             ? [
-                { type: "context", text: `Your ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not in your media library yet, so emails load ${missing.length > 1 ? "them" : "it"} from this plugin.` } as const,
+                context(`Your ${missing.join(" and ")} ${missing.length > 1 ? "are" : "is"} not in your media library yet, so emails load ${missing.length > 1 ? "them" : "it"} from this plugin.`),
                 // Opening the preview page is what adds them.
                 ...(links.length > 0
-                    ? [{ type: "actions", elements: links.map((link) => ({ ...link, label: `Add ${missing.length > 1 ? "them" : "it"} now` })) } as const]
+                    ? [actions(...links.map((link) => ({ ...link, label: `Add ${missing.length > 1 ? "them" : "it"} now` })))]
                     : []),
             ]
             : []),
         ...(needsPlugin
-            ? [{ type: "context", text: "Before you remove this plugin: some emails you have already sent load their logo or icon from it, and would lose it. The same goes for switching it off." } as const]
+            ? [context("Before you remove this plugin: some emails you have already sent load their logo or icon from it, and would lose it. The same goes for switching it off.")]
             : []),
     ];
     return row(
@@ -436,7 +401,7 @@ const resets = (provider: string): Block[] => divided([
 
 /** Shown on its own until the provider accepts an API key. */
 export const connectBlocks = (provider: Provider): Block[] => [
-    { type: "context", text: `Connect your ${provider.name} account to get started. Everything else appears once the key works.` },
+    context(`Connect your ${provider.name} account to get started. Everything else appears once the key works.`),
     { type: "divider" },
     accountRow(provider, false),
 ];
@@ -495,10 +460,7 @@ export async function settingsTabs(
         groups.push(group);
     }
     if (noRoom.length > 0) {
-        groups.push([{
-            type: "context",
-            text: `There is no room to show the settings of: ${noRoom.join(", ")}. They still work with the settings they have. To change those, turn off some other collections first.`,
-        }]);
+        groups.push([context(`There is no room to show the settings of: ${noRoom.join(", ")}. They still work with the settings they have. To change those, turn off some other collections first.`)]);
     }
 
     return { problem, panels: [sending, { label: "Collections", blocks: divided(groups) }, appearance, advanced] };

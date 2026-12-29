@@ -5,7 +5,7 @@ import { content } from "./ctx.js";
 import { getDismissed } from "./settings.js";
 import { isStale, recordId } from "./state.js";
 import type { BroadcastRecord, Settings } from "./types.js";
-import { audienceLabel, divided, entryLink, fmtTime } from "./ui.js";
+import { audienceLabel, button, context, divided, entryLink, fmtTime, section } from "./ui.js";
 
 type TableBlock = Extract<Block, { type: "table" }>;
 type Row = Record<string, unknown>;
@@ -15,41 +15,27 @@ const AUDIENCE = { key: "audience", label: "Audience" };
 const action = (key: string) => ({ key, label: "", format: "element" as const });
 
 function retryButton(record: BroadcastRecord) {
-    return {
-        type: "button",
-        action_id: "retry",
-        label: "Retry",
-        style: "secondary",
-        value: recordId(record.collection, record.entryId),
-        confirm: {
+    return button("retry", "Retry", { value: recordId(record.collection, record.entryId), confirm: {
             title: "Retry sending?",
             text: "This sends the email as it was scheduled, unless it already went out the first time.",
             confirm: "Retry",
             deny: "Cancel",
             style: "danger",
-        },
-    };
+        } });
 }
 
-const clearButton = (id: string) => ({
-    type: "button",
-    action_id: "clear",
-    label: "Clear",
-    style: "secondary",
-    value: id,
-    confirm: {
+const clearButton = (id: string) => (button("clear", "Clear", { value: id, confirm: {
         title: "Clear this entry?",
         text: "Nothing is sent. The entry leaves this list, and the segment, subject and other broadcast choices saved for it are forgotten. The entry itself does not change, and you can still send it later.",
         confirm: "Clear",
         deny: "Cancel",
-    },
-});
+    } }));
 
 /** A heading, a line of help and a table. */
 function list(title: string, help: string, table: Omit<TableBlock, "type">, more = false): Block[] {
     return [
-        { type: "section", text: title },
-        { type: "context", text: more ? `${help} Showing the first ${table.rows.length}.` : help },
+        section(title),
+        context(more ? `${help} Showing the first ${table.rows.length}.` : help),
         { type: "table", ...table },
     ];
 }

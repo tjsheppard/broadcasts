@@ -17,7 +17,7 @@ import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, se
 import { getCollectionInfo, getRecord, reconcileStale, revokeApproval, sendRecord } from "./state.js";
 import { countSubscribers, forgetSubscribers, subscribersBlocks } from "./subscribers.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
-import { banner, countValues, isAdmin as isAdminUser, isEditor, NONE_VALUE } from "./ui.js";
+import { actions, banner, button, context, countValues, isAdmin as isAdminUser, isEditor, NONE_VALUE } from "./ui.js";
 
 type Save = (ctx: PluginContext, values: Record<string, unknown>) => Promise<Toast>;
 
@@ -44,58 +44,63 @@ export async function handleAdmin(
     const ctx = frugal(rawCtx);
     const input = readInput(routeCtx.input);
     // EmDash offers the page and the card on its dashboard to everyone who can log in.
-    if (!isEditor(routeCtx.user)) return { blocks: [{ type: "context", text: "Editors see the site's email broadcasts and their results here." }] };
+    if (!isEditor(routeCtx.user)) return { blocks: [context("Editors see the site's email broadcasts and their results here.")] };
     if (input.page === DASHBOARD_PAGE) return { blocks: await dashboardCard(ctx) };
     const isAdmin = isAdminUser(routeCtx.user);
 
-    const save = saveFor(input.action_id);
+    const adminsOnly = async (what: string, run: () => Promise<Toast>) => (isAdmin ? run() : fail(`Only administrators can ${what}.`));
+
+    const action = input.action_id;
+    /** What a button carries. */
+    const value = typeof input.value === "string" ? input.value : "";
+    const save = saveFor(action);
     let toast: Toast | undefined;
     let forceReload = false;
     /** Set when the answer is the Reports tab. */
     let report: ReportView | undefined;
 
-    if (input.type === "form_submit" && input.action_id === "report_dates") {
+    if (input.type === "form_submit" && action === "report_dates") {
         const period = customPeriod(str(input.values?.from, 10), str(input.values?.to, 10));
         if (!period) toast = fail("Choose two dates, with the first one before the last.");
         report = { period: period ?? parsePeriod(undefined), offset: 0 };
     } else if (input.type === "form_submit" && save) {
-        toast = isAdmin ? await save(ctx, input.values ?? {}) : fail("Only administrators can change these settings.");
+        toast = await adminsOnly("change these settings", () => save(ctx, input.values ?? {}));
     } else if (input.type === "block_action") {
-        if (input.action_id === "reload") forceReload = true;
-        else if (input.action_id === "clear_broadcasts") {
-            toast = isAdmin ? await clearBroadcasts(ctx) : fail("Only administrators can clear all broadcasts.");
-        } else if (input.action_id === "reset_settings") {
-            if (isAdmin) {
+        if (action === "reload") forceReload = true;
+        else if (action === "clear_broadcasts") {
+            toast = await adminsOnly("clear all broadcasts", () => clearBroadcasts(ctx));
+        } else if (action === "reset_settings") {
+            toast = await adminsOnly("reset the settings", async () => {
                 await keepEarlier(ctx, await loadSettings(ctx));
                 await resetSettings(ctx);
-            }
-            toast = isAdmin ? ok("Settings reset. Your broadcasts were kept.") : fail("Only administrators can reset the settings.");
-        } else if (input.action_id === "check_page") {
+                return ok("Settings reset. Your broadcasts were kept.");
+            });
+        } else if (action === "check_page") {
             // The page has said so itself by now, when it was opened.
             const { previewPath: found } = await loadSettings(ctx);
             toast = found ? ok("Your page works. This is how your emails look now.") : fail("Your page has not been opened yet. Press Open the page first.");
-        } else if (input.action_id === "check_domain" && typeof input.value === "string") {
-            toast = isAdmin ? await lookUpDomain(ctx, input.value) : fail("Only administrators can check a domain.");
-        } else if (input.action_id === "retry" && typeof input.value === "string") {
-            toast = await retry(ctx, input.value);
-        } else if (input.action_id === "clear" && typeof input.value === "string") {
-            toast = await clear(ctx, input.value);
-        } else if (input.action_id === "unlink" && typeof input.value === "string") {
-            toast = isAdmin ? await unlink(ctx, input.value) : fail("Only administrators can unlink broadcasts.");
+        } else if (action === "check_domain") {
+            toast = await adminsOnly("check a domain", () => lookUpDomain(ctx, value));
+        } else if (action === "retry") {
+            toast = await retry(ctx, value);
+        } else if (action === "clear") {
+            toast = await clear(ctx, value);
+        } else if (action === "unlink") {
+            toast = await adminsOnly("unlink broadcasts", () => unlink(ctx, value));
             report = { period: parsePeriod(undefined), offset: 0 };
-        } else if (input.action_id === "reports" || input.action_id === "report_period") {
+        } else if (action === "reports" || action === "report_period") {
             report = { period: parsePeriod(input.value), offset: 0 };
-        } else if (input.action_id === REPORT_PAGE_ACTION) {
+        } else if (action === REPORT_PAGE_ACTION) {
             // EmDash's "Load more" sends { cursor, sort }.
-            const { value, period } = splitPeriod((input.value as { cursor?: unknown } | null)?.cursor);
-            report = { period, offset: Math.max(Math.trunc(Number(value)) || 0, 0) };
-        } else if (input.action_id === "results") {
-            const { value, period } = splitPeriod(input.value);
-            const blocks = await resultsPage(ctx, value, period, isAdmin);
+            const { value: skip, period } = splitPeriod((input.value as { cursor?: unknown } | null)?.cursor);
+            report = { period, offset: Math.max(Math.trunc(Number(skip)) || 0, 0) };
+        } else if (action === "results") {
+            const { value: id, period } = splitPeriod(value);
+            const blocks = await resultsPage(ctx, id, period, isAdmin);
             if (blocks) return { blocks };
             toast = fail("That broadcast is no longer recorded as sent.");
             report = { period, offset: 0 };
-        } else if (input.action_id === "count_subscribers") {
+        } else if (action === "count_subscribers") {
             return subscribersPage(ctx);
         }
     }
@@ -171,7 +176,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
     const about = "Emails an entry to your subscribers when it is published, once an editor has approved it.";
     const header: Block[] = [
         PAGE_HEADER,
-        { type: "context", text: isAdmin ? `${about} It sends with ${provider}. This is an unofficial plugin, not made by or affiliated with ${provider}.` : about },
+        context(isAdmin ? `${about} It sends with ${provider}. This is an unofficial plugin, not made by or affiliated with ${provider}.` : about),
     ];
     const client = clientFor(ctx, settings);
 
@@ -211,7 +216,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         ...(update
             ? [
                   banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${AFTER_DEPLOY} Until then, everything keeps working as before.`, "alert", update.title),
-                  { type: "actions" as const, elements: [{ type: "button" as const, action_id: "refresh", label: "Check again", style: "secondary" as const }] },
+                  actions(button("refresh", "Check again")),
               ]
             : []),
         ...(await pageCheck(ctx, settings)),

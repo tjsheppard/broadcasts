@@ -9,7 +9,6 @@ import { resend } from "./providers/resend.js";
 import { forgetSubscribers } from "./subscribers.js";
 import type {
     AudienceLists,
-    FieldMap,
     Selection,
     Settings,
 } from "./types.js";
@@ -20,51 +19,43 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
     // One list() call instead of a get per key keeps a page load well under the sandbox's 30 bridge calls.
     const [apiKey, all] = await Promise.all([ctx.settings.get<string>("apiKey"), ctx.settings.list()]);
     const stored = new Map(all.map((item) => [item.key, item.value]));
+    const text = (key: string) => (stored.get(key) as string | undefined) ?? "";
+    /** Something for each collection or picture. */
+    const each = <T>(key: string) => {
+        const value = stored.get(key);
+        return (value && typeof value === "object" ? value : {}) as Record<string, T>;
+    };
+    const oneOf = (key: string, known: (value: unknown) => value is string, usual: string) => {
+        const value = stored.get(key);
+        return known(value) ? value : usual;
+    };
     const enabledCollections = stored.get("enabledCollections");
-    const fieldMaps = stored.get("fieldMaps") as Record<string, FieldMap> | undefined;
-    const audiences = stored.get("audiences") as Settings["audiences"] | undefined;
-    const senders = stored.get("senders") as Settings["senders"] | undefined;
-    const fromAddress = stored.get("fromAddress") as string | undefined;
-    const replyTo = stored.get("replyTo") as string | undefined;
-    const logoUrl = stored.get("logoUrl") as string | undefined;
-    const iconUrl = stored.get("iconUrl") as string | undefined;
-    const pictureCopies = stored.get("pictureCopies") as Settings["pictureCopies"] | undefined;
     const resizer = stored.get("resizer");
-    const senderAddress = stored.get("senderAddress") as string | undefined;
-    const accentColor = stored.get("accentColor");
-    const baseColor = stored.get("baseColor");
-    const font = stored.get("font");
-    const radius = stored.get("radius");
-    const footerText = stored.get("footerText") as string | undefined;
-    const footerTexts = stored.get("footerTexts") as Record<string, string> | undefined;
-    const webPages = stored.get("webPages") as Record<string, boolean> | undefined;
-    const showTitles = stored.get("showTitles") as Record<string, boolean> | undefined;
-    const previewPath = stored.get("previewPath") as string | undefined;
     const choicesResetAt = stored.get("choicesResetAt");
     return {
         provider: resend,
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
         enabledCollections: Array.isArray(enabledCollections) ? enabledCollections : [],
-        fieldMaps: fieldMaps && typeof fieldMaps === "object" ? fieldMaps : {},
-        audiences: audiences && typeof audiences === "object" ? audiences : {},
-        senders: senders && typeof senders === "object" ? senders : {},
-        fromAddress: fromAddress ?? "",
-        replyTo: replyTo ?? "",
-        logoUrl: logoUrl ?? "",
-        iconUrl: iconUrl ?? "",
-        pictureCopies: pictureCopies && typeof pictureCopies === "object" ? pictureCopies : {},
+        fieldMaps: each("fieldMaps"),
+        audiences: each("audiences"),
+        senders: each("senders"),
+        fromAddress: text("fromAddress"),
+        replyTo: text("replyTo"),
+        logoUrl: text("logoUrl"),
+        iconUrl: text("iconUrl"),
+        pictureCopies: each("pictureCopies"),
         pictureHome: stored.get("pictureHome") === "plugin" ? "plugin" : "library",
         resizer: typeof resizer === "boolean" ? resizer : null,
-        senderAddress: senderAddress ?? "",
-        accentColor: isAccentColor(accentColor) ? accentColor : DEFAULT_ACCENT,
-        baseColor: isBaseColor(baseColor) ? baseColor : DEFAULT_BASE,
-        font: isFont(font) ? font : DEFAULT_FONT,
-        radius: isRadius(radius) ? radius : DEFAULT_RADIUS,
-        footerText: footerText ?? "",
-        footerTexts: footerTexts && typeof footerTexts === "object" ? footerTexts : {},
-        webPages: webPages && typeof webPages === "object" ? webPages : {},
-        showTitles: showTitles && typeof showTitles === "object" ? showTitles : {},
-        previewPath: previewPath ?? "",
+        senderAddress: text("senderAddress"),
+        accentColor: oneOf("accentColor", isAccentColor, DEFAULT_ACCENT),
+        baseColor: oneOf("baseColor", isBaseColor, DEFAULT_BASE),
+        font: oneOf("font", isFont, DEFAULT_FONT),
+        radius: oneOf("radius", isRadius, DEFAULT_RADIUS),
+        footerText: text("footerText"),
+        footerTexts: each("footerTexts"),
+        webPages: each("webPages"),
+        showTitles: each("showTitles"),
+        previewPath: text("previewPath"),
         previewPageVersion: pageVersion(stored.get("previewPageVersion")),
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
     };

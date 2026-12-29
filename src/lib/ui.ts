@@ -14,6 +14,8 @@ const EDITOR_ROLE = 40;
 
 export const isAdmin = (user: SandboxedRouteContext["user"]): boolean => (user?.role ?? 0) >= ADMIN_ROLE;
 
+export const ADMINS_ONLY = { problem: "Only administrators can change the appearance." };
+
 export const isEditor = (user: SandboxedRouteContext["user"]): boolean => (user?.role ?? 0) >= EDITOR_ROLE;
 
 /** The plugin's one admin page, as declared in emdash-plugin.jsonc. */
@@ -50,6 +52,34 @@ export const entryLink = (collection: string, id: string) => ({
     label: "View\u00a0entry",
     target: { kind: "content" as const, collection, id },
 });
+
+type Elements = Extract<Block, { type: "actions" }>["elements"];
+type Button = Extract<Elements[number], { type: "button" }>;
+type Link = Extract<Elements[number], { type: "link" }>;
+
+// The blocks that the screens are made of. EmDash takes a plugin of 128 KB at most, and writing these out each time adds up.
+export const context = (text: string) => ({ type: "context" as const, text });
+export const section = (text: string) => ({ type: "section" as const, text });
+export const actions = (...elements: Elements) => ({ type: "actions" as const, elements });
+export const button = (action_id: string, label: string, more: Partial<Button> = {}): Button => ({ type: "button", action_id, label, style: "secondary", ...more });
+export const external = (label: string, url: string, appearance: Link["appearance"] = "secondary"): Link => ({ type: "link", label, target: { kind: "external", url }, appearance });
+
+type Field = Extract<Block, { type: "form" }>["fields"][number];
+type TextInput = Extract<Field, { type: "text_input" }>;
+export const textInput = (action_id: string, label: string, initial_value: string, more: Partial<TextInput> = {}): TextInput => ({ type: "text_input", action_id, label, initial_value, ...more });
+export const toggle = (action_id: string, label: string, initial_value: boolean) => ({ type: "toggle" as const, action_id, label, initial_value });
+
+/** A segment or topic to choose. The first option stands for none, and is also there for one that no longer exists. */
+export const chooseFrom = (action_id: string, label: string, none: string, items: Array<{ id: string; name: string }>, saved?: string, standard?: string) => ({
+    type: "select" as const,
+    action_id,
+    label,
+    options: [{ label: none, value: NONE_VALUE }, ...items.map(({ id, name }) => ({ label: id === standard ? `${name} (default)` : name, value: id }))],
+    initial_value: saved && items.some(({ id }) => id === saved) ? saved : NONE_VALUE,
+});
+
+/** The columns of a table, by the key they have in its rows. */
+export const columns = (labels: Record<string, string>) => Object.entries(labels).map(([key, label]) => ({ key, label }));
 
 export function banner(
     description: string,

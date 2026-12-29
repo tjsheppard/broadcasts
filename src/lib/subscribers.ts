@@ -1,7 +1,7 @@
 import type { Block } from "@emdash-cms/blocks";
 import type { PluginContext } from "emdash/plugin";
 import type { AudienceItem, ProviderClient } from "./providers/provider.js";
-import { fmtNumber, fmtTime } from "./ui.js";
+import { actions, button, columns, context, fmtNumber, fmtTime, section } from "./ui.js";
 
 /**
  * The provider has no total to ask for, so subscribers are counted a page of people at a time. Only the numbers are kept.
@@ -66,39 +66,23 @@ export async function subscribersBlocks(ctx: PluginContext, client: ProviderClie
     const unfinished = going && Date.now() - going.startedAt < UNFINISHED_MS;
     const soFar = unfinished ? going.segments.reduce((sum, segment) => sum + segment.count, 0) : 0;
     return [
-        { type: "section", text: "Subscribers" },
-        {
-            type: "context",
-            text: `How many people are in each segment, without those who unsubscribed from everything. Someone in two segments counts in both.${last ? ` Counted ${fmtTime(last.at)}.` : ""}`,
-        },
+        section("Subscribers"),
+        context(`How many people are in each segment, without those who unsubscribed from everything. Someone in two segments counts in both.${last ? ` Counted ${fmtTime(last.at)}.` : ""}`),
         ...(last
             ? [
                   {
                       type: "table" as const,
-                      columns: [
-                          { key: "name", label: "Segment" },
-                          { key: "count", label: "Subscribers" },
-                      ],
+                      columns: columns({ name: "Segment", count: "Subscribers" }),
                       rows: last.segments.slice(0, MAX_SEGMENTS).map(({ name, count }) => ({ name, count: fmtNumber(count) })),
                       page_action_id: "reports",
                       empty_text: "There are no segments yet.",
                   },
               ]
             : []),
-        ...(unfinished ? [{ type: "context" as const, text: `${fmtNumber(soFar)} counted so far. Long lists take a few presses.` }] : []),
+        ...(unfinished ? [context(`${fmtNumber(soFar)} counted so far. Long lists take a few presses.`)] : []),
         ...(client
             ? [
-                  {
-                      type: "actions" as const,
-                      elements: [
-                          {
-                              type: "button" as const,
-                              action_id: "count_subscribers",
-                              label: unfinished ? "Keep counting" : last ? "Count again" : "Count subscribers",
-                              style: "secondary" as const,
-                          },
-                      ],
-                  },
+                  actions(button("count_subscribers", unfinished ? "Keep counting" : last ? "Count again" : "Count subscribers")),
               ]
             : []),
     ];

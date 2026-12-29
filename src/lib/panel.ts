@@ -19,18 +19,7 @@ import {
     sendRecord,
 } from "./state.js";
 import type { Audience, AudienceLists, BroadcastRecord, EntryLike, Selection, Settings } from "./types.js";
-import {
-    audienceLabel,
-    banner,
-    broadcastsLink,
-    divided,
-    fmtTime,
-    isAdmin,
-    NO_API_KEY,
-    NO_FROM_ADDRESS,
-    NONE_VALUE,
-    KEEP_PICTURES,
-} from "./ui.js";
+import { actions, audienceLabel, banner, broadcastsLink, button, chooseFrom, context, divided, external, fmtTime, isAdmin, KEEP_PICTURES, NO_API_KEY, NO_FROM_ADDRESS, NONE_VALUE, textInput } from "./ui.js";
 
 /** How old the segments and topics offered in the Edit view can be. */
 const LISTS_FRESH_MS = 60_000;
@@ -235,9 +224,7 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
 // Views
 // ---------------------------------------------------------------------------
 
-const actions = (...elements: Extract<Block, { type: "actions" }>["elements"]): Block => ({ type: "actions", elements });
 const links = (items: Link[]): Block[] => (items.length > 0 ? [actions(...items)] : []);
-const context = (text: string): Block => ({ type: "context", text });
 
 interface Summary extends Pick<ResolvedAudience, "segmentName" | "topicName"> {
     subject: string;
@@ -266,7 +253,7 @@ async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     if (!lists) {
         return [
             banner(env.listError ?? "Try again in a moment.", "error", "Could not load segments and topics"),
-            actions({ type: "button", action_id: "reload", label: "Try again", style: "secondary" }, ...env.preview),
+            actions(button("reload", "Try again"), ...env.preview),
         ];
     }
 
@@ -303,7 +290,7 @@ async function sentView({ settings, client, user }: PanelEnv, record: BroadcastR
         broadcastsLink(),
         // The provider has the email that went out. The plugin does not keep a copy to preview, and editors have no account there.
         ...(record.broadcastId && isAdmin(user)
-            ? [actions({ type: "link", label: `Open in ${settings.provider.name}`, target: { kind: "external", url: settings.provider.broadcastUrl(record.broadcastId) }, appearance: "secondary" })]
+            ? [actions(external(`Open in ${settings.provider.name}`, settings.provider.broadcastUrl(record.broadcastId)))]
             : []),
     ];
 }
@@ -316,19 +303,13 @@ function progressView({ preview }: PanelEnv, record: BroadcastRecord): Block[] {
     return [
         banner(`${sendsWhen(record.sendAfter)} Editing the entry cancels it.`, "default", "Scheduled"),
         ...summary(record),
-        actions(...preview, {
-            type: "button",
-            action_id: "revoke",
-            label: "Unschedule",
-            style: "secondary",
-            confirm: {
+        actions(...preview, button("revoke", "Unschedule", { confirm: {
                 title: "Unschedule this broadcast?",
                 text: "The email will not go out when the entry publishes. You can edit the broadcast and schedule it again.",
                 confirm: "Unschedule",
                 deny: "Keep scheduled",
                 style: "danger",
-            },
-        }),
+            } })),
     ];
 }
 
@@ -337,13 +318,6 @@ const sendsWhen = (at: string | null | undefined) => `Sends when this entry publ
 /** One form, so nothing is saved until its button is pressed, and nothing can be sent before it is saved. */
 function editView(prep: Prepared, lists: AudienceLists, defaults: Audience, collection: string, gone: boolean): Block[] {
     const { audience, selection } = prep;
-    const select = (actionId: string, label: string, none: string, items: Array<{ id: string; name: string }>, standard?: string, saved?: string) => ({
-        type: "select" as const,
-        action_id: actionId,
-        label,
-        options: [{ label: none, value: NONE_VALUE }, ...items.map((item) => ({ label: item.id === standard ? `${item.name} (default)` : item.name, value: item.id }))],
-        initial_value: saved && items.some((item) => item.id === saved) ? saved : NONE_VALUE,
-    });
     const name = (items: Array<{ id: string; name: string }>, id?: string) => items.find((item) => item.id === id)?.name;
     const locked = [
         ...(defaults.lockSegment ? [`segment ${name(lists.segments, defaults.segmentId) ?? "(deleted)"}`] : []),
@@ -364,25 +338,13 @@ function editView(prep: Prepared, lists: AudienceLists, defaults: Audience, coll
             // EmDash keeps showing what was in the form, also when an option is gone. A new id redraws it.
             block_id: gone ? "choices:gone" : "choices",
             fields: [
-                ...(defaults.lockSegment ? [] : [select("segment", "Segment", "Choose a segment", lists.segments, defaults.segmentId, audience?.segmentId)]),
+                ...(defaults.lockSegment ? [] : [chooseFrom("segment", "Segment", "Choose a segment", lists.segments, audience?.segmentId, defaults.segmentId)]),
                 // Without a default topic, none is the default, which only needs saying when there is a default segment.
                 ...(defaults.lockTopic
                     ? []
-                    : [select("topic", "Topic (optional)", defaults.segmentId && !defaults.topicId ? "No topic (default)" : "No topic", lists.topics, defaults.topicId, audience?.topicId)]),
-                {
-                    type: "text_input",
-                    action_id: "subject",
-                    label: "Subject",
-                    placeholder: prep.defaultSubject,
-                    initial_value: selection.subject ?? "",
-                },
-                {
-                    type: "text_input",
-                    action_id: "preheader",
-                    label: "Preview text",
-                    placeholder: prep.defaultPreheader,
-                    initial_value: selection.preheader ?? "",
-                },
+                    : [chooseFrom("topic", "Topic (optional)", defaults.segmentId && !defaults.topicId ? "No topic (default)" : "No topic", lists.topics, audience?.topicId, defaults.topicId)]),
+                textInput("subject", "Subject", selection.subject ?? "", { placeholder: prep.defaultSubject }),
+                textInput("preheader", "Preview text", selection.preheader ?? "", { placeholder: prep.defaultPreheader }),
             ],
             submit: { label: "Save and review", action_id: "save" },
         },
@@ -404,12 +366,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
         notices.push(banner("The entry changed after this was scheduled. Review it, then schedule or send it again.", "alert", "Unscheduled"));
     }
 
-    const email = summary(failed ?? { ...audience, subject: prep.subject, preheader: prep.preheader }, {
-        type: "button",
-        action_id: "edit",
-        label: "Edit",
-        style: "secondary",
-    });
+    const email = summary(failed ?? { ...audience, subject: prep.subject, preheader: prep.preheader }, button("edit", "Edit"));
     // A draft has no public URL yet, so problems that only block sending would be noise.
     const blockers = isLive ? [...errors, ...sendErrors] : errors;
     if (blockers.length > 0) email.push(banner(blockers.join(" "), "alert", "This email cannot be sent yet"));
@@ -427,12 +384,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
                   type: "form",
                   block_id: "test",
                   fields: [
-                      {
-                          type: "text_input",
-                          action_id: "test_to",
-                          label: "Send a test to",
-                          placeholder: env.user?.email ?? "name@example.com",
-                      },
+                      textInput("test_to", "Send a test to", "", { placeholder: env.user?.email ?? "name@example.com" }),
                   ],
                   submit: { label: "Send test", action_id: "test_email" },
               }];

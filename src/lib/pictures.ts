@@ -6,7 +6,7 @@ import { safeUrl } from "./render.js";
 import { drawSwatch } from "./swatch.js";
 import { isSitePath, loadSettings } from "./settings.js";
 import type { BroadcastRecord, PictureHome, Settings } from "./types.js";
-import { isAdmin } from "./ui.js";
+import { ADMINS_ONLY, isAdmin } from "./ui.js";
 
 /**
  * Emails do not load the logo and icon as they were uploaded, as a file can be huge, or of a kind that Outlook does not show.
@@ -54,7 +54,7 @@ function isCopy(value: unknown, height: Height): value is string {
 
 /** Keeps the copy that the preview page made of a picture in the media library. */
 export async function handleSavePicture(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
-    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the appearance." };
+    if (!isAdmin(routeCtx.user)) return ADMINS_ONLY;
     const { url, files } = (routeCtx.input ?? {}) as { url?: unknown; files?: Record<string, unknown> };
     if (typeof url !== "string" || url.length > 500 || !isSitePath(url) || !HEIGHTS.every((height) => isCopy(files?.[height], height))) {
         return { problem: "This picture could not be read. Choose another one." };
@@ -77,7 +77,7 @@ export async function handleSavePicture(routeCtx: SandboxedRouteContext, rawCtx:
 
 /** Remembers the file that the preview page added to the media library for a copy. */
 export async function handleStoredPicture(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
-    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the appearance." };
+    if (!isAdmin(routeCtx.user)) return ADMINS_ONLY;
     const { url, file } = (routeCtx.input ?? {}) as { url?: unknown; file?: unknown };
     const ctx = frugal(rawCtx);
     const { pictureCopies } = await loadSettings(ctx);
@@ -117,7 +117,7 @@ export function copyUrl(ctx: PluginContext, settings: Settings, url: string, hei
 
 /** Keeps what the preview page found out by asking the site for a small version of a picture, as a plugin cannot reach the site. */
 export async function handleResizer(routeCtx: SandboxedRouteContext, ctx: PluginContext): Promise<{ problem?: string }> {
-    if (!isAdmin(routeCtx.user)) return { problem: "Only administrators can change the appearance." };
+    if (!isAdmin(routeCtx.user)) return ADMINS_ONLY;
     const { works } = (routeCtx.input ?? {}) as { works?: unknown };
     if (typeof works !== "boolean") return { problem: "This is not an answer." };
     await ctx.settings.set("resizer", works);
