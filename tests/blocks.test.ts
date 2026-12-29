@@ -443,6 +443,19 @@ describe("other blocks", () => {
         expect(cover({ backgroundImage: "/c.jpg" })).toEqual([]);
     });
 
+    it("leaves out the sign-up form, keeps what follows it, and tells the editor once", () => {
+        const form = { _type: "broadcasts-sign-up", heading: "Get our emails", text: "Every week", button: "Sign up" };
+        const { html, text, warnings } = render([p("before"), form, form, p("after")]);
+        for (const part of [html, text]) {
+            expect(part).toContain("after");
+            expect(part).not.toContain("Get our emails");
+        }
+        expect(warnings).toEqual([
+            "The sign-up form only shows on the website. It is left out of the email, as its readers have signed up already.",
+        ]);
+        expect(render([p("x")]).warnings).toEqual([]);
+    });
+
     it("tells the editor when content is simplified, once per kind", () => {
         const video = { _type: "video", asset: media("v.mp4") };
         const result = render([

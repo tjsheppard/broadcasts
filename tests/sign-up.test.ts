@@ -84,6 +84,22 @@ describe("the form", () => {
 		});
 	});
 
+	it("has the words from Appearance, and none until there are some", async () => {
+		await openForm();
+		expect((await call("sign-up/form")).words).toEqual({});
+		await host.fixtures.plugin.setting("signUpWords", { heading: "Join us" });
+		expect((await call("sign-up/form")).words).toEqual({ heading: "Join us" });
+	});
+
+	it("has a form to begin with, and those from Appearance after that", async () => {
+		await openForm();
+		// No topics means all of them.
+		expect((await call("sign-up/form")).forms).toEqual([{ id: "default", name: "Default", layout: "inline", topics: [] }]);
+		const forms = [{ id: "default", name: "Newsletter", layout: "card", topics: ["posts"] }, { id: "events", name: "Events", layout: "side", topics: ["events"] }];
+		await host.fixtures.plugin.setting("signUpForms", forms);
+		expect((await call("sign-up/form")).forms).toEqual(forms);
+	});
+
 	it("uses the name of the collection while the topics cannot be loaded", async () => {
 		await openForm();
 		await host.fixtures.plugin.kv("cache:audience", { segments: [], topics: [], fetchedAt: Date.now() });
@@ -108,7 +124,8 @@ describe("the form", () => {
 	it("stays hidden, and takes nobody, until everything is set up", async () => {
 		for (const missing of [{ signUpCollections: [] }, { turnstileSiteKey: "" }, { fromAddress: "" }, { audiences: { posts: { segmentId: SEGMENT_ID } } }, { enabledCollections: [] }]) {
 			await openForm(missing);
-			expect(await call("sign-up/form")).toEqual({ lists: [] });
+			// Editors can already choose a form.
+			expect(await call("sign-up/form")).toEqual({ lists: [], forms: [expect.objectContaining({ id: "default" })] });
 			expect(await signUp()).toEqual({ problem: "closed" });
 			expect(asked(EMAILS)).toHaveLength(0);
 			await host.dispose();
@@ -181,6 +198,19 @@ describe("signing up", () => {
 		expect(await signUp({ lists: ["events"] })).toEqual({});
 		expect(sent(EMAILS)[0].text).toContain("to email you: Events.");
 	});
+
+	it("takes a form for one topic, while the site offers more", async () => {
+		await openForm();
+		await addEvents("top_2");
+		expect(await signUp({ lists: ["posts"] })).toEqual({});
+		const [{ text }] = sent(EMAILS);
+		expect(text).toContain("to email you: Weekly.");
+		await host.http.respond(`${CONTACTS}/visitor%40example.org`, json({ name: "not_found", message: "Contact not found" }, 404));
+		await host.http.respond(TOPICS, json({ data: [{ id: TOPIC_ID, name: "Weekly" }, { id: "top_2", name: "Events" }], has_more: false }));
+		await host.http.respond(CONTACTS, json({ id: "c_1" }));
+		expect(await call("sign-up/confirm", { token: /#broadcasts=(\S+)/.exec(text)![1] })).toEqual({});
+		expect(sent(CONTACTS)[0]).toMatchObject({ segments: [{ id: SEGMENT_ID }], topics: [{ id: TOPIC_ID, subscription: "opt_in" }, { id: "top_2", subscription: "opt_out" }] });
+	});
 });
 
 describe("confirming", () => {
@@ -245,7 +275,7 @@ describe("adding someone to the lists", () => {
 
 	it("does not bring back what someone had left", async () => {
 		const left = { ...TOPICS, [PATH]: { unsubscribed: true }, [`${PATH}/segments`]: { data: [], has_more: false } };
-		expect(await subscribe(left)).toEqual([[`POST ${PATH}/segments/seg_1`, undefined], [`PATCH ${PATH}/topics`, [IN, OUT]], [`PATCH ${PATH}`, { unsubscribed: false }]]);
+		expect(await subscribe(left)).toEqual([[`PATCH ${PATH}/topics`, [IN, OUT]], [`POST ${PATH}/segments/seg_1`, undefined], [`PATCH ${PATH}`, { unsubscribed: false }]]);
 	});
 });
 
@@ -304,9 +334,23 @@ describe("the files for the site", () => {
 		// How the preview page finds out whether the site has the form.
 		for (const file of [block, page]) expect(file).toContain('"broadcasts-sign-up"');
 		expect(block).toContain('id: "broadcasts-sign-up"');
+		// The block asks for the forms with the ID that the form has, and the form reads what the block saves.
+		expect(block).toContain('import SignUp, { PLUGIN } from "./SignUp.astro"');
+		expect(component).toMatch(/^export const PLUGIN = "/m);
+		expect(block).toContain('handlePluginApiRoute(PLUGIN, "GET", "/sign-up/form"');
+		for (const part of ["routes: { forms: {", 'optionsRoute: "forms"', 'action_id: "form"', 'initial_value: "default"']) expect(block).toContain(part);
+		expect(component).toContain("form = node?.form");
 		// Where the page takes the form from, and the parts of it that both give the design to.
 		expect(page).toContain('"../broadcasts/SignUp.astro"');
-		for (const name of ["--radius", "--button", "--button-text", "--card", "--card-text", "--card-line"]) for (const file of [component, page]) expect(file).toContain(`"${name}"`);
+		for (const name of ["--radius", "--button", "--button-text", "--band", "--band-text", "--card", "--card-text", "--card-line", "--deep", "--deep-text", "--deep-line", "--deep-glow"]) for (const file of [component, page]) expect(file).toContain(`"${name}"`);
+		// The form has each design that administrators can choose. Forms and older entries keep the values.
+		const designs = (file: string) => [...file.matchAll(/\{ label: "([^"]+)", value: "(inline|side|brand|centered|card|details)" \}/g)].map(([, label, value]) => [label, value]);
+		expect(designs(page)).toHaveLength(6);
+		expect(component).toContain(`const LAYOUTS = ${JSON.stringify(designs(page).map(([, value]) => value)).replaceAll(",", ", ")};`);
+		// Each word that can be written has a usual one in the form.
+		const written = [...page.matchAll(/name: "(\w+)", most: \d+/g)].map(([, name]) => name);
+		expect(written).toEqual(["heading", "text", "button", "point1", "about1", "point2", "about2"]);
+		for (const name of written) expect(component).toMatch(new RegExp(`\\n\\t${name}: "`));
 		// Each answer of the plugin has its words.
 		for (const problem of ["email", "lists", "robot", "busy", "sent", "closed", "expired", "failed"]) expect(component).toMatch(new RegExp(`\\n\\t\\t${problem}: "`));
 	});

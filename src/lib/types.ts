@@ -91,12 +91,27 @@ export interface Settings {
     signUpForm: boolean | null;
     /** The privacy notice that the sign-up form links to; empty for no link. */
     privacyUrl: string;
+    /** The words of every sign-up form, by the names in `readWords`. Without one, the form uses its own. */
+    signUpWords: Record<string, string>;
+    /** The sign-up forms that editors choose from. */
+    signUpForms: SignUpForm[];
     /** Path of the site's own email preview page; empty when it has none. */
     previewPath: string;
     /** The plugin version that page was from when it was last opened; empty when it has not been yet. */
     previewPageVersion: string;
     /** When all broadcasts were last cleared (ms); choices saved on entries before then no longer count. */
     choicesResetAt: number;
+}
+
+/**
+ * A sign-up form that an administrator made in Appearance. Blocks keep its `id`, and use the one called `default` when it
+ * is gone. The names of `layout` are those in SignUp.astro. `topics` are slugs of collections, and without any it is all of them.
+ */
+export interface SignUpForm {
+    id: string;
+    name: string;
+    layout: string;
+    topics: string[];
 }
 
 /** Per-entry choices saved from the editor panel (KV, not an approval). */

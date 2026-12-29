@@ -366,8 +366,11 @@ const RENDERERS: Record<string, BlockRenderer> = {
     file: renderFile,
     columns: renderColumns,
     cover: renderCover,
-    // The sign-up form of examples/sign-up. Whoever gets the email has signed up already.
-    "broadcasts-sign-up": () => NOTHING,
+    // The sign-up form of examples/sign-up.
+    "broadcasts-sign-up": (_, c) => {
+        c.notes.add("The sign-up form only shows on the website. It is left out of the email, as its readers have signed up already.");
+        return NOTHING;
+    },
     ...Object.fromEntries(Object.keys(PLUGIN_EMBEDS).map((type) => [type, renderPluginEmbed])),
 };
 

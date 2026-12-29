@@ -30,7 +30,7 @@ interface Preview {
 	description: string;
 	note: string;
 	html: string;
-	form?: { light: string[]; dark: string[]; radius: string };
+	form?: { light: string[]; dark: string[]; radius: string; words: Record<string, string>; forms: unknown[] };
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string; copy: string | null; file?: string | null }>;
 	library?: boolean;
@@ -181,6 +181,8 @@ describe("brand preview", () => {
 			light: ["#009689", expect.any(String), "#fbfbf9", "#2b2b22", "#e8e8e3"],
 			dark: ["#00d5be", "#0c0c09", "#1d1d16", "#e8e8e3", "#474739"],
 			radius: "0",
+			words: {},
+			forms: [{ id: "default", name: "Default", layout: "inline", topics: [] }],
 		});
 		expect((await preview({}, admin)).html).toEqual(saved.html);
 	});
@@ -206,6 +208,31 @@ describe("brand preview", () => {
 		const admin = await user("admin");
 		const odd = await preview({ base: "red;}", accent: "__proto__", font: "Comic Sans", radius: "9px;}" }, admin);
 		expect(odd.html).toEqual((await preview({}, admin)).html);
+	});
+
+	it("keeps the words of the sign-up form, and only changes them when the page sends some", async () => {
+		host = await createEnv();
+		const admin = await user("admin");
+		const choices = { base: "olive", accent: "teal", font: "serif", radius: "none", logo: "", icon: "" };
+		await save({ ...choices, words: { heading: "  Join us ", text: "", button: 5, about1: "x".repeat(400), unknown: "x" } }, admin);
+		const words = { heading: "Join us", text: "", button: "", point1: "", about1: "x".repeat(300), point2: "", about2: "" };
+		expect((await preview({}, admin)).form?.words).toEqual(words);
+		for (const more of [{}, { words: "text" }, { words: null }]) await save({ ...choices, ...more }, admin);
+		expect(await host.inspect.setting("signUpWords")).toEqual(words);
+	});
+
+	it("keeps the sign-up forms, and only changes them when the page sends some", async () => {
+		host = await createEnv();
+		const admin = await user("admin");
+		const choices = { base: "olive", accent: "teal", font: "serif", radius: "none", logo: "", icon: "" };
+		expect((await preview({}, admin)).form?.forms).toEqual([{ id: "default", name: "Default", layout: "inline", topics: [] }]);
+		await save({ ...choices, forms: [{ id: "default", name: " Newsletter ", layout: "card", topics: ["posts"], unknown: "x" }, { id: "events", name: "Events", layout: "side", topics: null }] }, admin);
+		const forms = [{ id: "default", name: "Newsletter", layout: "card", topics: ["posts"] }, { id: "events", name: "Events", layout: "side", topics: [] }];
+		expect((await preview({}, admin)).form?.forms).toEqual(forms);
+		for (const more of [{}, { forms: "text" }, { forms: null }]) await save({ ...choices, ...more }, admin);
+		// Editors can choose a form, but not change one.
+		await save({ ...choices, forms: [] }, await user("editor"));
+		expect(await host.inspect.setting("signUpForms")).toEqual(forms);
 	});
 
 	const PICKED = { base: "olive", accent: "teal", font: "serif", radius: "none" };
@@ -978,7 +1005,7 @@ describe("message about a newer page", () => {
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-		expect(text).toContain("preview the sign-up form");
+		expect(text).toContain("You make the sign-up forms");
 	});
 
 	it("reads the version a page says, and nothing else", () => {

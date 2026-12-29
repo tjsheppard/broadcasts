@@ -14,7 +14,7 @@ import { lastTestAt, testEmailWait } from "./send-limit.js";
 import type { RenderResult } from "./render.js";
 import { isSitePath, loadSettings } from "./settings.js";
 import { canRetry, getCollectionInfo, getRecord } from "./state.js";
-import type { BroadcastRecord, Settings } from "./types.js";
+import type { BroadcastRecord, Settings, SignUpForm } from "./types.js";
 import { ADMINS_ONLY, external, isAdmin } from "./ui.js";
 
 export type Link = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "link" }>;
@@ -61,8 +61,8 @@ interface Email {
     html: string;
     choices?: Choice[];
     images?: Picture[];
-    /** How the sign-up form looks with these choices. */
-    form?: FormLook;
+    /** How the sign-up form looks with these choices, and the saved words and forms. */
+    form?: FormLook & { words: Record<string, string>; forms: SignUpForm[] };
     /** Whether the page has to add the copies to the media library. Only administrators get it. */
     library?: boolean;
     /** The reader's own address, which is the only one the page can send this email to. */
@@ -324,16 +324,27 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
             { name: "icon", value: iconUrl, saved: settings.iconUrl, ...copies(iconUrl) },
         ],
         library: settings.pictureHome === "library",
-        form: formLook(resolveTheme(baseColor, accentColor, font, radius)),
+        form: { ...formLook(resolveTheme(baseColor, accentColor, font, radius)), words: settings.signUpWords, forms: settings.signUpForms },
         choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
     };
     return { preview, subject: "A sample email", render };
 }
 
-/** Saves what an administrator picked on the preview page. It sends every choice, by the names in `showBrand`. */
+/** The words of the sign-up form, by the names it has for them. An empty one leaves that part out. */
+const readWords = (words: object) =>
+    Object.fromEntries(["heading", "text", "button", "point1", "about1", "point2", "about2"].map((name) => [name, str((words as Record<string, unknown>)[name])]));
+
+/** The page checks the rest, and only administrators can save. */
+const readForms = (forms: unknown[]): SignUpForm[] =>
+    forms.map((form) => {
+        const { id, name, layout, topics } = Object(form) as Record<string, unknown>;
+        return { id: str(id), name: str(name), layout: str(layout), topics: Array.isArray(topics) ? topics.map((topic) => str(topic)) : [] };
+    });
+
+/** Saves what an administrator picked on the preview page. It sends every choice, by the names in `showBrand`, and the words and forms when they changed. */
 export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<{ problem?: string }> {
     if (!isAdmin(routeCtx.user)) return ADMINS_ONLY;
-    const { base, accent, font, radius, logo, icon } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    const { base, accent, font, radius, logo, icon, words, forms } = (routeCtx.input ?? {}) as Record<string, unknown>;
     if (!isBaseColor(base) || !isAccentColor(accent) || !isFont(font) || !isRadius(radius)) {
         return { problem: "One of these choices is no longer on the list. Reload the page and choose again." };
     }
@@ -341,7 +352,7 @@ export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: P
     const saved = await loadSettings(ctx);
     const logoUrl = pickedImage(logo, saved.logoUrl);
     const iconUrl = pickedImage(icon, saved.iconUrl);
-    await saveAll(ctx, { logoUrl, iconUrl, baseColor: base, accentColor: accent, font, radius });
+    await saveAll(ctx, { logoUrl, iconUrl, baseColor: base, accentColor: accent, font, radius, ...(words && typeof words === "object" ? { signUpWords: readWords(words) } : {}), ...(Array.isArray(forms) ? { signUpForms: readForms(forms) } : {}) });
     await keepEarlier(ctx, saved, { ...saved, logoUrl, iconUrl });
     return {};
 }

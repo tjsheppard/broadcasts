@@ -38,16 +38,19 @@ export function missingForSignUp(ctx: PluginContext, settings: Settings, secret:
 
 const secretOf = (ctx: PluginContext) => ctx.settings.get<string>("turnstileSecret");
 
-/** What the form needs to draw itself. Without `lists` it stays hidden. */
+/** What the form needs to draw itself, and its block to list the forms. Without `lists` it stays hidden. */
 export async function handleSignUpForm(_: SandboxedRouteContext, rawCtx: PluginContext) {
     const ctx = frugal(rawCtx);
     const [settings, secret] = await Promise.all([loadSettings(ctx), secretOf(ctx)]);
-    if (!settings.apiKey || missingForSignUp(ctx, settings, secret).length > 0) return { lists: [] };
+    const forms = settings.signUpForms;
+    if (!settings.apiKey || missingForSignUp(ctx, settings, secret).length > 0) return { lists: [], forms };
     const lists = await choices(ctx, settings);
     return {
         lists: lists.map(({ value, label }) => ({ value, label })),
         siteKey: settings.turnstileSiteKey,
         privacyUrl: settings.privacyUrl,
+        words: settings.signUpWords,
+        forms,
         ...formLook(resolveTheme(settings.baseColor, settings.accentColor, settings.font, settings.radius)),
     };
 }

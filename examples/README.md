@@ -58,6 +58,7 @@ There is one version number, the one of the plugin. These versions changed the f
 | 0.29.0 | The preview page holds the sample email, and draws the pictures of your design in **Appearance**. The sign-up form is new |
 | 0.30.0 | The preview page tells Broadcasts the tagline of your site, for the footer of your emails, and whether the sign-up form is there. The block of that form is now called **Email sign-up**, and the preview of a draft says when visitors do not see it yet |
 | 0.31.0 | Administrators can switch the preview page to the sign-up form while they choose the design. The card of that form has the base colour from **Appearance**, and `--broadcasts-heading-font` and `--broadcasts-card-text` are new |
+| 0.32.0 | Administrators make the sign-up forms on the preview page, each with a name, one of six designs and its topics, and editors only choose one in the block. All forms share the words from **Appearance**, instead of words in each block. People have to choose at least one topic. The preview page shows each design as on a desktop, tablet or phone, or at any width |
 
 ## For AI assistants
 

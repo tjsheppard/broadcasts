@@ -6,7 +6,7 @@ Without the page, emails still go out, but there are no previews and the look ca
 
 ## The sign-up form
 
-Administrators can switch the page from **Email** to **Sign-up form**. It then shows the [form](sign-up/README.md) in the text and as a card, with the choices that are not saved yet. It also works before sign-up is set up, but the form cannot be used there.
+Administrators can switch the page from **Email** to **Sign-up form**. It then shows the [form](sign-up/README.md) in all six designs, with the choices that are not saved yet, and is where they make the [forms](sign-up/README.md#the-forms) that editors choose from, and write the words that all of those share. Above each design you choose between desktop, tablet and mobile, and see its width in pixels. Drag the bar beside it for any width in between, or use the arrow keys on that bar. It also works before sign-up is set up, but the form cannot be used there.
 
 To show the fonts and colours of your website, the page takes the styles of your home page, and nothing else of it. **Light** and **Dark** work when your site follows the reader's device, or uses a class or attribute such as `dark` or `data-theme="dark"`. The page says so when it finds no dark mode, or cannot load your home page. A site that styles its text in another place, such as only inside its articles, can look a little different there.
 

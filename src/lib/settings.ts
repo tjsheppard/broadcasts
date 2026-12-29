@@ -12,6 +12,7 @@ import type {
     Selection,
     Sender,
     Settings,
+    SignUpForm,
 } from "./types.js";
 
 const AUDIENCE_TTL_MS = 10 * 60 * 1000;
@@ -68,6 +69,8 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         signUpForm: found("signUpForm"),
         turnstileSiteKey: text("turnstileSiteKey"),
         privacyUrl: text("privacyUrl"),
+        signUpWords: each("signUpWords"),
+        signUpForms: (stored.get("signUpForms") as SignUpForm[] | undefined) ?? [{ id: "default", name: "Default", layout: "inline", topics: [] }],
         previewPath: text("previewPath"),
         previewPageVersion: pageVersion(stored.get("previewPageVersion")),
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,

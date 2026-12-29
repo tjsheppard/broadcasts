@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import form from "../examples/sign-up/SignUp.astro?raw";
 import { ACCENT_OPTIONS, BASE_OPTIONS, contrast, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "../src/lib/palette";
 import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "./sample";
@@ -30,6 +31,24 @@ describe("colours", () => {
             };
             for (const [name, [color, background, minimum]] of Object.entries(pairs)) {
                 expect(contrast(color, background), `${name}, base ${base}`).toBeGreaterThanOrEqual(minimum);
+            }
+        }
+    });
+
+    it("keeps the text of the sign-up form readable where the accent colour glows behind it", () => {
+        const [centered, card, details] = [...form.matchAll(/var\(--(?:deep-glow|button), transparent\) (\d+)%/g)].map((match) => Number(match[1]) / 100);
+        expect(card).toBe(centered);
+        const mix = (over: string, under: string, share: number) =>
+            `#${[1, 3, 5].map((i) => Math.round(parseInt(over.slice(i, i + 2), 16) * share + parseInt(under.slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
+        for (const { value: base } of BASE_OPTIONS) {
+            for (const { value: accent } of ACCENT_OPTIONS) {
+                const t = resolveTheme(base, accent);
+                const boxes = [[t.dark.text, t.dark.card, t.dark.accent, centered], [t.text, t.shade, t.accent, details], [t.dark.text, t.dark.card, t.dark.accent, details]] as const;
+                for (const [text, box, glow, share] of boxes) {
+                    // The field has a faint background of its own, and the example in it is a little lighter than text.
+                    const behind = mix(text, mix(glow, box, share), 0.05);
+                    expect(contrast(mix(text, behind, 0.9), behind), `${accent} on ${base}`).toBeGreaterThanOrEqual(READABLE);
+                }
             }
         }
     });

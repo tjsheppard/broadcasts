@@ -155,9 +155,10 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
                 await request("POST", "/contacts", { email, unsubscribed: false, segments: segmentIds.map((id) => ({ id })), topics });
                 return;
             }
+            // Topics first, so that nobody is in a segment without one when Resend fails halfway.
+            await request("PATCH", `${path}/topics`, topics);
             const inside = new Set((await listAll(`${path}/segments`)).map(({ id }) => id));
             for (const id of segmentIds) if (!inside.has(id)) await request("POST", `${path}/segments/${encodeURIComponent(id)}`);
-            await request("PATCH", `${path}/topics`, topics);
             if (contact.unsubscribed) await request("PATCH", path, { unsubscribed: false });
         },
 

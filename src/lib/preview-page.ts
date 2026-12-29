@@ -9,9 +9,9 @@ import type { Settings } from "./types.js";
  * A change to any of them needs the version it will be released in here and in the page, and a row in examples/README.md.
  * That is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
  */
-export const PAGE_VERSION = "0.31.0";
+export const PAGE_VERSION = "0.32.0";
 /** What that version changed. */
-const PAGE_CHANGE = "You can preview the sign-up form while you choose your design, and its card has your base colour.";
+const PAGE_CHANGE = "You make the sign-up forms, each with a design and topics, and editors only choose one.";
 
 /** The address the guide uses. */
 export const PAGE_PATH = "/email-preview";

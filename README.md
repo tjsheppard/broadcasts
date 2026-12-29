@@ -97,16 +97,19 @@ show an HTML page. The [last step of the setup](#finish-setting-up-your-site) ad
 in the default look.
 
 Administrators open the page with **Open appearance**. They switch between a sample email with one of every supported block, and
-the [sign-up form](#sign-up-form) in the text and as a card, with the fonts and colours of your website. Next to it they set:
+the [sign-up form](#sign-up-form) in all six designs, with the fonts and colours of your website. Each
+design can be seen as on a desktop, tablet or phone, or dragged to any width. Next to it they set:
 
 - a logo and an icon from the media library (PNG, JPG or WebP, in any size). Emails load a small copy, so
   deleting the original does not break them. The logo is at the top of the email and the icon in the footer. Without a
   logo the icon is at the top instead, and without either the site name is.
-- a base colour for backgrounds, text and borders, also those of the card (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or
+- a base colour for backgrounds, text and borders, also those of the cards (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or
   Taupe; default Zinc)
 - an accent colour for buttons, also that of the form, and the lines under links (Tailwind Red through Slate; default Blue)
 - a sans-serif or serif font for emails (default sans-serif). The form has the fonts of your website
 - a corner radius for buttons, boxes, images, tables and the form (None, Small, Medium, or Large with pill-shaped buttons; default Small)
+- the sign-up forms that editors can choose from, each with a name, a design and topics
+- the heading, text, button and details that all of those share
 
 Where emails load those copies from is set in the **Advanced** tab: your media library (the default), where they are
 in a **Broadcasts** folder, or this plugin. See [before you remove the plugin](#before-you-remove-the-plugin).
@@ -125,14 +128,18 @@ which stays hidden until you want it. In the **Sign-up** tab, choose what people
 [Cloudflare Turnstile](https://www.cloudflare.com/application-services/products/turnstile/), which keeps bots out. The
 [guide](examples/sign-up/README.md) has the details.
 
-Editors then add an **Email sign-up** block to an entry, in the text or as a card, and you can put the same form in any
-page of your site. It has the fonts of your website. In the text it also has the colours of the page, and as a card it has
-your base colour. The button and the corners follow your **Appearance** in both. Emails leave the block out.
+Administrators make the forms in **Appearance**, each with a name, one of six designs and the topics people can sign up for.
+Editors add an **Email sign-up** block to an entry and only choose a form by its name. A change to a form also changes the
+entries that have it. You can also put a form in any page of your site.
+
+The forms have the fonts of your website, and the colours and corners from **Appearance**. The two simple designs have the
+background of the page, and the others are a box of their own. All forms share the same words. Emails leave the block out,
+and the panel says so.
 
 - Someone who signs up gets an email with a link that works for 7 days. They join the default segment and topic of the
   collection only when they press **Confirm subscription** on your site, so nobody can sign up someone else.
 - People only get what they ask for. They see the name of the topic, so give it one that makes sense to them, such as Blog
-  instead of Posts. With more than one topic, they tick the ones they want.
+  instead of Posts. When a form has more than one, they have to tick at least one.
 - The form never says whether an address is already subscribed.
 - An address can get 3 links a day, and one network can send 40 sign-ups an hour. Each link is an email that counts
   towards your Resend plan.

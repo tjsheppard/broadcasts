@@ -12,7 +12,7 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** The files of PAGE_VERSION that site owners copy. They only hear about a change to one of them when that version goes up. */
-const FILES_HASH = "da991208aa749905a812dedb7ddcc1fa6e942c2e054128d3a6de8bf22d820dd4";
+const FILES_HASH = "14d90de7948fec9ad959cc5a0464b0f5cb898826bfdd4700191197f56a4ab724";
 
 it("names the plugin version that last changed a file site owners copy", async () => {
     expect(page).toContain(`const PAGE_VERSION = "${PAGE_VERSION}";`);
