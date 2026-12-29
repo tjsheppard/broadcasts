@@ -75,6 +75,15 @@ describe("the form", () => {
 		expect(JSON.stringify(form)).not.toMatch(/secret|seg_1|top_1|re_test/);
 	});
 
+	it("has the saved design, for the button and the card on a light and a dark page", async () => {
+		await openForm({ baseColor: "olive", accentColor: "teal", radius: "large" });
+		expect(await call("sign-up/form")).toMatchObject({
+			light: ["#009689", expect.any(String), "#fbfbf9", "#2b2b22", "#e8e8e3"],
+			dark: ["#00d5be", "#0c0c09", "#1d1d16", "#e8e8e3", "#474739"],
+			radius: "999px",
+		});
+	});
+
 	it("uses the name of the collection while the topics cannot be loaded", async () => {
 		await openForm();
 		await host.fixtures.plugin.kv("cache:audience", { segments: [], topics: [], fetchedAt: Date.now() });
@@ -295,6 +304,9 @@ describe("the files for the site", () => {
 		// How the preview page finds out whether the site has the form.
 		for (const file of [block, page]) expect(file).toContain('"broadcasts-sign-up"');
 		expect(block).toContain('id: "broadcasts-sign-up"');
+		// Where the page takes the form from, and the parts of it that both give the design to.
+		expect(page).toContain('"../broadcasts/SignUp.astro"');
+		for (const name of ["--radius", "--button", "--button-text", "--card", "--card-text", "--card-line"]) for (const file of [component, page]) expect(file).toContain(`"${name}"`);
 		// Each answer of the plugin has its words.
 		for (const problem of ["email", "lists", "robot", "busy", "sent", "closed", "expired", "failed"]) expect(component).toMatch(new RegExp(`\\n\\t\\t${problem}: "`));
 	});

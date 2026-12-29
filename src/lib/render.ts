@@ -155,7 +155,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     if (!fields.title) errors.push("The entry has no title.");
     if (!entryUrl && hasWebPage) {
         sendErrors.push(
-            "The entry has no public URL, so the email cannot link to its web page. Set the site URL in EmDash's general settings and give the entry a slug. If these entries have no web page, an administrator can turn that off for the collection in Broadcasts, under Collections.",
+            "The entry has no public URL, so the email cannot link to its web page. Set the site URL in EmDash's general settings and give the entry a slug. If these entries have no web page, an administrator can turn that off under Collections in Broadcasts.",
         );
     }
 

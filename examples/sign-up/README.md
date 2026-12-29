@@ -38,14 +38,25 @@ Someone new gets only what they tick. Someone who is already a subscriber keeps 
 
 ## How it looks
 
-The form takes the font, text size and colours of the page it is on, in light and dark mode. The button has the accent colour and the corners you chose in **Appearance**. To make it look different from your emails, set any of these in the CSS of your site:
+The form has the design you chose in **Appearance**, where you can see it next to your emails, and the fonts of your website:
+
+| | In the text | As a card |
+| --- | --- | --- |
+| Fonts and text size | Your website | Your website |
+| Background, text and border | Your website | Base colour |
+| Button | Accent colour | Accent colour |
+| Corners | Corner radius | Corner radius |
+
+It is in light or dark mode when the page around it is. The heading is an `h2`, so it has the font your site gives those. If your site only gives headings their font through a class, set `--broadcasts-heading-font`. To make the form look different from your emails, set any of these in the CSS of your site:
 
 | Variable | What it changes |
 | --- | --- |
+| `--broadcasts-heading-font` | The font of the headings |
 | `--broadcasts-button` | The background of the button |
 | `--broadcasts-button-text` | The text of the button |
 | `--broadcasts-radius` | The corners of the button, the field and the card |
-| `--broadcasts-card` | The background of the card |
+| `--broadcasts-card` | The background of the card. The text then has the colour of the page |
+| `--broadcasts-card-text` | The text of the card |
 
 ```css
 broadcasts-sign-up {
@@ -54,7 +65,7 @@ broadcasts-sign-up {
 }
 ```
 
-Check that the text of the button is easy to read on its background, as Broadcasts only does that for its own colours.
+Check that the text of the button and the card is easy to read on its background, in dark mode too, as Broadcasts only does that for its own colours.
 
 The words of the form are together at the top of `SignUp.astro`, so you can translate them there. The confirmation email is in English.
 

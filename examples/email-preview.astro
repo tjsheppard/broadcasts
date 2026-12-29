@@ -2,12 +2,13 @@
 // Email preview page for the Broadcasts plugin for EmDash.
 // Copy this file into src/pages/ as it is. There is nothing to edit. The plugin decides what it shows, so changes to
 // your emails appear here without copying it again. When an update does need a new copy, it tells administrators.
+// Administrators also see the sign-up form here, if it is in src/broadcasts/.
 // PAGE_VERSION below is only how the plugin recognises this copy. It is not a version to keep up to date yourself.
 // Guide: https://github.com/tjsheppard/broadcasts/blob/main/examples/email-preview.md
 import { getSiteSettings } from "emdash";
 
 // The version of the plugin that this copy is from.
-const PAGE_VERSION = "0.30.0";
+const PAGE_VERSION = "0.31.0";
 
 // The plugin cannot see this page, so its settings ask for it as a picture. The browser is then sent on to the plugin with
 // the version above, and nobody has to open the page for EmDash to know that it has been replaced. EmDash does not tell plugins
@@ -32,20 +33,21 @@ function picture(what: string, { light = "", dark = "", radius = "", font = "", 
 	const svg = (width: number, height: number, content: string) =>
 		`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${content}</svg>`;
 	const line = (path: string, width: number, more = "") => `<path d="${path}" fill="none" stroke="${grey}" stroke-width="${width}" ${more}/>`;
-	const isColor = (value: string) => /^#[0-9a-f]{6}$/i.test(value);
 
-	// Light mode on the left and dark mode on the right.
-	if (what === "color" && isColor(light) && isColor(dark)) {
-		return svg(540, 72, `<path d="M36 4a32 32 0 0 0 0 64z" fill="${light}"/><path d="M36 4a32 32 0 0 1 0 64z" fill="${dark}"/>`);
-	}
-	// The top and left edge of a square, as large as the corner of one can be.
-	if (what === "corner" && /^\d{1,3}$/.test(radius)) {
-		const curve = Math.max(Math.min(Number(radius) * (64 / 18), 64) - 3, 0);
-		return svg(540, 72, line(`M7 68V${7 + curve}a${curve} ${curve} 0 0 1 ${curve} ${-curve}H68`, 6));
-	}
-	if (what === "font" && (font === "sans" || font === "serif")) {
+	// A card with a heading and a button, in light mode on the left and in dark mode on the right.
+	const modes = [light, dark].map((colors) => colors.split(","));
+	if (what === "design" && /^\d{1,3}$/.test(radius) && modes.every((colors) => colors.length === 5 && colors.every((color) => /^#[0-9a-f]{6}$/i.test(color)))) {
 		const family = font === "serif" ? "Georgia, Times New Roman, serif" : "Arial, Helvetica, sans-serif";
-		return svg(540, 72, `<text x="4" y="50" fill="${grey}" font-family="${family}" font-size="40" font-weight="bold">Aa</text>`);
+		const cards = modes.map(([button, buttonText, card, text, border], index) => {
+			const left = 1 + index * 276;
+			return (
+				`<rect x="${left}" y="1" width="262" height="118" rx="${Math.min(Number(radius) * 2, 20)}" fill="${card}" stroke="${border}"/>` +
+				`<text x="${left + 20}" y="44" fill="${text}" font-family="${family}" font-size="22" font-weight="bold">Heading</text>` +
+				`<rect x="${left + 20}" y="62" width="100" height="36" rx="${Math.min(Number(radius), 18)}" fill="${button}"/>` +
+				`<text x="${left + 70}" y="85" fill="${buttonText}" font-family="${family}" font-size="14" font-weight="bold" text-anchor="middle">Button</text>`
+			);
+		});
+		return svg(540, 120, cards.join(""));
 	}
 	// Where the logo or icon would be: a dashed frame with the outline of a picture in it.
 	if (what === "empty" && (role === "logo" || role === "icon")) {
@@ -79,8 +81,14 @@ export const prerender = false;
 Astro.response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
 Astro.response.headers.set("Cache-Control", "private, no-store");
 
+/** The sign-up form as this site has it, or nothing when it has none. */
+const forms = import.meta.glob<{ default: (props: Record<string, unknown>) => any }>(["../broadcasts/SignUp.astro", "/src/broadcasts/SignUp.astro"], { eager: true });
+const SignUp = Object.values(forms)[0]?.default;
+
 // Phosphor icons, https://phosphoricons.com, MIT licence.
 const icons = {
+	email: "M224,48H32a8,8,0,0,0-8,8V192a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A8,8,0,0,0,224,48ZM203.43,64,128,133.15,52.57,64ZM216,192H40V74.19l82.59,75.71a8,8,0,0,0,10.82,0L216,74.19V192Z",
+	form: "M112,40a8,8,0,0,0-8,8V64H24A16,16,0,0,0,8,80v96a16,16,0,0,0,16,16h80v16a8,8,0,0,0,16,0V48A8,8,0,0,0,112,40ZM24,176V80h80v96ZM248,80v96a16,16,0,0,1-16,16H144a8,8,0,0,1,0-16h88V80H144a8,8,0,0,1,0-16h88A16,16,0,0,1,248,80ZM88,112a8,8,0,0,1-8,8H72v24a8,8,0,0,1-16,0V120H48a8,8,0,0,1,0-16H80A8,8,0,0,1,88,112Z",
 	desktop: "M208,40H48A24,24,0,0,0,24,64V176a24,24,0,0,0,24,24h72v16H96a8,8,0,0,0,0,16h64a8,8,0,0,0,0-16H136V200h72a24,24,0,0,0,24-24V64A24,24,0,0,0,208,40ZM48,56H208a8,8,0,0,1,8,8v80H40V64A8,8,0,0,1,48,56ZM208,184H48a8,8,0,0,1-8-8V160H216v16A8,8,0,0,1,208,184Z",
 	mobile: "M176,16H80A24,24,0,0,0,56,40V216a24,24,0,0,0,24,24h96a24,24,0,0,0,24-24V40A24,24,0,0,0,176,16ZM72,64H184V192H72Zm8-32h96a8,8,0,0,1,8,8v8H72V40A8,8,0,0,1,80,32Zm96,192H80a8,8,0,0,1-8-8v-8H184v8A8,8,0,0,1,176,224Z",
 	light: "M120,40V16a8,8,0,0,1,16,0V40a8,8,0,0,1-16,0Zm72,88a64,64,0,1,1-64-64A64.07,64.07,0,0,1,192,128Zm-16,0a48,48,0,1,0-48,48A48.05,48.05,0,0,0,176,128ZM58.34,69.66A8,8,0,0,0,69.66,58.34l-16-16A8,8,0,0,0,42.34,53.66Zm0,116.68-16,16a8,8,0,0,0,11.32,11.32l16-16a8,8,0,0,0-11.32-11.32ZM192,72a8,8,0,0,0,5.66-2.34l16-16a8,8,0,0,0-11.32-11.32l-16,16A8,8,0,0,0,192,72Zm5.66,114.34a8,8,0,0,0-11.32,11.32l16,16a8,8,0,0,0,11.32-11.32ZM48,128a8,8,0,0,0-8-8H16a8,8,0,0,0,0,16H40A8,8,0,0,0,48,128Zm80,80a8,8,0,0,0-8,8v24a8,8,0,0,0,16,0V216A8,8,0,0,0,128,208Zm112-88H216a8,8,0,0,0,0,16h24a8,8,0,0,0,0-16Z",
@@ -100,6 +108,7 @@ const favicon = `data:image/svg+xml,${encodeURIComponent(
 	`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect width="256" height="256" rx="56" fill="#9ae600"/><path fill="#192e03" transform="translate(38.4 38.4) scale(.7)" d="${broadcast}"/></svg>`,
 )}`;
 const views = [
+	{ label: "Preview", name: "what", options: [{ label: "Email", value: "email", icon: icons.email }, { label: "Sign-up form", value: "form", icon: icons.form }] },
 	{ label: "Screen", name: "screen", options: [{ label: "Desktop", value: "desktop", icon: icons.desktop }, { label: "Mobile", value: "mobile", icon: icons.mobile }] },
 	{ label: "Mode", name: "mode", options: [{ label: "Light", value: "light", icon: icons.light }, { label: "Dark", value: "dark", icon: icons.dark }] },
 ];
@@ -182,7 +191,7 @@ const views = [
 							views.map((view) => (
 								<div class="switch" role="group" aria-label={view.label} data-switch={view.name}>
 									{view.options.map((option) => (
-										<button type="button" value={option.value}>
+										<button type="button" value={option.value} title={option.label}>
 											<svg viewBox="0 0 256 256" aria-hidden="true">
 												<path d={option.icon} />
 											</svg>
@@ -215,8 +224,15 @@ const views = [
 			</main>
 			<form id="choices" aria-label="Appearance" hidden>
 				<div id="groups">
-					<div id="pictures"></div>
-					<div id="options"></div>
+					<section aria-labelledby="shared-title">
+						<h2 id="shared-title">Email and sign-up form</h2>
+						<div id="options"></div>
+					</section>
+					<section aria-labelledby="email-title">
+						<h2 id="email-title">Email only</h2>
+						<div id="pictures"></div>
+						<div id="email-options"></div>
+					</section>
 				</div>
 			</form>
 		</div>
@@ -253,6 +269,17 @@ const views = [
 			<p id="picker-status" role="status"></p>
 			<button type="button" id="picker-more" class="plain" hidden>Show more</button>
 		</dialog>
+
+		<!-- The sample page of the website. It is copied into the frame above with the styles of the site, and does nothing here. -->
+		<template id="website">
+			<div id="broadcasts-sample">
+				<h2>A page on your website</h2>
+				<p>This is the sign-up form as part of the text, the way it looks when an editor adds it to an entry.</p>
+				{SignUp && <SignUp layout="inline" heading="Get our emails" text="News and events, about once a month." />}
+				<p>This is the same form as a card, which stands out from the page around it.</p>
+				{SignUp && <SignUp layout="card" heading="Get our emails" text="News and events, about once a month." />}
+			</div>
+		</template>
 
 		<!--
 			The sample email: one of everything the editor offers, so a single preview shows how each part looks in an inbox. It opens
@@ -356,6 +383,12 @@ const views = [
 				id: string;
 				name: string;
 			}
+			/** The button and its text, then the background, text and border of the card, on a light and on a dark page. */
+			interface Look {
+				light: string[];
+				dark: string[];
+				radius: string;
+			}
 			interface Preview {
 				problem?: string;
 				title: string;
@@ -365,6 +398,8 @@ const views = [
 				/** The logo of a sender whose domain is set up to show one in inboxes. */
 				senderLogo?: string;
 				html: string;
+				/** How the sign-up form looks with these choices. An editor does not get it. */
+				form?: Look;
 				/** `value` is what the email shows, and `saved` is what real emails use. */
 				choices?: { name: string; label: string; value: string; saved: string; options: Option[] }[];
 				images?: Picture[];
@@ -383,7 +418,12 @@ const views = [
 				logo: { label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither." },
 				icon: { label: "Icon", help: "In the footer of your emails, as a small sign-off. Without a logo, it is at the top instead. A square picture works best." },
 			};
-			const WIDTHS = { desktop: 720, mobile: 390 };
+			/** What the choices do not change on the sign-up form, and why. */
+			const HELP: Record<string, string> = {
+				base: "On the form, only the card uses it.",
+				font: "The form has the fonts of your website.",
+			};
+			const WIDTHS = { email: { desktop: 720, mobile: 390 }, form: { desktop: 960, mobile: 390 } };
 			const find = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 			const stage = find("stage");
 			const message = find("message");
@@ -394,6 +434,7 @@ const views = [
 
 			const device = matchMedia("(prefers-color-scheme: dark)");
 			const view = {
+				what: "email" as "email" | "form",
 				screen: "desktop" as "desktop" | "mobile",
 				mode: (device.matches ? "dark" : "light") as "light" | "dark",
 			};
@@ -401,9 +442,12 @@ const views = [
 			let request: AbortController | undefined;
 			const resized = new ResizeObserver(() => fit());
 
-			/** Gives the email the width of the chosen screen, all of its height, and shrinks it when the window is narrower. */
+			/** Only the design has a form to show. */
+			const showsForm = () => view.what === "form" && Boolean(preview?.form);
+
+			/** Gives the email or the form the width of the chosen screen, all of its height, and shrinks it when the window is narrower. */
 			function fit() {
-				const width = WIDTHS[view.screen];
+				const width = WIDTHS[showsForm() ? "form" : "email"][view.screen];
 				// The border of the message stands outside the email.
 				const scale = Math.min(1, (stage.clientWidth - 2) / width);
 				iframe.style.width = `${width}px`;
@@ -425,16 +469,180 @@ const views = [
 				return `${head}<base target="_blank">${html.slice(headEnd)}`;
 			}
 
+			/** The sample page of the website, once it is made, and whether it has the look of the site. */
+			let website = "";
+			let isStyled = false;
+
+			/** The styles of the sign-up form, which Astro adds to this page. It marks them, and the parts of the form, with a name. */
+			function formStyles(): string {
+				const element = find<HTMLTemplateElement>("website").content.querySelector("broadcasts-sign-up");
+				const mark = [...(element?.getAttributeNames() ?? []), ...(element?.classList ?? [])].find((name) => /^(data-astro-cid|astro)-/.test(name));
+				if (!mark) return "";
+				return [...document.styleSheets]
+					.flatMap((sheet) => {
+						try {
+							return [...sheet.cssRules];
+						} catch {
+							// Of another site.
+							return [];
+						}
+					})
+					.map((rule) => rule.cssText)
+					.filter((text) => text.includes(mark))
+					.join("\n");
+			}
+
+			/** The layout of the site is not wanted here, only how it draws text. Moving colours would be read halfway. */
+			const SAMPLE_STYLES = `
+				html, body { display: block !important; position: static !important; width: auto !important; min-width: 0 !important; max-width: none !important; height: auto !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; overflow: visible !important; opacity: 1 !important; visibility: visible !important; transform: none !important; }
+				html::before, html::after, body::before, body::after { display: none !important; }
+				*, *::before, *::after { transition: none !important; animation: none !important; }
+				#broadcasts-sample { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; box-sizing: border-box; max-width: 860px; margin: 0 auto; padding: clamp(24px, 6vw, 56px) 20px; }
+				#broadcasts-sample > * { margin: 0 !important; }
+				#broadcasts-sample > h2 { font-size: 1.75em; line-height: 1.25; }
+			`;
+
+			/**
+			 * Makes a page with the form in the text and as a card, and the fonts and colours of the home page. It has nothing else of
+			 * that page, and its scripts do not run.
+			 */
+			async function makeWebsite() {
+				let page = document.implementation.createHTMLDocument();
+				let styles: Element[] = [];
+				try {
+					const response = await fetch("/");
+					if (!response.ok || !response.headers.get("Content-Type")?.startsWith("text/html")) throw new Error(`The home page answered ${response.status}`);
+					page = new DOMParser().parseFromString(await response.text(), "text/html");
+					styles = [...page.querySelectorAll("style, link[rel~=stylesheet]:not([disabled])")].filter((style) => !style.closest("noscript"));
+					for (const link of styles) {
+						if (!(link instanceof HTMLLinkElement)) continue;
+						link.href = new URL(link.getAttribute("href") ?? "", response.url).href;
+						// Some sites only turn a stylesheet on once it has loaded, with a script.
+						if (link.hasAttribute("onload")) link.media = "all";
+					}
+				} catch (error) {
+					console.warn(error);
+				}
+				isStyled = styles.length > 0;
+				const added = [isStyled ? "" : "body { font: 16px/1.6 system-ui, sans-serif; } html { color-scheme: light dark; }", formStyles(), SAMPLE_STYLES].map((text) =>
+					Object.assign(page.createElement("style"), { textContent: text }),
+				);
+				page.head.replaceChildren(...styles, ...added);
+				page.body.replaceChildren(page.importNode(find<HTMLTemplateElement>("website").content, true));
+				for (const script of page.querySelectorAll("script")) script.remove();
+				website = `<!doctype html>${page.documentElement.outerHTML}`;
+			}
+			let making: Promise<void> | undefined;
+
+			/** What each media rule said before it was changed below. */
+			const saidBefore = new WeakMap<MediaList, string>();
+
+			/**
+			 * Puts the sample page in light or dark mode, in the ways that sites usually do it: by the reader's device, by a class such
+			 * as `dark`, or by an attribute such as `data-theme="dark"`.
+			 */
+			function setMode(page: Document, mode: "light" | "dark") {
+				const root = page.documentElement;
+				const attributes = new Set<string>();
+				const classes = new Set<string>();
+				const inMedia = (media: MediaList | undefined) => {
+					if (!media) return;
+					const before = saidBefore.get(media) ?? media.mediaText;
+					if (!before.includes("prefers-color-scheme")) return;
+					saidBefore.set(media, before);
+					media.mediaText = before.replace(/\(\s*prefers-color-scheme\s*:\s*(\w+)\s*\)/g, (_, wanted) => (wanted === mode ? "(min-width: 0px)" : "(max-width: 0px)"));
+				};
+				const visit = (sheet: { cssRules: CSSRuleList }) => {
+					let rules: CSSRuleList;
+					try {
+						rules = sheet.cssRules;
+					} catch {
+						// Of another site, such as one with fonts.
+						return;
+					}
+					for (const rule of rules as Iterable<CSSRule & { media?: MediaList; selectorText?: string; styleSheet?: CSSStyleSheet; cssRules?: CSSRuleList }>) {
+						inMedia(rule.media);
+						for (const [, name] of rule.selectorText?.matchAll(/\[(data-[\w-]+)[~^*|]?=["']?(?:dark|light)["']?\]/g) ?? []) attributes.add(name);
+						for (const [, name] of rule.selectorText?.matchAll(/\.(dark|light)(?![\w\\-])/g) ?? []) classes.add(name);
+						if (rule.styleSheet) visit(rule.styleSheet);
+						if (rule.cssRules) visit(rule as { cssRules: CSSRuleList });
+					}
+				};
+				for (const sheet of page.styleSheets) {
+					inMedia(sheet.media);
+					visit(sheet);
+				}
+				for (const element of [root, page.body]) {
+					for (const name of classes) element.classList.toggle(name, name === mode);
+					for (const name of attributes) if (element === root || element.hasAttribute(name)) element.setAttribute(name, mode);
+				}
+				// A site that says it does both leaves the choice to the browser.
+				root.style.removeProperty("color-scheme");
+				const scheme = page.defaultView!.getComputedStyle(root).colorScheme;
+				if (scheme.includes("light") && scheme.includes("dark")) root.style.setProperty("color-scheme", mode, "important");
+			}
+
+			/** Whether a colour is closer to white than to black, however it is written. The form has the same. */
+			function isBright(color: string): boolean {
+				const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+				context.fillStyle = color;
+				context.fillRect(0, 0, 1, 1);
+				const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+				return red * 0.299 + green * 0.587 + blue * 0.114 > 140;
+			}
+
+			/** Gives the forms on the sample page the design that is being tried out, the way the form does it on the site. */
+			function paint() {
+				const page = iframe.contentDocument;
+				const elements = page?.querySelectorAll<HTMLElement>("broadcasts-sign-up");
+				if (!page?.defaultView || !elements?.length || !preview?.form || !showsForm()) return;
+				setMode(page, view.mode);
+				let isDark = false;
+				let isOwn = false;
+				for (const element of elements) {
+					const style = page.defaultView.getComputedStyle(element);
+					const has = (name: string) => style.getPropertyValue(`--broadcasts-${name}`).trim() !== "";
+					isDark = isBright(style.color);
+					isOwn = ["button", "button-text", "radius", "card", "card-text"].some(has);
+					const [button, buttonText, card, text, line] = preview.form[isDark ? "dark" : "light"];
+					const values = { "--radius": preview.form.radius, "--button": button, "--button-text": buttonText, "--card": card, "--card-text": text, "--card-line": line };
+					for (const [name, value] of Object.entries(values)) element.style.setProperty(name, name.startsWith("--card") && has("card") ? "" : value);
+					element.toggleAttribute("data-heading-font", has("heading-font"));
+					element.dataset.state = "open";
+				}
+				const missing = isDark ? "light" : "dark";
+				find("note").textContent = [
+					isStyled ? "The form has the fonts of your website, and cannot be used here." : "The look of your website could not be loaded, so this is a plain page. The form cannot be used here.",
+					isDark === (view.mode === "dark") ? "" : `Your website seems to have no ${missing} mode, so this stays the same.`,
+					isOwn ? "The CSS of your website sets part of how the form looks, so that does not follow your choices." : "",
+				]
+					.filter(Boolean)
+					.join(" ");
+				fit();
+			}
+
 			function draw() {
 				for (const button of switches) {
-					const name = button.parentElement?.dataset.switch as "screen" | "mode";
+					const name = button.parentElement?.dataset.switch as "what" | "screen" | "mode";
 					button.setAttribute("aria-pressed", String(view[name] === button.value));
 				}
 				message.dataset.screen = view.screen;
 				message.style.colorScheme = view.mode;
 				if (!preview) return;
-				const html = inMode(preview.html, view.mode);
+				document.querySelector<HTMLElement>('[data-switch="what"]')!.hidden = !preview.form;
+				const onForm = showsForm();
+				const hasForm = find<HTMLTemplateElement>("website").content.querySelector("broadcasts-sign-up") !== null;
+				message.hidden = onForm && !hasForm;
+				if (!onForm) find("note").textContent = `${preview.note} Links do not open here.`.trim();
+				else if (!hasForm) find("note").textContent = "Your site does not have the sign-up form yet. The guide in the Sign-up tab of Broadcasts says how to add it.";
+				drawSend(preview.sendTo);
+				if (onForm && !hasForm) return;
+				// The page is made once, and the choices then only change the colours on it.
+				if (onForm && !website) return void (making ??= makeWebsite().then(draw));
+				const html = onForm ? website : inMode(preview.html, view.mode);
+				iframe.title = onForm ? "Sign-up form" : "Email";
 				if (iframe.srcdoc !== html) iframe.srcdoc = html;
+				else paint();
 				fit();
 			}
 
@@ -487,9 +695,8 @@ const views = [
 			/** An entry is shown the way it arrives in an inbox. The brand is not a real email, so it has no subject or sender. */
 			function drawWords(answer: Preview) {
 				const brand = Boolean(answer.choices);
-				document.title = `${brand ? "Email appearance" : answer.title} · Broadcasts`;
-				find("title").textContent = brand ? "Email appearance" : "Email preview";
-				find("note").textContent = answer.note;
+				document.title = `${brand ? "Appearance" : answer.title} · Broadcasts`;
+				find("title").textContent = brand ? "Appearance" : "Email preview";
 				find("envelope").hidden = brand;
 				find("subject").textContent = answer.title;
 				find("from").textContent = answer.from ?? "";
@@ -884,10 +1091,9 @@ const views = [
 
 			/** The choices the plugin offers. Picking one loads the email again with that choice in the address. */
 			function drawChoices(choices: NonNullable<Preview["choices"]>) {
-				const list = find("options");
 				form.hidden = choices.length === 0;
-				if (list.childElementCount > 0) {
-					for (const input of list.querySelectorAll("input")) {
+				if (find("options").childElementCount > 0) {
+					for (const input of form.querySelectorAll<HTMLInputElement>(".options input")) {
 						input.checked = choices.some((choice) => choice.name === input.name && choice.value === input.value);
 					}
 					return;
@@ -911,8 +1117,11 @@ const views = [
 						label.append(input, sample(option) ?? "", name);
 						options.append(label);
 					}
-					group.append(legend, options);
-					list.append(group);
+					group.append(legend);
+					if (HELP[choice.name]) group.append(Object.assign(document.createElement("p"), { className: "help", textContent: HELP[choice.name] }));
+					group.append(options);
+					// The form has the fonts of the website, so this one is for emails.
+					find(choice.name === "font" ? "email-options" : "options").append(group);
 					// On a phone each group is one row, and the current choice can be far along it.
 					options.scrollLeft = (options.querySelector<HTMLElement>("label:has(:checked)")?.offsetLeft ?? 0) - 40;
 				}
@@ -987,7 +1196,7 @@ const views = [
 				find("groups").inert = saving = false;
 				drawSave();
 				if (problem) toast("save-button", "Not saved.", problem, "problem");
-				else toast("save-button", "Latest changes saved.", "New emails use them. Broadcasts that are already scheduled keep the look they had.", "done");
+				else toast("save-button", "Latest changes saved.", "New emails use them, and so does the sign-up form within a minute. Broadcasts that are already scheduled keep the look they had.", "done");
 			}
 
 			let sending = false;
@@ -1014,7 +1223,8 @@ const views = [
 				// The reader's own time, by the 24-hour clock. The time comes first, as it is what finds the email.
 				const when = lastSent ? new Date(lastSent) : undefined;
 				const time = when?.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
-				button.hidden = !address;
+				// The form is not something to email.
+				button.hidden = !address || showsForm();
 				button.title = when ? `${to}. Last sent ${time}, ${when.toLocaleDateString(undefined, { dateStyle: "medium" })}.` : to;
 				// It keeps its width while it says something shorter.
 				button.style.minWidth = sending || wait ? `${button.offsetWidth}px` : "";
@@ -1146,11 +1356,12 @@ const views = [
 			iframe.addEventListener("load", () => {
 				const email = iframe.contentDocument;
 				if (!email?.body) return;
-				for (const link of email.links) link.tabIndex = -1;
+				for (const part of email.querySelectorAll<HTMLElement>("a, button, input")) part.tabIndex = -1;
 				// Follows the email as its pictures load.
 				resized.disconnect();
 				resized.observe(stage);
 				resized.observe(email.body);
+				paint();
 				fit();
 			});
 			for (const button of switches) {
@@ -1447,6 +1658,19 @@ const views = [
 				background: none;
 				color: var(--muted);
 			}
+			#stage {
+				container-type: inline-size;
+			}
+			/* With three switches side by side, the last two only have room for their icons. */
+			@container (max-width: 620px) {
+				[data-switch="what"]:not([hidden]) ~ .switch span {
+					position: absolute;
+					width: 1px;
+					height: 1px;
+					overflow: hidden;
+					clip-path: inset(50%);
+				}
+			}
 			.switch button:hover {
 				color: var(--text);
 			}
@@ -1625,11 +1849,20 @@ const views = [
 				background: var(--surface);
 			}
 			#groups,
+			#groups section,
 			#pictures,
 			#options {
 				display: grid;
 				align-content: start;
 				gap: 24px;
+			}
+			#groups section + section {
+				padding-top: 20px;
+				border-top: 1px solid var(--line);
+			}
+			#groups h2 {
+				color: var(--muted);
+				font-size: 13px;
 			}
 			#groups {
 				flex: 1;
@@ -1876,9 +2109,13 @@ const views = [
 					border-width: 0 0 1px;
 				}
 				#groups,
+				#groups section,
 				#pictures,
 				#options {
 					gap: 12px;
+				}
+				#groups h2 {
+					padding: 0 20px;
 				}
 				#groups {
 					padding: 14px 0;

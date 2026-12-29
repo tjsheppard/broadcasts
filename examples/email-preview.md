@@ -1,8 +1,16 @@
 # The email preview page
 
-This is a page of your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
+This is a page of your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email and the sign-up form look: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
 Without the page, emails still go out, but there are no previews and the look cannot be changed. To add or update it, follow [Finish setting up Broadcasts on your site](README.md), which also adds the sign-up form.
+
+## The sign-up form
+
+Administrators can switch the page from **Email** to **Sign-up form**. It then shows the [form](sign-up/README.md) in the text and as a card, with the choices that are not saved yet. It also works before sign-up is set up, but the form cannot be used there.
+
+To show the fonts and colours of your website, the page takes the styles of your home page, and nothing else of it. **Light** and **Dark** work when your site follows the reader's device, or uses a class or attribute such as `dark` or `data-theme="dark"`. The page says so when it finds no dark mode, or cannot load your home page. A site that styles its text in another place, such as only inside its articles, can look a little different there.
+
+The page looks for the form in `src/broadcasts/SignUp.astro`. If you keep it somewhere else, the page says that your site does not have it.
 
 ## Where it opens
 
@@ -83,4 +91,4 @@ A photo can be many times larger than an email needs. EmDash can make a smaller 
 
 - **Page not found.** The site has not been deployed since the file was added, or the address in **Appearance** does not match the name of the file. If your site adds a language to every address, enter the path with the language.
 - **"Sign in to EmDash", although you are signed in.** The page has to be on the same address as the admin. If your admin has an address of its own, the page must be available there too.
-- **The email has no styling, or no email appears.** Your site may send a strict content security policy. The preview needs inline styles, and pictures from the addresses your emails use. Relax the policy for this page only.
+- **The email or form has no styling, or no email appears.** Your site may send a strict content security policy. The preview needs inline styles, and pictures from the addresses your emails use. Relax the policy for this page only.

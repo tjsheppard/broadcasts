@@ -2,7 +2,7 @@
 
 Broadcasts works from the EmDash admin, but a plugin cannot add pages or blocks to your site by itself. So there is one step left after you install it, which adds two things to your own site:
 
-- **The email preview page**, where editors see an entry as an email, and administrators choose the logo, colours, font and corners of every email. [More about it](email-preview.md)
+- **The email preview page**, where editors see an entry as an email, and administrators choose the logo, colours, font and corners of every email and of the sign-up form. [More about it](email-preview.md)
 - **The sign-up form**, which lets visitors sign up for your emails. It stays hidden until you set it up in the **Sign-up** tab, so it does no harm if you do not want it yet. [More about it](sign-up/README.md)
 
 There is no package to install, and nothing is hosted anywhere else. This guide is for Broadcasts 0.29.0 or later.
@@ -57,6 +57,7 @@ There is one version number, the one of the plugin. These versions changed the f
 | 0.27.0 | The first preview page for Broadcasts |
 | 0.29.0 | The preview page holds the sample email, and draws the pictures of your design in **Appearance**. The sign-up form is new |
 | 0.30.0 | The preview page tells Broadcasts the tagline of your site, for the footer of your emails, and whether the sign-up form is there. The block of that form is now called **Email sign-up**, and the preview of a draft says when visitors do not see it yet |
+| 0.31.0 | Administrators can switch the preview page to the sign-up form while they choose the design. The card of that form has the base colour from **Appearance**, and `--broadcasts-heading-font` and `--broadcasts-card-text` are new |
 
 ## For AI assistants
 

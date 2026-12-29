@@ -5,8 +5,9 @@
 // Guide: https://github.com/tjsheppard/broadcasts/blob/main/examples/sign-up/README.md
 //
 // In a page of your own: <SignUp layout="card" heading="Get our emails" text="About once a month." />
-// It takes the font and colours of the page. To change its own, set any of these in your CSS:
-// --broadcasts-button, --broadcasts-button-text, --broadcasts-radius, --broadcasts-card.
+// It takes the fonts of the page. The button and the card have the design from Appearance. To change them, set any of these in
+// your CSS: --broadcasts-heading-font, --broadcasts-button, --broadcasts-button-text, --broadcasts-radius, --broadcasts-card,
+// --broadcasts-card-text.
 
 // The plugin as the registry installs it. It is the part after /plugins/ in the address of the Broadcasts page.
 const PLUGIN = "r_sdkyw4qnairw5doc";
@@ -101,9 +102,9 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 		lists: Array<{ value: string; label: string }>;
 		siteKey: string;
 		privacyUrl: string;
-		/** The background and the text of the button, on a light and on a dark page. */
-		light: [string, string];
-		dark: [string, string];
+		/** The button and its text, then the background, text and border of the card, on a light and on a dark page. */
+		light: string[];
+		dark: string[];
 		radius: string;
 	}
 	interface Turnstile {
@@ -191,6 +192,8 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 			});
 			this.#part("form").addEventListener("focusin", () => void this.#prepare().catch(() => undefined));
 			this.#part("confirm-button").addEventListener("click", () => void this.#confirm());
+			// Without one, a heading keeps the font that the site gives its headings.
+			this.toggleAttribute("data-heading-font", this.#has("--broadcasts-heading-font"));
 			window.addEventListener("hashchange", () => this.#readLink(), { signal });
 			this.#readLink();
 			try {
@@ -241,15 +244,24 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 			this.#color();
 		}
 
+		/** Whether the CSS of the site sets this. */
+		#has(variable: string) {
+			return getComputedStyle(this).getPropertyValue(variable).trim() !== "";
+		}
 		/** The page decides whether it is light or dark, not the reader's device, so this looks at the colour of its text. */
 		get #isDark() {
 			return isBright(getComputedStyle(this).color);
 		}
 		#color() {
 			if (!this.#setup) return;
-			const [background, text] = this.#isDark ? this.#setup.dark : this.#setup.light;
-			this.style.setProperty("--button", background);
-			this.style.setProperty("--button-text", text);
+			const [button, buttonText, card, cardText, cardLine] = this.#isDark ? this.#setup.dark : this.#setup.light;
+			this.style.setProperty("--button", button);
+			this.style.setProperty("--button-text", buttonText);
+			// The colours of the card belong together. On a background of the site's own, the text stays that of the page.
+			const own = this.#has("--broadcasts-card");
+			for (const [name, value] of Object.entries({ "--card": card, "--card-text": cardText, "--card-line": cardLine })) {
+				this.style.setProperty(name, own ? "" : (value ?? ""));
+			}
 		}
 
 		/** Has Turnstile look at the visitor. Most people see nothing of it. */
@@ -346,6 +358,9 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 			this.dataset.state = "confirm";
 			this.#say("");
 			const intro = this.querySelector<HTMLElement>('[data-part="intro"]');
+			// This title is not an h2, so it takes the font from the one that it replaces.
+			const heading = intro?.querySelector("h2");
+			if (heading) this.#part("confirm-title").style.fontFamily = getComputedStyle(heading).fontFamily;
 			if (intro) intro.hidden = true;
 			this.#part("form").hidden = true;
 			this.#part("confirm").hidden = false;
@@ -413,9 +428,15 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 		gap: 1.25rem 3rem;
 		box-sizing: border-box;
 		padding: clamp(1.25rem, 5cqi, 2.5rem);
-		border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+		border: 1px solid var(--card-line, color-mix(in srgb, currentColor 16%, transparent));
 		border-radius: min(var(--broadcasts-radius, var(--radius, 8px)) * 2, 1.25rem);
-		background: var(--broadcasts-card, color-mix(in srgb, currentColor 5%, transparent));
+		background: var(--broadcasts-card, var(--card, color-mix(in srgb, currentColor 5%, transparent)));
+		color: var(--broadcasts-card-text, var(--card-text, inherit));
+	}
+	/* The text of the site is made for its own background, and not for that of the card. */
+	[data-layout="card"] fieldset :global(label),
+	[data-layout="card"] [data-part="box"] :is(h2, p, legend, label, a) {
+		color: inherit;
 	}
 	@container (min-width: 44rem) {
 		[data-layout="card"] [data-part="box"]:has([data-part="intro"]:not([hidden])) {
@@ -444,6 +465,9 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 		font-weight: 700;
 		line-height: 1.25;
 		text-wrap: balance;
+	}
+	[data-heading-font] :is(h2, [role="heading"]) {
+		font-family: var(--broadcasts-heading-font);
 	}
 	[role="heading"]:focus,
 	[data-part="status"]:focus {

@@ -1,7 +1,7 @@
 import type { Block, BlockResponse } from "@emdash-cms/blocks";
 import type { StorageCollection } from "emdash";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
-import { content, frugal, schema } from "./ctx.js";
+import { content, frugal, saveAll, schema } from "./ctx.js";
 import { FIELD_ROLES, loadEntry, OPTIONAL_ROLES, ROLE_LABELS, toEntry } from "./fields.js";
 import { fail, isEmail, ok, readInput, str, type Toast } from "./forms.js";
 import { DASHBOARD_PAGE, dashboardCard } from "./dashboard.js";
@@ -275,12 +275,14 @@ async function saveSender(ctx: PluginContext, values: Record<string, unknown>): 
     const problem = senderProblem(from, replyTo);
     if (problem) return fail(problem);
     if (footerTooLong(values.footer_text)) return fail(TOO_LONG);
-    await ctx.settings.set("name", str(values.sender_name, 100));
-    await ctx.settings.set("tagline", str(values.tagline, 200));
-    await ctx.settings.set("fromAddress", from);
-    await ctx.settings.set("replyTo", replyTo);
-    await ctx.settings.set("senderAddress", str(values.sender_address, 500));
-    await ctx.settings.set("footerText", str(values.footer_text, FOOTER_LENGTH));
+    await saveAll(ctx, {
+        name: str(values.sender_name, 100),
+        tagline: str(values.tagline, 200),
+        fromAddress: from,
+        replyTo,
+        senderAddress: str(values.sender_address, 500),
+        footerText: str(values.footer_text, FOOTER_LENGTH),
+    });
     return ok("Sender saved.");
 }
 
@@ -355,8 +357,7 @@ async function saveSignUp(ctx: PluginContext, values: Record<string, unknown>): 
     const settings = await loadSettings(ctx);
     // The form has no collections when none is ready.
     const chosen = Array.isArray(values.sign_up_collections) ? values.sign_up_collections : [];
-    await ctx.settings.set("signUpCollections", settings.enabledCollections.filter((slug) => chosen.includes(slug) && canOffer(settings, slug)));
-    await ctx.settings.set("privacyUrl", privacyUrl);
+    await saveAll(ctx, { signUpCollections: settings.enabledCollections.filter((slug) => chosen.includes(slug) && canOffer(settings, slug)), privacyUrl });
     return ok("Sign-up saved.");
 }
 
@@ -367,8 +368,7 @@ async function saveTurnstile(ctx: PluginContext, values: Record<string, unknown>
     if (siteKey && !/^[\w-]+$/.test(siteKey)) return fail("That is not a Turnstile site key.");
     if (secret && secret === siteKey) return fail("These are the same key. The secret key is the other one.");
     if (secret && !(await isTurnstileSecret(ctx, secret))) return fail("Cloudflare does not know this secret key. Copy it again.");
-    await ctx.settings.set("turnstileSiteKey", siteKey);
-    if (secret) await ctx.settings.set("turnstileSecret", secret);
+    await saveAll(ctx, { turnstileSiteKey: siteKey, ...(secret ? { turnstileSecret: secret } : {}) });
     return ok("Turnstile keys saved.");
 }
 

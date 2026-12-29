@@ -2,7 +2,7 @@ import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { frugal, http, schema } from "./ctx.js";
 import { sha256 } from "./fields.js";
 import { isEmail, str } from "./forms.js";
-import { resolveTheme } from "./palette.js";
+import { formLook, resolveTheme } from "./palette.js";
 import { describeError } from "./providers/provider.js";
 import { renderOwn } from "./sample.js";
 import { clientFor, effectiveSiteUrl, isSitePath, loadAudience, loadSettings, senderFor } from "./settings.js";
@@ -44,15 +44,11 @@ export async function handleSignUpForm(_: SandboxedRouteContext, rawCtx: PluginC
     const [settings, secret] = await Promise.all([loadSettings(ctx), secretOf(ctx)]);
     if (!settings.apiKey || missingForSignUp(ctx, settings, secret).length > 0) return { lists: [] };
     const lists = await choices(ctx, settings);
-    const { accent, onAccent, dark, radius } = resolveTheme(settings.baseColor, settings.accentColor, settings.font, settings.radius);
     return {
         lists: lists.map(({ value, label }) => ({ value, label })),
         siteKey: settings.turnstileSiteKey,
         privacyUrl: settings.privacyUrl,
-        /** The background and the text of the button, on a light and on a dark page. */
-        light: [accent, onAccent],
-        dark: [dark.accent, dark.onAccent],
-        radius: radius.button,
+        ...formLook(resolveTheme(settings.baseColor, settings.accentColor, settings.font, settings.radius)),
     };
 }
 

@@ -121,6 +121,19 @@ export function contrast(a: string, b: string): number {
     return (light + 0.05) / (dark + 0.05);
 }
 
+/** What the sign-up form on the website takes from the design. A copy of the form may be older than the plugin, so only ever add to this. */
+export interface FormLook {
+    /** The button and its text, then the background, text and border of the card, on a light and on a dark page. */
+    light: string[];
+    dark: string[];
+    radius: string;
+}
+export const formLook = ({ accent, onAccent, shade, text, rule, dark, radius }: Theme): FormLook => ({
+    light: [accent, onAccent, shade, text, rule],
+    dark: [dark.accent, dark.onAccent, dark.card, dark.text, dark.rule],
+    radius: radius.button,
+});
+
 /** Unknown names fall back to the defaults. */
 export function resolveTheme(base?: string, accent?: string, font?: string, radius?: string): Theme {
     const s = BASES[isBaseColor(base) ? base : DEFAULT_BASE] as string[];

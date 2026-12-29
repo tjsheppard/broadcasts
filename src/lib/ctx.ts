@@ -20,6 +20,11 @@ export function http(ctx: PluginContext): NonNullable<PluginContext["http"]> {
     return ctx.http;
 }
 
+/** Saves one after the other. Writing out each call adds up, as EmDash takes a plugin of 128 KB at most. */
+export async function saveAll({ settings }: PluginContext, values: Record<string, unknown>): Promise<void> {
+    for (const [key, value] of Object.entries(values)) await settings.set(key, value);
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**

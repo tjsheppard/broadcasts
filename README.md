@@ -53,7 +53,7 @@ The same goes for updating, turning off and removing any plugin, so deploy after
      page** adds a link to the entry at the top and the end of its email. Turn it off for a collection whose entries
      only go out as email. A collection that is not **Routable** in EmDash never links to its entries, so it has no such
      switch. Each collection can also have footer text of its own, which goes above the text for every email.
-   - **Appearance**: shows how your emails look now, with your logo, icon, colours, font and corners, and opens the [page of your own site](#appearance-and-email-preview)
+   - **Appearance**: shows how your emails and sign-up form look now, with your logo, icon, colours, font and corners, and opens the [page of your own site](#appearance-and-email-preview)
      where you change it.
    - **Sign-up**: what visitors can sign up for on your site, and the keys that keep bots out of the [sign-up form](#sign-up-form).
    - **Advanced**: sets where emails load your logo and icon from, and [clears the broadcasts or resets the settings](#starting-again).
@@ -96,20 +96,22 @@ How your emails look is set on [a page of your own site](examples/email-preview.
 show an HTML page. The [last step of the setup](#finish-setting-up-your-site) adds it. Without the page, emails still go out,
 in the default look.
 
-Administrators open the page with **Open appearance**. Next to a sample email with one of every supported block, they set:
+Administrators open the page with **Open appearance**. They switch between a sample email with one of every supported block, and
+the [sign-up form](#sign-up-form) in the text and as a card, with the fonts and colours of your website. Next to it they set:
 
 - a logo and an icon from the media library (PNG, JPG or WebP, in any size). Emails load a small copy, so
   deleting the original does not break them. The logo is at the top of the email and the icon in the footer. Without a
   logo the icon is at the top instead, and without either the site name is.
-- a base colour for backgrounds, text and borders (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or Taupe; default Zinc)
-- an accent colour for buttons and the lines under links (Tailwind Red through Slate; default Blue)
-- a sans-serif or serif font (default sans-serif)
-- a corner radius for buttons, boxes, images and tables (None, Small, Medium, or Large with pill-shaped buttons; default Small)
+- a base colour for backgrounds, text and borders, also those of the card (Tailwind Neutral, Stone, Zinc, Mauve, Olive, Mist or
+  Taupe; default Zinc)
+- an accent colour for buttons, also that of the form, and the lines under links (Tailwind Red through Slate; default Blue)
+- a sans-serif or serif font for emails (default sans-serif). The form has the fonts of your website
+- a corner radius for buttons, boxes, images, tables and the form (None, Small, Medium, or Large with pill-shaped buttons; default Small)
 
 Where emails load those copies from is set in the **Advanced** tab: your media library (the default), where they are
 in a **Broadcasts** folder, or this plugin. See [before you remove the plugin](#before-you-remove-the-plugin).
 
-Editors use the same page to see an entry as an email in one click. Both can switch between desktop and mobile, and light
+Editors use the same page to see an entry as an email in one click, and see only that. Both can switch between desktop and mobile, and light
 and dark mode. A button sends what is on the page to the address of your own EmDash account, and to no other. The sample's
 placeholder pictures load from placehold.co.
 
@@ -124,8 +126,8 @@ which stays hidden until you want it. In the **Sign-up** tab, choose what people
 [guide](examples/sign-up/README.md) has the details.
 
 Editors then add an **Email sign-up** block to an entry, in the text or as a card, and you can put the same form in any
-page of your site. It takes the font and colours of the page, and the button follows your **Appearance**. Emails leave the
-block out.
+page of your site. It has the fonts of your website. In the text it also has the colours of the page, and as a card it has
+your base colour. The button and the corners follow your **Appearance** in both. Emails leave the block out.
 
 - Someone who signs up gets an email with a link that works for 7 days. They join the default segment and topic of the
   collection only when they press **Confirm subscription** on your site, so nobody can sign up someone else.

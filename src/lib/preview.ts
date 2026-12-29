@@ -2,10 +2,10 @@ import { pluginResponse, type PluginResponse } from "emdash/plugin";
 import type { Block } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { domainChecks, domainOf } from "./bimi.js";
-import { frugal } from "./ctx.js";
+import { frugal, saveAll } from "./ctx.js";
 import { loadEntry } from "./fields.js";
 import { sendTestEmail, str } from "./forms.js";
-import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, formLook, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme, type FormLook } from "./palette.js";
 import { copyUrl, keepEarlier } from "./pictures.js";
 import { prepare } from "./prepare.js";
 import { isOlder, PAGE_PATH, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
@@ -61,6 +61,8 @@ interface Email {
     html: string;
     choices?: Choice[];
     images?: Picture[];
+    /** How the sign-up form looks with these choices. */
+    form?: FormLook;
     /** Whether the page has to add the copies to the media library. Only administrators get it. */
     library?: boolean;
     /** The reader's own address, which is the only one the page can send this email to. */
@@ -249,7 +251,7 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
         preview: {
             title: subject || "No subject",
             description: preheader,
-            note: `This is the ${entry.status === "published" ? "published" : "last saved"} version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.`,
+            note: `This is the ${entry.status === "published" ? "published" : "last saved"} version. Email apps can differ, so send a test before the broadcast goes out.`,
             from: sender.from,
             html: render.html,
         },
@@ -262,10 +264,10 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
 /** Says why the approved email is shown instead of the entry as it is now, or null when it should not be. */
 function approvedNote(record: BroadcastRecord, retry: boolean): string | null {
     if (record.status === "approved" || record.status === "sending") {
-        return "This is the email as it was reviewed, and as it will be sent. Links do not open here.";
+        return "This is the email as it was reviewed, and as it will be sent.";
     }
     if (retry) {
-        return "This is the email as it was reviewed. Retrying the broadcast sends this version. Links do not open here.";
+        return "This is the email as it was reviewed. Retrying the broadcast sends this version.";
     }
     return null;
 }
@@ -315,13 +317,14 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
     const preview: Email = {
         title: ctx.site.name || "Your brand",
         description: "A sample email",
-        note: "Links do not open here.",
+        note: "",
         html: render.html,
         images: [
             { name: "logo", value: logoUrl, saved: settings.logoUrl, ...copies(logoUrl) },
             { name: "icon", value: iconUrl, saved: settings.iconUrl, ...copies(iconUrl) },
         ],
         library: settings.pictureHome === "library",
+        form: formLook(resolveTheme(baseColor, accentColor, font, radius)),
         choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
     };
     return { preview, subject: "A sample email", render };
@@ -335,16 +338,10 @@ export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: P
         return { problem: "One of these choices is no longer on the list. Reload the page and choose again." };
     }
     const ctx = frugal(rawCtx);
-    const { settings } = ctx;
     const saved = await loadSettings(ctx);
     const logoUrl = pickedImage(logo, saved.logoUrl);
     const iconUrl = pickedImage(icon, saved.iconUrl);
-    await settings.set("logoUrl", logoUrl);
-    await settings.set("iconUrl", iconUrl);
-    await settings.set("baseColor", base);
-    await settings.set("accentColor", accent);
-    await settings.set("font", font);
-    await settings.set("radius", radius);
+    await saveAll(ctx, { logoUrl, iconUrl, baseColor: base, accentColor: accent, font, radius });
     await keepEarlier(ctx, saved, { ...saved, logoUrl, iconUrl });
     return {};
 }

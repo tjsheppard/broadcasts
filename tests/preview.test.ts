@@ -30,6 +30,7 @@ interface Preview {
 	description: string;
 	note: string;
 	html: string;
+	form?: { light: string[]; dark: string[]; radius: string };
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string; copy: string | null; file?: string | null }>;
 	library?: boolean;
@@ -129,6 +130,8 @@ describe("email preview", () => {
 		expect(email.note).toContain("as it was reviewed");
 		expect(email.html).toContain("Body text");
 		expect(email.html).not.toContain("Georgia");
+		// Only the design has a sign-up form to show.
+		expect(email.form).toBeUndefined();
 	});
 
 	it("is only for people who can publish", async () => {
@@ -173,6 +176,12 @@ describe("brand preview", () => {
 		expect(tried.html).toContain("Georgia");
 		expect(tried.html).not.toMatch(/border-radius:[1-9]/);
 		expect(tried.html).toContain("#1d1d16");
+		// The sign-up form gets the same choices, in both modes.
+		expect(tried.form).toEqual({
+			light: ["#009689", expect.any(String), "#fbfbf9", "#2b2b22", "#e8e8e3"],
+			dark: ["#00d5be", "#0c0c09", "#1d1d16", "#e8e8e3", "#474739"],
+			radius: "0",
+		});
 		expect((await preview({}, admin)).html).toEqual(saved.html);
 	});
 
@@ -807,14 +816,12 @@ describe("preview page setting", () => {
 		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: PAGE_VERSION, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png", iconUrl: "/_emdash/api/media/file/icon.png" } });
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const shown = await tab();
-		for (const text of ["Base colour: Olive", "Accent colour: Teal", "Font: Serif", "Corner radius: Large"]) expect(shown).toContain(`"text":"${text}"`);
-		// Each with a picture, which the preview page draws.
+		const NAMES = '"fields":[{"label":"Base colour","value":"Olive"},{"label":"Accent colour","value":"Teal"},{"label":"Font","value":"Serif"},{"label":"Corner radius","value":"Large"}]';
+		expect(shown).toContain(NAMES);
+		// With one picture of them together, which the preview page draws.
 		const pictures = (view: string) => [...view.matchAll(/"url":"\/email-preview\?(draw=[^"]*)"/g)].map(([, query]) => Object.fromEntries(new URLSearchParams(query)));
 		expect(pictures(shown)).toEqual([
-			{ draw: "color", light: expect.stringMatching(/^#[0-9a-f]{6}$/), dark: expect.stringMatching(/^#[0-9a-f]{6}$/) },
-			{ draw: "color", light: "#009689", dark: "#00d5be" },
-			{ draw: "font", font: "serif" },
-			{ draw: "corner", radius: "999" },
+			{ draw: "design", font: "serif", radius: "999", light: expect.stringMatching(/^#009689(,#[0-9a-f]{6}){4}$/), dark: expect.stringMatching(/^#00d5be(,#[0-9a-f]{6}){4}$/) },
 		]);
 		// Without copies EmDash can only show the originals.
 		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/logo.png"');
@@ -833,11 +840,13 @@ describe("preview page setting", () => {
 		expect(empty).toContain('"text":"No logo chosen"');
 		expect(pictures(empty)[0]).toEqual({ draw: "empty", role: "logo" });
 
-		// The page may not be there before it is opened, so there are only names.
-		await host.fixtures.plugin.setting("previewPageVersion", "");
-		const plain = await tab();
-		expect(plain).toContain('"text":"Accent colour: Teal"');
-		expect(pictures(plain)).toEqual([]);
+		// The page may not be there before it is opened, and an older one cannot draw this, so there are only names.
+		for (const version of ["", OLD]) {
+			await host.fixtures.plugin.setting("previewPageVersion", version);
+			const plain = await tab();
+			expect(plain).toContain(NAMES);
+			expect(pictures(plain)).toEqual([]);
+		}
 	});
 
 	it("links to the entry from the panel once its choices are saved, until it is sent", async () => {
@@ -969,7 +978,7 @@ describe("message about a newer page", () => {
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-		expect(text).toContain("the tagline of your site");
+		expect(text).toContain("preview the sign-up form");
 	});
 
 	it("reads the version a page says, and nothing else", () => {

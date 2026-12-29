@@ -3,10 +3,10 @@ import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES } from "./fields.js";
-import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, formLook, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, type PictureHistory } from "./pictures.js";
 import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
-import { PAGE_PATH, pageUpdate, readmeUrl, setupGuideUrl, setupPrompt, signUpGuideUrl } from "./preview-page.js";
+import { isOlder, PAGE_PATH, PAGE_VERSION, pageUpdate, readmeUrl, setupGuideUrl, setupPrompt, signUpGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
@@ -56,7 +56,7 @@ function accountRow({ name, apiKeysUrl, apiKeyPlaceholder }: Provider, connected
 function senderRow(settings: Settings): Block {
     return row(
         "Sender",
-        `Who your emails come from, unless a collection has its own sender. An empty name or tagline is the one in EmDash's general settings. Both are in the footer, and inboxes show the name. The domain of the From email must be verified in ${settings.provider.name}. The footer text is for something like a disclaimer, a charity number, or your registered company name if it is different. Many countries require the postal address in marketing email.`,
+        `Used unless a collection has its own sender. An empty name or tagline is the one in EmDash's general settings. The domain of the From email must be verified in ${settings.provider.name}. The footer text is for something like a disclaimer or a charity number. Many countries require the postal address in marketing email.`,
         form("sender", "save_sender", "Save sender", [
             textInput("sender_name", "Name (optional)", settings.name, { placeholder: settings.siteName }),
             textInput("tagline", "Tagline (optional)", settings.tagline, { placeholder: settings.siteTagline }),
@@ -72,7 +72,7 @@ function senderRow(settings: Settings): Block {
 function logoRow(ctx: PluginContext, domains: string[], checks: DomainCheck[]): Block {
     return row(
         "Sender logo (BIMI)",
-        "Some inboxes show a sender's logo beside their emails. That is set up on the domain you send from, not in this plugin. Check what your domain has.",
+        "Some inboxes show a sender's logo beside their emails. That is set up on the domain you send from, not here.",
         domains.flatMap((domain): Block[] => {
             const check = checks.find((item) => item.domain === domain);
             return [
@@ -94,7 +94,7 @@ function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists
     const audience = settings.audiences[collection.slug];
     return row(
         "Who it is from and to",
-        "Leave a field empty to use what it shows in grey, which comes from the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
+        "An empty field uses what it shows in grey, from the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
         form(`delivery:${collection.slug}`, `${DELIVERY_ACTION}${collection.slug}`, `Save ${collection.label} sender and audience`, [
             textInput("collection_name", "Name (optional)", sender?.name ?? "", { placeholder: settings.name || settings.siteName }),
             textInput("collection_tagline", "Tagline (optional)", sender?.tagline ?? "", { placeholder: settings.tagline || settings.siteTagline }),
@@ -120,7 +120,7 @@ function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings)
     }
     return row(
         "Enabled collections",
-        "Entries in these collections can be emailed when they publish. Once one is enabled, you can choose which of its fields to use.",
+        "Entries in these collections can be emailed when they publish. Enable one to choose which of its fields to use.",
         // EmDash redraws saved ticks after every save but still submits unsaved ones. A new id each time
         // resets the form, so what it submits always matches what it shows.
         form(`collections:${Date.now()}`, "save_collections", "Save collections", [
@@ -159,9 +159,9 @@ function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
         "What goes in it",
         `Which field fills each part of the email. The subtitle is the preview text field. ${
             collection.routable
-                ? "With a web page, the email links to the entry on your site, at the top and the end."
-                : "It has no link to the entry, because this collection is not routable in EmDash."
-        } The footer text is only for these emails, above the text for every email.`,
+                ? "With a web page, the email links to the entry at the top and the end."
+                : "It has no link to the entry, as this collection is not routable in EmDash."
+        } The footer text goes above the one for every email.`,
         form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} content`, [
             ...selects,
             toggle("show_title", "Show title and subtitle at the top", title),
@@ -188,7 +188,7 @@ export function siteStep(ctx: PluginContext, settings: Settings, setup: Link, pa
     if (!update && !noForm && (settings.previewPath || pageOff)) return [];
     const { title, text, guide } = update ?? {
         title: noForm ? "One step left: add the sign-up form to your site" : "One step left: finish setting up your site",
-        text: `${noForm ? "Your site does not have the form yet, so nobody can sign up." : "This adds a page where you preview emails and choose their design, and a sign-up form for your visitors."} EmDash does not let a plugin add this by itself.`,
+        text: `${noForm ? "Your site does not have the form yet, so nobody can sign up." : "This adds a page to preview emails and choose your design, and a sign-up form for visitors."} EmDash does not let a plugin add this by itself.`,
         guide: `${setupGuideUrl(ctx)}#set-it-up-yourself`,
     };
     const added = update || noForm;
@@ -198,7 +198,7 @@ export function siteStep(ctx: PluginContext, settings: Settings, setup: Link, pa
             type: "empty",
             size: "sm",
             title: "Finish it with your AI assistant",
-            description: `Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open. It does everything in one go. Deploy your site when it is done, then ${added ? "reload this page and press Check again" : "press Open the page. If you see a sample email, it works, and you can come back here and press Check"}.`,
+            description: `Copy this into Claude Code, Codex or another assistant, with your site's project open. Deploy your site when it is done, then ${added ? "reload this page and press Check again" : "press Open the page. If you see a sample email, it works. Then come back and press Check"}.`,
             command_line: setupPrompt(ctx),
             actions: [
                 ...(added ? [button("refresh", "Check again", { style: "primary" })] : [{ ...setup, appearance: "primary" as const }, button("check_page", "Check")]),
@@ -217,9 +217,9 @@ const pathForm = (path: string, label: string): Block =>
         textInput("preview_path", "Path of the page", path, { placeholder: PAGE_PATH }),
     ]);
 
-/** A picture that the preview page draws, as a plugin cannot. */
+/** A picture that the preview page draws, as a plugin cannot. An older copy of the page may not know it. */
 function drawn({ previewPath, previewPageVersion }: Settings, alt: string, query: Record<string, string>): Block[] {
-    return previewPageVersion ? [{ type: "image", url: `${previewPath}?${new URLSearchParams(query)}`, alt }] : [];
+    return previewPageVersion && !isOlder(previewPageVersion, PAGE_VERSION) ? [{ type: "image", url: `${previewPath}?${new URLSearchParams(query)}`, alt }] : [];
 }
 
 /** The logo or icon. EmDash refuses to show a page with a picture of another site, so only one of this site is shown. */
@@ -235,13 +235,9 @@ const picture = (settings: Settings, role: "logo" | "icon", url: string, copy: s
 
 /** What is saved, to look at without opening the page. */
 function design(ctx: PluginContext, settings: Settings): Block[] {
-    // Each choice by name, with a picture of it.
-    const choice = (label: string, options: Array<{ label: string; value: string }>, value: string, query: Record<string, string>): Block[] => {
-        const text = `${label}: ${options.find((option) => option.value === value)?.label ?? value}`;
-        return [context(text), ...drawn(settings, text, query)];
-    };
     const { baseColor, accentColor, font, radius } = settings;
-    const { muted, accent, dark, radius: corners } = resolveTheme(baseColor, accentColor, font, radius);
+    const { light, dark, radius: corner } = formLook(resolveTheme(baseColor, accentColor, font, radius));
+    const field = (label: string, options: Array<{ label: string; value: string }>, value: string) => ({ label, value: options.find((option) => option.value === value)?.label ?? value });
     return [
         // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. Two columns, as
         // below, so that the icon lines up with what is under it. It has half of one, which keeps an original small until the
@@ -253,8 +249,12 @@ function design(ctx: PluginContext, settings: Settings): Block[] {
                 [{ type: "columns", columns: [picture(settings, "icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)), []] }],
             ],
         },
-        { type: "columns", columns: [choice("Base colour", BASE_OPTIONS, baseColor, { draw: "color", light: muted, dark: dark.muted }), choice("Accent colour", ACCENT_OPTIONS, accentColor, { draw: "color", light: accent, dark: dark.accent })] },
-        { type: "columns", columns: [choice("Font", FONT_OPTIONS, font, { draw: "font", font }), choice("Corner radius", RADIUS_OPTIONS, radius, { draw: "corner", radius: String(parseInt(corners.button, 10)) })] },
+        {
+            type: "fields",
+            fields: [field("Base colour", BASE_OPTIONS, baseColor), field("Accent colour", ACCENT_OPTIONS, accentColor), field("Font", FONT_OPTIONS, font), field("Corner radius", RADIUS_OPTIONS, radius)],
+        },
+        // One card for light and one for dark mode, as EmDash has no block that can show a colour.
+        ...drawn(settings, "Your design in light and dark mode", { draw: "design", font, radius: String(parseInt(corner, 10)), light: light.join(), dark: dark.join() }),
     ];
 }
 
@@ -270,7 +270,7 @@ function earlierRow(pictures: Earlier): Block {
     };
     return row(
         "Earlier logos and icons",
-        "You no longer use these, but emails you sent with them load a small copy each time they are opened. Copies in your media library are in the Broadcasts folder. Keep those. You can delete the original.",
+        "Emails you sent with these load a small copy each time they are opened. Keep the copies in the Broadcasts folder of your media library. You can delete the originals.",
         [
             ...pictures.slice(0, MOST_EARLIER).map((item): Block => {
                 const label = item.role === "logo" ? "Logo" : "Icon";
@@ -285,16 +285,16 @@ function earlierRow(pictures: Earlier): Block {
 }
 
 /**
- * How emails look is set on a page of the site itself, as EmDash has no block that can show one. `siteStep` adds that page.
+ * How emails and the sign-up form look is set on a page of the site itself, as EmDash has no block that can show one. `siteStep` adds that page.
  * Afterwards this tab shows what is saved, and opens the page.
  */
 function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], pageOff: boolean, { earlier }: PictureHistory): Block[] {
     if (!settings.previewPath) {
-        const about = "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also use it to see an entry as an email.";
+        const about = "You choose your logo, icon, colours, font and corners on a page of your own site, next to a live preview. Editors also preview entries there.";
         return [
             pageOff
-                ? row("Your email design", `${about} You turned that page off. Your emails keep the look you saved.`, pathForm(PAGE_PATH, "Turn it on"), [actions(external("Set-up guide", setupGuideUrl(ctx)))])
-                : row("Your email design", `${about} The step at the top of this page adds it. Until then, your emails keep the look they have.`, {
+                ? row("Your design", `${about} You turned that page off. Your emails keep the look you saved.`, pathForm(PAGE_PATH, "Turn it on"), [actions(external("Set-up guide", setupGuideUrl(ctx)))])
+                : row("Your design", `${about} The step at the top of this page adds it. Until then, your emails keep the look they have.`, {
                       type: "accordion",
                       label: "My page has another address",
                       blocks: [pathForm(PAGE_PATH, "Save address")],
@@ -303,8 +303,8 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], p
     }
     return [
         row(
-            "Your email design",
-            "This is what your emails use now. You change it next to a live preview, which opens in a new tab. Refresh this once you have saved there.",
+            "Your design",
+            "How your emails and sign-up form look now. You change it in a new tab, next to a live preview. Press Refresh once you have saved there.",
             design(ctx, settings),
             [
                 actions(
@@ -317,7 +317,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], p
         ...(earlier.length > 0 ? [earlierRow(earlier)] : []),
         row(
             "Page address",
-            "Where the page is on this site. Clear it to turn the page and the previews of entries off. Your emails keep the look you saved.",
+            "Where the page is on this site. Clear it to turn off the page and all previews. Your emails keep the look you saved.",
             pathForm(settings.previewPath, "Save address"),
         ),
     ];
@@ -342,7 +342,7 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
             : context("Visitors can sign up wherever the form is on your site. They get an email first, and only join when they confirm."),
         row(
             "What people can sign up for",
-            `Someone who signs up for a collection joins its default segment and topic. Set both under Collections to see it here. Visitors see the name of the topic, which you can change in ${settings.provider.name}. With more than one topic, they choose.`,
+            `Someone who signs up joins the default segment and topic of the collection, which you set under Collections. Visitors see the name of the topic, which you can change in ${settings.provider.name}. With more than one topic, they choose.`,
             form(`sign_up:${Date.now()}`, "save_sign_up", "Save sign-up", [
                 ...(ready.length > 0
                     ? [
@@ -361,7 +361,7 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
         ),
         row(
             "Protection from bots",
-            "Cloudflare Turnstile checks that a visitor is a person, usually without asking them anything. It is free, also when your site is not on Cloudflare. Create a widget for your domain and copy its two keys. The secret one is encrypted and never shown again.",
+            "Cloudflare Turnstile checks that a visitor is a person. It is free, also when your site is not on Cloudflare. Create a widget for your domain and copy its two keys. The secret one is encrypted and never shown again.",
             form("turnstile", "save_turnstile", "Save keys", [
                 textInput("site_key", "Site key", settings.turnstileSiteKey, { placeholder: "0x4..." }),
                 { type: "secret_input", action_id: "turnstile_secret", label: "Secret key", has_value: secret },
@@ -370,7 +370,7 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
         ),
         row(
             "Where the form goes",
-            "In an entry, type / and choose Email sign-up. It takes the font and colours of the page it is on. The button has the accent colour and corners from Appearance. It is left out of emails.",
+            "In an entry, type / and choose Email sign-up. It has the fonts of your website, and its button and card have your design from Appearance. It is left out of emails.",
             context(
                 settings.signUpForm
                     ? "Your site has the form. The guide shows how to put it in a page of your own, such as the home page."
