@@ -36,7 +36,7 @@ Access only guards the addresses you add. If the site also answers on a `workers
 
 ## Update the page
 
-Most updates of the plugin are done once you install them in EmDash. Some have one step left, which is to replace this page with a new copy. Administrators then see **One step left** in **Broadcasts** and on the page itself. Everything keeps working until you have done it. Only updates that end in .0, such as 1.1.0, can have that step.
+Most updates of the plugin do not change this page. Some have one step left, which is to replace it with a new copy. Administrators then see **One step left** in **Broadcasts** and on the page itself. Everything keeps working until you have done it. Only updates that end in .0, such as 1.1.0, can have that step.
 
 There is one version number, the one of the plugin. EmDash shows it on its plugins page, with any newer version. The preview page only says something when an update has a step left: administrators see a message above the sample email.
 

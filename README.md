@@ -20,8 +20,18 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
    - read your entries, and the changes to them that are not published yet, to make the email from the version that goes live
    - read which collections and fields you have
    - reach `api.resend.com` to send, and `cloudflare-dns.com` to look up your domain for the [sender logo](#sender-logo-bimi)
+4. If your site runs on Cloudflare, deploy it once more, without changing anything. **Broadcasts** then shows in the menu.
 
 Updates are under **Plugins → Check for updates**.
+
+### Why Cloudflare needs another deploy
+
+Cloudflare runs several copies of your site at once. When you install a plugin, EmDash only tells the copy you happened to
+reach, and the others go on without it until they are replaced. **Broadcasts** can then be missing from the menu, or come and
+go, and a scheduled broadcast can be missed when its entry publishes. A deploy replaces every copy.
+
+The same goes for updating, turning off and removing any plugin, so deploy after those as well. This is
+[a known problem in EmDash](https://github.com/emdash-cms/emdash/issues/4821), and this step goes once it is fixed there.
 
 ## Setup
 
@@ -73,7 +83,7 @@ Editors use the same page to see an entry as an email in one click. Both can swi
 and dark mode. A button sends what is on the page to the address of your own EmDash account, and to no other. The sample's
 placeholder pictures load from placehold.co.
 
-Most plugin updates are done once you install them in EmDash. Some have one step left, which is to replace this page with a
+Most plugin updates do not change this page. Some have one step left, which is to replace it with a
 new copy. Administrators then see a message such as **Version 1.1.0: one step left** in **Broadcasts** and on the page, with a prompt and steps to
 finish it. Everything keeps working until then. Only updates that end in .0, such as 1.1.0, can have that step.
 
