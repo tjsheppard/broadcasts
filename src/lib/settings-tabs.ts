@@ -3,14 +3,15 @@ import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES } from "./fields.js";
-import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS } from "./palette.js";
-import { copyUrl, notInLibrary, pictureHistory, swatchUrl, type PictureHistory } from "./pictures.js";
+import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
+import { copyUrl, notInLibrary, pictureHistory, type PictureHistory } from "./pictures.js";
 import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
-import { AFTER_DEPLOY, PAGE_PATH, pageUpdate, previewGuideUrl, readmeUrl } from "./preview-page.js";
+import { AFTER_DEPLOY, isOlder, PAGE_PATH, pageUpdate, previewGuideUrl, readmeUrl, signUpGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
 import { hasWebPage, isSitePath, loadAudience, showsTitle } from "./settings.js";
+import { canOffer, missingForSignUp } from "./sign-up.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { actions, banner, button, chooseFrom, context, countValues, divided, external, fmtDate, fmtTime, NONE_VALUE, section, textInput, toggle } from "./ui.js";
 
@@ -185,24 +186,32 @@ const pathForm = (path: string, label: string): Block =>
         textInput("preview_path", "Path of the page", path, { placeholder: PAGE_PATH }),
     ]);
 
+/** A picture that the preview page draws, as a plugin cannot. A copy of the page from before 0.29.0 does not know how. */
+function drawn({ previewPath, previewPageVersion }: Settings, alt: string, query: Record<string, string>): Block[] {
+    if (!previewPageVersion || isOlder(previewPageVersion, "0.29.0")) return [];
+    return [{ type: "image", url: `${previewPath}?${new URLSearchParams(query)}`, alt }];
+}
+
 /** The logo or icon. EmDash refuses to show a page with a picture of another site, so only one of this site is shown. */
-const picture = (ctx: PluginContext, role: "logo" | "icon", url: string, copy: string | null): Block[] => {
+const picture = (settings: Settings, role: "logo" | "icon", url: string, copy: string | null): Block[] => {
     const label = role === "logo" ? "Logo" : "Icon";
     return [
         context(label),
         ...(isSitePath(url)
             ? [{ type: "image" as const, url: copy ?? url, alt: `Your ${role}` }]
-            : [{ type: "image" as const, url: swatchUrl(ctx, { show: "none", value: role }), alt: `No ${role} chosen` }, context(`No ${role} chosen`)]),
+            : [...drawn(settings, `No ${role} chosen`, { draw: "empty", role }), context(`No ${role} chosen`)]),
     ];
 };
 
 /** What is saved, to look at without opening the page. */
 function design(ctx: PluginContext, settings: Settings): Block[] {
     // Each choice by name, with a picture of it.
-    const choice = (label: string, options: Array<{ label: string; value: string }>, show: "base" | "accent" | "font" | "radius", value: string): Block[] => {
+    const choice = (label: string, options: Array<{ label: string; value: string }>, value: string, query: Record<string, string>): Block[] => {
         const text = `${label}: ${options.find((option) => option.value === value)?.label ?? value}`;
-        return [context(text), { type: "image", url: swatchUrl(ctx, { show, value }), alt: text }];
+        return [context(text), ...drawn(settings, text, query)];
     };
+    const { baseColor, accentColor, font, radius } = settings;
+    const { muted, accent, dark, radius: corners } = resolveTheme(baseColor, accentColor, font, radius);
     return [
         // EmDash shows a picture as large as its file, so these are copies of the size they have in the email. Two columns, as
         // below, so that the icon lines up with what is under it. It has half of one, which keeps an original small until the
@@ -210,12 +219,12 @@ function design(ctx: PluginContext, settings: Settings): Block[] {
         {
             type: "columns",
             columns: [
-                picture(ctx, "logo", settings.logoUrl, copyUrl(ctx, settings, settings.logoUrl, LOGO_HEIGHT)),
-                [{ type: "columns", columns: [picture(ctx, "icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)), []] }],
+                picture(settings, "logo", settings.logoUrl, copyUrl(ctx, settings, settings.logoUrl, LOGO_HEIGHT)),
+                [{ type: "columns", columns: [picture(settings, "icon", settings.iconUrl, copyUrl(ctx, settings, settings.iconUrl, settings.logoUrl ? FOOTER_ICON_HEIGHT : LOGO_HEIGHT)), []] }],
             ],
         },
-        { type: "columns", columns: [choice("Base colour", BASE_OPTIONS, "base", settings.baseColor), choice("Accent colour", ACCENT_OPTIONS, "accent", settings.accentColor)] },
-        { type: "columns", columns: [choice("Font", FONT_OPTIONS, "font", settings.font), choice("Corner radius", RADIUS_OPTIONS, "radius", settings.radius)] },
+        { type: "columns", columns: [choice("Base colour", BASE_OPTIONS, baseColor, { draw: "color", light: muted, dark: dark.muted }), choice("Accent colour", ACCENT_OPTIONS, accentColor, { draw: "color", light: accent, dark: dark.accent })] },
+        { type: "columns", columns: [choice("Font", FONT_OPTIONS, font, { draw: "font", font }), choice("Corner radius", RADIUS_OPTIONS, radius, { draw: "corner", radius: String(parseInt(corners.button, 10)) })] },
     ];
 }
 
@@ -323,6 +332,63 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], s
 }
 
 // ---------------------------------------------------------------------------
+// Sign-up
+// ---------------------------------------------------------------------------
+
+function signUpRows(ctx: PluginContext, settings: Settings, collections: CollectionSchemaInfo[], secret: boolean): Block[] {
+    const enabled = collections.filter(({ slug }) => settings.enabledCollections.includes(slug));
+    const ready = enabled.filter(({ slug }) => canOffer(settings, slug));
+    const missing = missingForSignUp(ctx, settings, secret);
+    const guide = signUpGuideUrl(ctx);
+    return [
+        context(
+            missing.length > 0
+                ? `Let visitors of your site sign up for your emails. The form stays hidden until you have added ${new Intl.ListFormat("en-GB").format(missing)}.`
+                : "Visitors can sign up wherever the form is on your site. They get an email first, and only join when they confirm.",
+        ),
+        row(
+            "What people can sign up for",
+            "Someone who signs up for a collection joins its default segment and topic. Set both under Collections to see it here. With more than one, people choose.",
+            form(`sign_up:${Date.now()}`, "save_sign_up", "Save sign-up", [
+                ...(ready.length > 0
+                    ? [
+                          {
+                              type: "checkbox" as const,
+                              action_id: "sign_up_collections",
+                              label: "Collections",
+                              options: ready.map(({ slug, label }) => ({ label, value: slug })),
+                              initial_value: settings.signUpCollections.filter((slug) => ready.some((item) => item.slug === slug)),
+                          },
+                      ]
+                    : []),
+                textInput("privacy_url", "Privacy notice (optional)", settings.privacyUrl, { placeholder: "/privacy" }),
+            ]),
+            ready.length < enabled.length || ready.length === 0 ? [context(ready.length === 0 ? "No collection has a default segment and topic yet." : `Not ready: ${enabled.filter((item) => !ready.includes(item)).map(({ label }) => label).join(", ")}.`)] : [],
+        ),
+        row(
+            "Protection from bots",
+            "Cloudflare Turnstile checks that a visitor is a person, usually without asking them anything. It is free, also when your site is not on Cloudflare. Create a widget for your domain and copy its two keys. The secret one is encrypted and never shown again.",
+            form("turnstile", "save_turnstile", "Save keys", [
+                textInput("site_key", "Site key", settings.turnstileSiteKey, { placeholder: "0x4..." }),
+                { type: "secret_input", action_id: "turnstile_secret", label: "Secret key", has_value: secret },
+            ]),
+            [actions(external("Create a widget", "https://dash.cloudflare.com/?to=/:account/turnstile"))],
+        ),
+        row(
+            "Add the form to your site",
+            "It takes the font and colours of the page it is on. The button has the accent colour and corners from Appearance. Editors add it to an entry like any other block, and it is left out of emails.",
+            siteTask(
+                "Set it up with your AI assistant",
+                "Copy this into your AI assistant, with your site's project open. Deploy your site when it is done.",
+                `Add the sign-up form of the Broadcasts plugin to this EmDash site, following the rules under "For AI assistants" in ${guide}`,
+                "Set it up yourself",
+                guide,
+            ),
+        ),
+    ];
+}
+
+// ---------------------------------------------------------------------------
 // Advanced
 // ---------------------------------------------------------------------------
 
@@ -393,7 +459,7 @@ const resets = (provider: string): Block[] => divided([
         "Reset settings",
         "Removes the API key and puts every setting, in all the tabs, back to how it was when you installed the plugin. Your broadcasts stay. To remove those as well, clear them first.",
         "Reset all settings?",
-        `This removes your API key, sender, footer texts, collection settings, appearance, the address of the preview page and where emails load your logo from. Nothing can be sent, and entries cannot be previewed, until you set the plugin up again. That includes scheduled broadcasts. The list of broadcasts and the choices saved on entries stay, and nothing changes in ${provider}.`,
+        `This removes your API key, sender, footer texts, collection settings, appearance, sign-up settings and Turnstile keys, the address of the preview page and where emails load your logo from. Nothing can be sent, and entries cannot be previewed, until you set the plugin up again. That includes scheduled broadcasts. The list of broadcasts and the choices saved on entries stay, and nothing changes in ${provider}.`,
     ),
 ]);
 
@@ -437,12 +503,13 @@ export async function settingsTabs(
     const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), ...logo]);
     const history = await pictureHistory(ctx, settings);
     const appearance = panel("Appearance", appearanceRows(ctx, settings, links, setup, history));
+    const signUp = panel("Sign-up", signUpRows(ctx, settings, collections, Boolean(await ctx.settings.get("turnstileSecret"))));
     const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };
 
     const enabledRow = collectionsRow(collections, settings);
     const groups: Block[][] = [[enabledRow]];
     const noRoom: string[] = [];
-    let room = maxValues - countValues([sending, appearance, advanced, enabledRow]);
+    let room = maxValues - countValues([sending, appearance, signUp, advanced, enabledRow]);
     for (const slug of settings.enabledCollections) {
         const collection = collections.find((c) => c.slug === slug);
         if (!collection) continue;
@@ -463,5 +530,5 @@ export async function settingsTabs(
         groups.push([context(`There is no room to show the settings of: ${noRoom.join(", ")}. They still work with the settings they have. To change those, turn off some other collections first.`)]);
     }
 
-    return { problem, panels: [sending, { label: "Collections", blocks: divided(groups) }, appearance, advanced] };
+    return { problem, panels: [sending, { label: "Collections", blocks: divided(groups) }, appearance, signUp, advanced] };
 }

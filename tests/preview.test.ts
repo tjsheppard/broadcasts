@@ -8,6 +8,7 @@ import { isOlder, PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/previ
 import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { countTestEmail } from "../src/lib/send-limit";
 import { isSitePath } from "../src/lib/settings";
+import { SAMPLE_BODY } from "./sample";
 import { createEnv, drafts, endTestEmailWait, json, paragraph, press as pressPanel, respondBroadcast, SEGMENT_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
@@ -26,14 +27,13 @@ interface Preview {
 	title: string;
 	description: string;
 	note: string;
-	html: { light: string; dark: string };
+	html: string;
 	choices?: Array<{ name: string; value: string; saved: string; options: Array<{ value: string; colors?: string[]; font?: string; radius?: string }> }>;
 	images?: Array<{ name: string; value: string; saved: string; copy: string | null; file?: string | null }>;
 	library?: boolean;
 	sendTo?: string;
 	resizer?: boolean | null;
 	update?: { title: string; text: string; prompt: string; guide: string };
-	about?: { name: string; logo: string };
 }
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -46,15 +46,17 @@ async function createEntry(data: Record<string, unknown> = {}): Promise<string> 
 
 const user = (role: "author" | "editor" | "admin") => host.fixtures.user({ email: `${role}@example.com`, role });
 
-const request = (query: Record<string, string>, as?: User) =>
+/** What the page asks: an entry, or the sample that it brings. */
+const request = (query: Record<string, unknown>, as?: User) =>
 	host.actions.routes.request("preview", {
-		method: "GET",
-		url: `https://example.com/_emdash/api/plugins/broadcasts/preview?${new URLSearchParams(query)}`,
+		method: "POST",
+		url: "https://example.com/_emdash/api/plugins/broadcasts/preview",
 		headers: { "X-EmDash-Request": "1" },
+		body: { ...(query.collection ? {} : { sample: SAMPLE_BODY }), ...query },
 		...(as ? { user: as } : {}),
 	});
 
-async function preview(query: Record<string, string>, as: User): Promise<Preview> {
+async function preview(query: Record<string, unknown>, as: User): Promise<Preview> {
 	const response = await request(query, as);
 	expect(response.status).toBe(200);
 	return ((await response.json()) as { data: Preview }).data;
@@ -87,30 +89,16 @@ function previewLinks(view: unknown): URL[] {
 }
 
 describe("email preview", () => {
-	it("shows a draft as an email, fixed to light and to dark mode", async () => {
+	it("shows a draft as an email", async () => {
 		host = await createEnv();
 		const id = await createEntry();
 		const email = await preview({ collection: "posts", entry: id }, await user("editor"));
-
 		expect(email).toMatchObject({ title: "Hello", description: "A short summary." });
 		expect(email.choices).toBeUndefined();
-		for (const html of [email.html.light, email.html.dark]) {
-			expect(html).toContain("Body text");
-			// Follows the button that was pressed, not the device.
-			expect(html).not.toContain("prefers-color-scheme");
-			expect(html).not.toContain("light dark");
-			expect(html).toContain('<base target="_blank"></head>');
-		}
-		expect(email.html.light).toContain("@media not all{");
-		expect(email.html.dark).toContain("@media all{");
-	});
-
-	it("leaves the words of the entry alone", async () => {
-		host = await createEnv();
-		const text = "Write (prefers-color-scheme:dark) for light dark </head> mode";
-		const id = await createEntry({ content: [paragraph(text)] });
-		const { html } = await preview({ collection: "posts", entry: id }, await user("editor"));
-		expect(html.dark).toContain("Write (prefers-color-scheme:dark) for light dark &lt;/head&gt; mode");
+		expect(email.html).toContain("Body text");
+		// The page looks for these to fix the email to light or dark mode.
+		expect(email.html.match(/\(prefers-color-scheme:dark\)/g)).toHaveLength(1);
+		expect(email.html).toContain('<meta name="color-scheme" content="light dark">');
 	});
 
 	it("points to Resend once the broadcast is sent, as the entry may have changed", async () => {
@@ -137,18 +125,8 @@ describe("email preview", () => {
 		const email = await preview({ collection: "posts", entry: id }, await user("editor"));
 		expect(email.title).toBe("Hello");
 		expect(email.note).toContain("as it was reviewed");
-		expect(email.html.light).toContain("Body text");
-		expect(email.html.light).not.toContain("Georgia");
-	});
-
-	it("tells the page what the plugin is called, also when there is no email to show", async () => {
-		host = await createEnv();
-		const editor = await user("editor");
-		const shown = await preview({ collection: "posts", entry: await createEntry() }, editor);
-		const missing = await preview({ collection: "posts", entry: "nope" }, editor);
-		expect(missing.problem).toBeDefined();
-		expect(missing.about).toEqual(shown.about);
-		expect(shown.about).toEqual({ name: "Broadcasts", logo: expect.stringMatching(/^data:image\/svg\+xml,/) });
+		expect(email.html).toContain("Body text");
+		expect(email.html).not.toContain("Georgia");
 	});
 
 	it("is only for people who can publish", async () => {
@@ -189,11 +167,27 @@ describe("brand preview", () => {
 		expect(option("radius", "large")?.radius).toBe("999px");
 
 		const tried = await preview({ base: "olive", accent: "teal", font: "serif", radius: "none" }, admin);
-		expect(tried.html.light).toContain("#009689");
-		expect(tried.html.light).toContain("Georgia");
-		expect(tried.html.light).not.toMatch(/border-radius:[1-9]/);
-		expect(tried.html.dark).toContain("#1d1d16");
+		expect(tried.html).toContain("#009689");
+		expect(tried.html).toContain("Georgia");
+		expect(tried.html).not.toMatch(/border-radius:[1-9]/);
+		expect(tried.html).toContain("#1d1d16");
 		expect((await preview({}, admin)).html).toEqual(saved.html);
+	});
+
+	it("shows and sends the sample that the page brings", async () => {
+		host = await createEnv();
+		const admin = await user("admin");
+		const shown = await preview({ page: PAGE_VERSION, accent: "teal" }, admin);
+		expect(shown.html).toContain("Text placed over a cover image");
+		expect(shown.html).toContain("#009689");
+		expect(await host.inspect.setting("previewPageVersion")).toBe(PAGE_VERSION);
+		// One that is far too large is not used.
+		for (const sample of [[paragraph("x".repeat(50_000))], "text"]) expect((await preview({ sample }, admin)).html).not.toMatch(/x{50}/);
+
+		await host.http.respond("https://api.resend.com/emails", json({ id: "email_1" }));
+		expect((await send({ sample: SAMPLE_BODY }, admin)).data?.sentTo).toBe("admin@example.com");
+		const sent = host.http.requests().find((r) => r.url === "https://api.resend.com/emails");
+		expect(JSON.parse(new TextDecoder().decode(sent?.body)).html).toContain("Text placed over a cover image");
 	});
 
 	it("ignores names that are not on the lists", async () => {
@@ -219,7 +213,7 @@ describe("brand preview", () => {
 		expect(response.data).toEqual({});
 		expect(await stored()).toEqual(["olive", "teal", "serif", "none"]);
 		expect(await saved({})).toEqual(["olive", "teal", "serif", "none"]);
-		expect((await preview({}, admin)).html.light).toContain("#009689");
+		expect((await preview({}, admin)).html).toContain("#009689");
 	});
 
 	it("saves nothing for editors, for other sites, or with a name that is not on the lists", async () => {
@@ -238,8 +232,8 @@ describe("brand preview", () => {
 		host = await createEnv({ settings: { footerText: "A registered charity", senderAddress: "1 Example Street" } });
 		const admin = await user("admin");
 		const shown = await preview({ footer: "Other words" }, admin);
-		expect(shown.html.light).toContain("A registered charity<br><br>1 Example Street");
-		expect(shown.html.light).not.toContain("Other words");
+		expect(shown.html).toContain("A registered charity<br><br>1 Example Street");
+		expect(shown.html).not.toContain("Other words");
 	});
 
 	it("tries and saves a logo and icon from the media library, and takes them away again", async () => {
@@ -250,8 +244,8 @@ describe("brand preview", () => {
 			["logo", FILE, "https://cdn.example.com/old.png"],
 			["icon", "/icon.png", ""],
 		]);
-		expect(tried.html.light).toContain(`src="https://example.com${FILE}"`);
-		expect(tried.html.light).toContain('src="https://example.com/icon.png"');
+		expect(tried.html).toContain(`src="https://example.com${FILE}"`);
+		expect(tried.html).toContain('src="https://example.com/icon.png"');
 
 		// A link to the page cannot bring a picture from another site.
 		for (const logo of ["https://evil.example/x.png", "//evil.example/x.png", "/\\evil.example/x.png"]) {
@@ -296,13 +290,13 @@ describe("copies of the logo and icon", () => {
 		const admin = await user("admin");
 		const before = await preview({}, admin);
 		expect(before.images?.map((image) => image.copy)).toEqual([null, null]);
-		expect(before.html.light).toContain(LOGO);
+		expect(before.html).toContain(LOGO);
 
 		expect(await copy({ url: LOGO, files: files(1) }, admin)).toEqual({ status: 200, data: {} });
 		expect(await copy({ url: ICON, files: files(2) }, admin)).toEqual({ status: 200, data: {} });
 		const after = await preview({}, admin);
-		expect(after.html.light).not.toContain("/media/file/");
-		const [logo] = addresses(after.html.light);
+		expect(after.html).not.toContain("/media/file/");
+		const [logo] = addresses(after.html);
 		expect(after.images?.[0].copy).toBe(logo);
 
 		const response = await load(logo);
@@ -313,7 +307,7 @@ describe("copies of the logo and icon", () => {
 
 		// EmDash shows a picture as large as its file, so the tab gets the size that the email shows.
 		const tab = JSON.stringify(await host.admin.act("/overview", "refresh"));
-		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url).filter((url) => !url.includes("show=") && !url.includes("check="));
+		const shown = [...tab.matchAll(/"type":"image","url":"([^"]+)"/g)].map(([, url]) => url).filter((url) => !url.includes("draw=") && !url.includes("check="));
 		const loaded = [];
 		for (const url of shown) loaded.push(Buffer.from(await (await load(url)).arrayBuffer()).toString("base64"));
 		expect(loaded).toEqual([files(1)[40], files(2)[32]]);
@@ -491,17 +485,17 @@ describe("copies of the logo and icon", () => {
 		const entry = (as: User) => preview({ collection: "posts", entry: id }, as);
 		expect((await entry(admin)).resizer).toBeNull();
 		expect((await entry(editor)).resizer).toBeUndefined();
-		expect((await entry(admin)).html.light).not.toContain("/_image?");
+		expect((await entry(admin)).html).not.toContain("/_image?");
 
 		expect((await press("preview/resizer", { works: true }, editor)).data?.problem).toContain("Only administrators");
 		expect((await press("preview/resizer", { works: "yes" }, admin)).data?.problem).toBeTruthy();
 		expect((await entry(admin)).resizer).toBeNull();
 
 		expect((await press("preview/resizer", { works: true }, admin)).data).toEqual({});
-		expect((await entry(editor)).html.light).toContain("/_image?");
+		expect((await entry(editor)).html).toContain("/_image?");
 
 		await press("preview/resizer", { works: false }, admin);
-		expect((await entry(editor)).html.light).not.toContain("/_image?");
+		expect((await entry(editor)).html).not.toContain("/_image?");
 	});
 
 	it("only takes small PNG files, for pictures of this site, from administrators", async () => {
@@ -560,7 +554,7 @@ describe("send to me", () => {
 	it("sends the brand with choices that are not saved, to administrators only", async () => {
 		host = await createEnv();
 		await respond();
-		const picked = { accent: "teal", font: "serif" };
+		const picked = { sample: SAMPLE_BODY, accent: "teal", font: "serif" };
 		expect((await send(picked, await user("editor"))).data?.problem).toContain("Only administrators");
 		expect(emails()).toHaveLength(0);
 		expect((await send(picked, await user("admin"))).data?.sentTo).toBe("admin@example.com");
@@ -803,28 +797,18 @@ describe("preview page setting", () => {
 	});
 
 	it("shows the design that is saved, next to the button that opens the page", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png", iconUrl: "/_emdash/api/media/file/icon.png" } });
+		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: PAGE_VERSION, baseColor: "olive", accentColor: "teal", font: "serif", radius: "large", logoUrl: "/_emdash/api/media/file/logo.png", iconUrl: "/_emdash/api/media/file/icon.png" } });
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const shown = await tab();
 		for (const text of ["Base colour: Olive", "Accent colour: Teal", "Font: Serif", "Corner radius: Large"]) expect(shown).toContain(`"text":"${text}"`);
-		// Each with a picture, which the plugin draws.
-		const pictures = [...shown.matchAll(/"url":"([^"]*picture\?show=[^"]*)"/g)].map(([, url]) => url);
-		expect(pictures).toHaveLength(4);
-		const drawn = new Set<string>();
-		for (const url of pictures) {
-			const response = await host.actions.routes.request("picture", { method: "GET", url: new URL(url, "https://example.com").href });
-			expect(response.headers.get("content-type")).toBe("image/png");
-			const bytes = Buffer.from(await response.arrayBuffer());
-			expect(bytes.subarray(1, 4).toString()).toBe("PNG");
-			expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([540, 72]);
-			drawn.add(bytes.toString("base64"));
-		}
-		expect(drawn.size).toBe(4);
-		for (const query of ["show=base&value=teal", "show=accent&value=nope", "show=font&value=__proto__", "show=other&value=sans"]) {
-			const response = await host.actions.routes.request("picture", { method: "GET", url: `https://example.com/_emdash/api/plugins/broadcasts/picture?${query}` });
-			expect(response.status, query).toBe(404);
-			await response.arrayBuffer();
-		}
+		// Each with a picture, which the preview page draws.
+		const pictures = (view: string) => [...view.matchAll(/"url":"\/email-preview\?(draw=[^"]*)"/g)].map(([, query]) => Object.fromEntries(new URLSearchParams(query)));
+		expect(pictures(shown)).toEqual([
+			{ draw: "color", light: expect.stringMatching(/^#[0-9a-f]{6}$/), dark: expect.stringMatching(/^#[0-9a-f]{6}$/) },
+			{ draw: "color", light: "#009689", dark: "#00d5be" },
+			{ draw: "font", font: "serif" },
+			{ draw: "corner", radius: "999" },
+		]);
 		// Without copies EmDash can only show the originals.
 		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/logo.png"');
 		expect(shown).toContain('"type":"image","url":"/_emdash/api/media/file/icon.png"');
@@ -840,11 +824,15 @@ describe("preview page setting", () => {
 		await host.fixtures.plugin.setting("logoUrl", "");
 		const empty = await tab();
 		expect(empty).toContain('"text":"No logo chosen"');
-		const [, placeholder] = /"url":"([^"]*picture\?show=none&value=logo[^"]*)"/.exec(empty) ?? [];
-		const response = await host.actions.routes.request("picture", { method: "GET", url: new URL(placeholder, "https://example.com").href });
-		expect(response.headers.get("content-type")).toBe("image/png");
-		const bytes = Buffer.from(await response.arrayBuffer());
-		expect([bytes.readUInt32BE(16), bytes.readUInt32BE(20)]).toEqual([340, 64]);
+		expect(pictures(empty)[0]).toEqual({ draw: "empty", role: "logo" });
+
+		// An older copy of the page cannot draw, so there are only names.
+		for (const version of [OLD, ""]) {
+			await host.fixtures.plugin.setting("previewPageVersion", version);
+			const plain = await tab();
+			expect(plain).toContain('"text":"Accent colour: Teal"');
+			expect(pictures(plain)).toEqual([]);
+		}
 	});
 
 	it("links to the entry from the panel once its choices are saved, until it is sent", async () => {
@@ -883,8 +871,15 @@ describe("version of the preview page", () => {
 		// Nothing is known about the page before it is opened.
 		expect(await appearance()).not.toContain(TITLE);
 
-		const old = await preview({ page: OLD }, admin);
-		expect(old.update?.title).toContain(TITLE);
+		// This one also asks in the old way. It cannot show what it would get, so it says where to go.
+		const response = await host.actions.routes.request("preview", {
+			method: "GET",
+			url: `https://example.com/_emdash/api/plugins/broadcasts/preview?page=${OLD}`,
+			headers: { "X-EmDash-Request": "1" },
+			user: admin,
+		});
+		const old = ((await response.json()) as { data: Preview & { about?: object } }).data;
+		expect(old).toEqual({ problem: expect.stringContaining("Appearance tab"), about: {} });
 		const tab = await appearance();
 		// Above the tabs, so it is there whichever one is open.
 		const { blocks } = await host.admin.loadPage("/overview");
@@ -901,11 +896,8 @@ describe("version of the preview page", () => {
 
 	it("keeps the big message off the email of an entry", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
-		const entry = { collection: "posts", entry: await createEntry(), page: OLD };
-		const admin = await user("admin");
-		const shown = await preview(entry, admin);
+		const shown = await preview({ collection: "posts", entry: await createEntry(), page: PAGE_VERSION }, await user("admin"));
 		expect(shown.update).toBeUndefined();
-		expect((await preview({ page: OLD }, admin)).update?.title).toContain(TITLE);
 	});
 
 	it("learns from the page that it was replaced, without anyone opening it, and only with the secret", async () => {
@@ -946,7 +938,7 @@ describe("version of the preview page", () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
 		const id = await createEntry();
 		const email = await preview({ collection: "posts", entry: id, page: OLD }, await user("editor"));
-		expect(email.note).not.toContain(TITLE);
+		expect(JSON.stringify(email)).not.toContain(TITLE);
 		expect(await appearance()).toContain(TITLE);
 	});
 

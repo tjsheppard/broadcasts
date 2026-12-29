@@ -5,6 +5,7 @@ import { handlePanel } from "./lib/panel.js";
 import { handlePageCheck, handlePreview, handleSaveBrand, handleSendToMe } from "./lib/preview.js";
 import { handlePicture, handleResizer, handleSavePicture, handleStoredPicture } from "./lib/pictures.js";
 import { loadSettings } from "./lib/settings.js";
+import { handleConfirm, handleSignUp, handleSignUpForm } from "./lib/sign-up.js";
 import {
 	deactivate,
 	getCollectionInfo,
@@ -110,8 +111,8 @@ const plugin: SandboxedPlugin = {
 		},
 		// Editor sidebar panel declared in emdash-plugin.jsonc. EmDash limits the size of what it sends here.
 		"editor/panel": { permission: "content:publish_any", handler: handlePanel },
-		// What the site's own preview page shows. Called by examples/email-preview.astro.
-		preview: { permission: "content:publish_any", methods: ["GET"], handler: handlePreview },
+		// What the site's own preview page shows. Called by examples/email-preview.astro. Copies from before 0.29.0 use GET, and are told to update.
+		preview: { permission: "content:publish_any", methods: ["GET", "POST"], handler: handlePreview },
 		// The save button on that page. Re-checked for admin role inside.
 		"preview/save": post(handleSaveBrand, 64 * 1024),
 		// That page makes a small copy of the logo and icon. Re-checked for admin role inside.
@@ -138,6 +139,10 @@ const plugin: SandboxedPlugin = {
 			cacheControl: "public, max-age=31536000, immutable",
 			handler: handlePicture,
 		},
+		// The sign-up form on the site, for visitors. Everything they send is checked inside.
+		"sign-up/form": { public: true, methods: ["GET"], request: { body: "none" }, cacheControl: "public, max-age=60", handler: handleSignUpForm },
+		"sign-up": { public: true, methods: ["POST"], request: { body: "json", maxBytes: 8 * 1024 }, handler: handleSignUp },
+		"sign-up/confirm": { public: true, methods: ["POST"], request: { body: "json", maxBytes: 8 * 1024 }, handler: handleConfirm },
 		// The button that emails what that page shows to the person who presses it, and to nobody else.
 		"preview/send": post(handleSendToMe, 64 * 1024),
 	},

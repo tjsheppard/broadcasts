@@ -1,0 +1,247 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
+import component from "../examples/sign-up/SignUp.astro?raw";
+import block from "../examples/sign-up/sign-up.ts?raw";
+import guide from "../examples/sign-up/README.md?raw";
+import { createResendClient } from "../src/lib/providers/resend";
+import { createEnv, json, SEGMENT_ID, TOPIC_ID } from "./helpers";
+
+let host: PluginRuntimeTestHost;
+afterEach(async () => {
+	await host?.dispose();
+});
+
+const VERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+const EMAILS = "https://api.resend.com/emails";
+const CONTACTS = "https://api.resend.com/contacts";
+const KEY = "a-key-for-the-tests";
+
+/** Everything the form needs. A second collection would make people choose. */
+async function openForm(settings: Record<string, unknown> = {}) {
+	host = await createEnv({
+		settings: { signUpCollections: ["posts"], turnstileSiteKey: "0x4site", privacyUrl: "/privacy", audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } }, ...settings },
+	});
+	await host.actions.plugin.updateSettings({ turnstileSecret: "0x4secret" });
+	await host.fixtures.plugin.kv("state:sign-up-key", KEY);
+}
+
+/** Outside Cloudflare, EmDash only believes a header with the visitor's address when it is told to. */
+process.env.EMDASH_TRUSTED_PROXY_HEADERS = "x-visitor";
+
+async function call(route: string, body?: unknown, headers: Record<string, string> = {}): Promise<any> {
+	const response = await host.actions.routes.request(route, {
+		method: body ? "POST" : "GET",
+		url: `https://example.com/_emdash/api/plugins/broadcasts/${route}`,
+		headers,
+		...(body ? { body } : {}),
+	});
+	expect(response.status).toBe(200);
+	return ((await response.json()) as { data: unknown }).data;
+}
+
+/** Signs up the way the form does. `isHuman` is what Turnstile says of the visitor. */
+async function signUp(values: Record<string, unknown> = {}, isHuman = true, ip = "") {
+	// Each answer is for one request.
+	await host.http.respond(VERIFY, json(isHuman ? { success: true } : { success: false, "error-codes": ["timeout-or-duplicate"] }));
+	await host.http.respond(EMAILS, json({ id: "em_1" }));
+	return call("sign-up", { email: "visitor@example.org", lists: ["posts"], token: "from-turnstile", page: "/news?from=home", website: "", ...values }, ip ? { "x-visitor": ip } : {});
+}
+const asked = (url: string) => host.http.requests().filter((request) => request.url.startsWith(url));
+const sent = (url: string) => asked(url).filter(({ method }) => method !== "GET").map(({ body }) => JSON.parse(new TextDecoder().decode(body)));
+
+const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+/** A link as the plugin makes it, or as someone with another key would. */
+async function tokenOf(claim: Record<string, unknown>, key = KEY): Promise<string> {
+	const utf8 = (text: string) => new TextEncoder().encode(text);
+	const body = base64(utf8(JSON.stringify({ email: "visitor@example.org", lists: ["posts"], until: Date.now() + 60_000, ...claim })));
+	const imported = await crypto.subtle.importKey("raw", utf8(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+	return `${body}.${base64(new Uint8Array(await crypto.subtle.sign("HMAC", imported, utf8(body))))}`;
+}
+
+describe("the form", () => {
+	it("says what it needs to draw itself, and no more", async () => {
+		await openForm();
+		const form = await call("sign-up/form");
+		expect(form).toMatchObject({ lists: [{ value: "posts", label: "Posts" }], siteKey: "0x4site", privacyUrl: "/privacy" });
+		expect(JSON.stringify(form)).not.toMatch(/secret|seg_1|top_1|re_test/);
+	});
+
+	it("stays hidden, and takes nobody, until everything is set up", async () => {
+		for (const missing of [{ signUpCollections: [] }, { turnstileSiteKey: "" }, { fromAddress: "" }, { audiences: { posts: { segmentId: SEGMENT_ID } } }, { enabledCollections: [] }]) {
+			await openForm(missing);
+			expect(await call("sign-up/form")).toEqual({ lists: [] });
+			expect(await signUp()).toEqual({ problem: "closed" });
+			expect(asked(EMAILS)).toHaveLength(0);
+			await host.dispose();
+		}
+	});
+});
+
+describe("signing up", () => {
+	it("sends one email with a link, and adds nobody yet", async () => {
+		await openForm();
+		expect(await signUp()).toEqual({});
+		expect(sent(VERIFY)[0]).toMatchObject({ secret: "0x4secret", response: "from-turnstile" });
+		const [email] = sent(EMAILS);
+		expect(email).toMatchObject({ from: "News <news@example.com>", to: ["visitor@example.org"], subject: "Confirm your subscription to Test" });
+		expect(email.text).toMatch(/https:\/\/example\.com\/news\?from=home#broadcasts=[\w-]+\.[\w-]+/);
+		expect(email.html).not.toMatch(/unsubscribe/i);
+		expect(asked(CONTACTS)).toHaveLength(0);
+	});
+
+	it("only links to the site itself", async () => {
+		await openForm();
+		await signUp({ page: "https://evil.example/" });
+		await signUp({ page: "//evil.example/" });
+		expect(sent(EMAILS)).toHaveLength(2);
+		for (const { text } of sent(EMAILS)) {
+			expect(text).toContain("https://example.com/#broadcasts=");
+			expect(text).not.toContain("evil.example");
+		}
+	});
+
+	it("refuses bots, wrong addresses and more than one address", async () => {
+		await openForm();
+		expect(await signUp({ website: "https://spam.example" })).toEqual({});
+		for (const email of ["", "nobody", "a@example.org, b@example.org", "a@example.org\nBcc: b@example.org", 5]) expect(await signUp({ email })).toEqual({ problem: "email" });
+		expect(asked(VERIFY)).toHaveLength(0);
+		expect(asked(EMAILS)).toHaveLength(0);
+	});
+
+	it("refuses who Turnstile refuses", async () => {
+		await openForm();
+		expect(await signUp({}, false)).toEqual({ problem: "robot" });
+		expect(asked(EMAILS)).toHaveLength(0);
+	});
+
+	it("sends one address three links a day, however it is written", async () => {
+		await openForm();
+		for (const email of ["visitor@example.org", "Visitor@Example.org", "visitor@example.org"]) expect(await signUp({ email })).toEqual({});
+		expect(await signUp()).toEqual({ problem: "sent" });
+		expect(await signUp({ email: "other@example.org" })).toEqual({});
+		expect(sent(EMAILS)).toHaveLength(4);
+		// What is kept says nothing about who it was.
+		expect(JSON.stringify((await host.inspect.kv.list()).filter(({ id }) => id === "state:sign-ups"))).not.toContain("example.org");
+	});
+
+	it("takes 40 sign-ups an hour from one network", async () => {
+		await openForm();
+		for (let i = 0; i < 40; i++) expect(await signUp({ email: `visitor${i}@example.org` }, true, "192.0.2.1")).toEqual({});
+		expect(sent(VERIFY)[0].remoteip).toBe("192.0.2.1");
+		expect(await signUp({ email: "last@example.org" }, true, "192.0.2.1")).toEqual({ problem: "busy" });
+		expect(await signUp({ email: "last@example.org" }, true, "192.0.2.2")).toEqual({});
+		expect(JSON.stringify(await host.inspect.kv.list())).not.toContain("192.0.2");
+	});
+
+	it("asks which one when there are several", async () => {
+		await openForm();
+		await host.fixtures.collection({ slug: "events", label: "Events", supports: ["drafts"], routable: true, urlPattern: "/events/{slug}", fields: [{ slug: "title", label: "Title", type: "string" }] });
+		const audience = { segmentId: SEGMENT_ID, topicId: TOPIC_ID };
+		for (const [key, value] of Object.entries({ enabledCollections: ["posts", "events"], signUpCollections: ["posts", "events"], audiences: { posts: audience, events: { ...audience, topicId: "top_2" } } })) await host.fixtures.plugin.setting(key, value);
+		expect((await call("sign-up/form")).lists).toHaveLength(2);
+		expect(await signUp({ lists: [] })).toEqual({ problem: "lists" });
+		expect(await signUp({ lists: ["pages"] })).toEqual({ problem: "lists" });
+		expect(await signUp({ lists: ["events"] })).toEqual({});
+		expect(sent(EMAILS)[0].text).toContain("to email you: Events.");
+	});
+});
+
+describe("confirming", () => {
+	it("adds the person of the link", async () => {
+		await openForm();
+		await host.http.respond(`${CONTACTS}/visitor%40example.org`, json({ name: "not_found", message: "Contact not found" }, 404));
+		await host.http.respond(CONTACTS, json({ id: "c_1" }));
+		await signUp();
+		const [, token] = /#broadcasts=(\S+)/.exec(sent(EMAILS)[0].text)!;
+		expect(await call("sign-up/confirm", { token })).toEqual({});
+		expect(sent(CONTACTS)).toEqual([{ email: "visitor@example.org", unsubscribed: false, segments: [{ id: SEGMENT_ID }], topics: [{ id: TOPIC_ID, subscription: "opt_in" }] }]);
+	});
+
+	it("refuses a link that is old, changed or made by someone else", async () => {
+		await openForm();
+		const good = await tokenOf({});
+		const other = await tokenOf({ email: "someone@example.org" }, "another key");
+		for (const token of ["", "x", "x.y", await tokenOf({ until: Date.now() - 1 }), other, `${other.split(".")[0]}.${good.split(".")[1]}`]) {
+			expect(await call("sign-up/confirm", { token })).toEqual({ problem: "expired" });
+		}
+		expect(asked(CONTACTS)).toHaveLength(0);
+	});
+
+	it("adds nobody to a collection that is no longer offered", async () => {
+		await openForm({ signUpCollections: [] });
+		expect(await call("sign-up/confirm", { token: await tokenOf({}) })).toEqual({ problem: "closed" });
+		expect(asked(CONTACTS)).toHaveLength(0);
+	});
+});
+
+describe("adding someone to the lists", () => {
+	/** Answers each request with what is given for it, and says what was changed. */
+	async function subscribe(answers: Record<string, unknown>) {
+		const changes: Array<[string, unknown]> = [];
+		const http = {
+			async fetch(url: string, init?: RequestInit) {
+				const path = url.replace("https://api.resend.com", "").replace(/\?.*/, "");
+				if (init?.method !== "GET") {
+					changes.push([`${init?.method} ${path}`, init?.body ? JSON.parse(String(init.body)) : undefined]);
+					return json({ id: "x" });
+				}
+				return path in answers ? json(answers[path]) : json({ name: "not_found", message: "Not found" }, 404);
+			},
+		};
+		await createResendClient(http, "key", async () => {}).subscribe("a@b.c", ["seg_1"], ["top_1"]);
+		return changes;
+	}
+	const TOPICS = { "/topics": { data: [{ id: "top_1", name: "News" }, { id: "top_2", name: "Events" }], has_more: false } };
+	const PATH = "/contacts/a%40b.c";
+	const [IN, OUT] = [{ id: "top_1", subscription: "opt_in" }, { id: "top_2", subscription: "opt_out" }];
+
+	it("gives someone new only what they asked for", async () => {
+		expect(await subscribe(TOPICS)).toEqual([["POST /contacts", { email: "a@b.c", unsubscribed: false, segments: [{ id: "seg_1" }], topics: [IN, OUT] }]]);
+	});
+
+	it("leaves the other subjects of a subscriber alone", async () => {
+		const known = { ...TOPICS, [PATH]: { unsubscribed: false }, [`${PATH}/segments`]: { data: [{ id: "seg_1" }], has_more: false } };
+		expect(await subscribe(known)).toEqual([[`PATCH ${PATH}/topics`, [IN]]]);
+	});
+
+	it("does not bring back what someone had left", async () => {
+		const left = { ...TOPICS, [PATH]: { unsubscribed: true }, [`${PATH}/segments`]: { data: [], has_more: false } };
+		expect(await subscribe(left)).toEqual([[`POST ${PATH}/segments/seg_1`, undefined], [`PATCH ${PATH}/topics`, [IN, OUT]], [`PATCH ${PATH}`, { unsubscribed: false }]]);
+	});
+});
+
+describe("the Sign-up tab", () => {
+	const submit = async (action: string, values: Record<string, unknown>) => (await host.admin.submit("/overview", action, values)).toast;
+
+	it("says what is missing, and saves what people can sign up for", async () => {
+		await openForm({ signUpCollections: [], turnstileSiteKey: "" });
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("until you have added a collection to sign up for and both Turnstile keys.");
+		expect((await submit("save_sign_up", { sign_up_collections: ["posts", "unknown"], privacy_url: "javascript:alert(1)" }))?.type).toBe("error");
+		expect((await submit("save_sign_up", { sign_up_collections: ["posts", "unknown"], privacy_url: "https://example.com/privacy" }))?.type).toBe("success");
+		expect(await host.inspect.setting("signUpCollections")).toEqual(["posts"]);
+	});
+
+	it("checks the secret key with Cloudflare, and never shows it again", async () => {
+		await openForm({ turnstileSiteKey: "" });
+		await host.http.respond(VERIFY, json({ success: false, "error-codes": ["invalid-input-secret"] }));
+		expect((await submit("save_turnstile", { site_key: "0x4new", turnstile_secret: "0x4wrong" }))?.message).toContain("Cloudflare does not know this secret key");
+		expect((await host.inspect.setting("turnstileSiteKey")) ?? "").toBe("");
+		await host.http.respond(VERIFY, json({ success: false, "error-codes": ["invalid-input-response"] }));
+		expect((await submit("save_turnstile", { site_key: "0x4new", turnstile_secret: "0x4right" }))?.type).toBe("success");
+		// An empty field keeps the key.
+		expect((await submit("save_turnstile", { site_key: "0x4new", turnstile_secret: "" }))?.type).toBe("success");
+		await signUp();
+		expect(sent(VERIFY).at(-1).secret).toBe("0x4right");
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).not.toContain("0x4right");
+	});
+});
+
+describe("the files for the site", () => {
+	it("uses the same names as the plugin", () => {
+		for (const name of ['"sign-up/form"', '"sign-up"', '"sign-up/confirm"']) expect(component).toContain(name);
+		expect(block).toContain('type: "broadcasts-sign-up"');
+		expect(guide).toContain("\n## For AI assistants\n");
+		// Each answer of the plugin has its words.
+		for (const problem of ["email", "lists", "robot", "busy", "sent", "closed", "expired", "failed"]) expect(component).toMatch(new RegExp(`\\n\\t\\t${problem}: "`));
+	});
+});

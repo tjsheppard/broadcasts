@@ -20,6 +20,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
    - read your entries, and the changes to them that are not published yet, to make the email from the version that goes live
    - read which collections and fields you have
    - reach `api.resend.com` to send and to read the results, and `cloudflare-dns.com` to look up your domain for the [sender logo](#sender-logo-bimi)
+   - reach `challenges.cloudflare.com` to keep bots out of the [sign-up form](#sign-up-form). It is only used once you set that up
 4. If your site runs on Cloudflare, deploy it once more, without changing anything. **Broadcasts** then shows in the menu.
 
 Updates are under **Plugins → Check for updates**.
@@ -85,10 +86,28 @@ placeholder pictures load from placehold.co.
 
 Most plugin updates do not change this page. Some have one step left, which is to replace it with a
 new copy. Administrators then see a message such as **Version 1.1.0: one step left** in **Broadcasts** and on the page, with a prompt and steps to
-finish it. Everything keeps working until then. Only updates that end in .0, such as 1.1.0, can have that step.
+finish it. Until then your emails go out as usual, but previews may not work. Only updates that end in .0, such as 1.1.0, can have that step.
 
 The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
 EmDash** at the top closes the page, and warns you when you have changes that are not saved.
+
+## Sign-up form
+
+Visitors can sign up for your emails on your site. It is optional, and starts in the **Sign-up** tab: choose what people can
+sign up for, and add two free keys of [Cloudflare Turnstile](https://www.cloudflare.com/application-services/products/turnstile/),
+which keeps bots out. Then copy [two files](examples/sign-up) into your site. The [guide](examples/sign-up/README.md) has the
+steps, and the tab has a prompt that lets your AI assistant do it.
+
+Editors then add a **Newsletter sign-up** block to an entry, in the text or as a card, and you can put the same form in any
+page of your site. It takes the font and colours of the page, and the button follows your **Appearance**. Emails leave the
+block out.
+
+- Someone who signs up gets an email with a link that works for 7 days. They join the default segment and topic of the
+  collection only when they press **Confirm subscription** on your site, so nobody can sign up someone else.
+- People only get what they ask for. If you offer several collections, they tick the ones they want.
+- The form never says whether an address is already subscribed.
+- An address can get 3 links a day, and one network can send 40 sign-ups an hour. Each link is an email that counts
+  towards your Resend plan.
 
 ## Workflow
 
@@ -172,7 +191,7 @@ entries or anything in Resend.
   preview text saved on each entry. Your settings stay. Because the sent history is forgotten, entries that were already
   emailed could be sent again.
 - **Reset settings** removes the API key, sender, footer texts, collection settings, appearance, the address of the preview
-  page and where emails load your logo from. The broadcasts and the choices saved on entries stay, but scheduled ones cannot
+  page, where emails load your logo from, the sign-up settings and both Turnstile keys. The broadcasts and the choices saved on entries stay, but scheduled ones cannot
   send until you set the plugin up again.
 
 To remove everything, clear the broadcasts first, because the tabs are hidden until an API key is connected again.
@@ -183,6 +202,9 @@ Emails you have already sent load their logo and icon from your site each time t
 your media library, which is the default, those emails do not need the plugin. If you chose the plugin, they lose the logo
 and icon once it is removed or switched off. **Advanced** says when emails you have sent need the plugin, and changing the
 choice there only helps new emails. Scheduled broadcasts are sent by the plugin, so they do not go out without it.
+
+The [sign-up form](#sign-up-form) disappears from your site by itself. The guide says
+[how to take out its files](examples/sign-up/README.md#remove-it). People who signed up stay in Resend.
 
 ## Sender logo (BIMI)
 
@@ -250,7 +272,10 @@ it into `emdash({ sandboxed: [broadcasts] })`.
 `pnpm run test` builds the plugin and runs its tests through Worker Loader using
 EmDash's production sandbox wrapper and host bridge.
 
-EmDash takes a plugin of 128 KB at most. `pnpm run build` fails when it is larger, as a release would.
+EmDash takes a plugin of 128 KB at most. `pnpm run build` fails when it is larger, as a release would. What people only
+see once the preview page is set up, such as the sample email, is in that page to save room, and the sign-up form is in its
+own files. The plugin keeps what has to
+be trusted or has to work by itself: settings, keys, and making and sending emails.
 
 ## Publish
 

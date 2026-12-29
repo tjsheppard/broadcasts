@@ -145,6 +145,22 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
             await request("POST", "/emails", { from, to: [to], subject, html, text });
         },
 
+        async subscribe(email, segmentIds, topicIds) {
+            const path = `/contacts/${encodeURIComponent(email)}`;
+            const contact = await ifExists(request<{ unsubscribed?: boolean }>("GET", path));
+            // Someone who gets nothing now should only get what they ask for. Other subjects can be on for everyone, or be what they left.
+            const others = !contact || contact.unsubscribed ? (await listAll("/topics")).filter(({ id }) => !topicIds.includes(id)) : [];
+            const topics = [...topicIds.map((id) => ({ id, subscription: "opt_in" })), ...others.map(({ id }) => ({ id, subscription: "opt_out" }))];
+            if (!contact) {
+                await request("POST", "/contacts", { email, unsubscribed: false, segments: segmentIds.map((id) => ({ id })), topics });
+                return;
+            }
+            const inside = new Set((await listAll(`${path}/segments`)).map(({ id }) => id));
+            for (const id of segmentIds) if (!inside.has(id)) await request("POST", `${path}/segments/${encodeURIComponent(id)}`);
+            await request("PATCH", `${path}/topics`, topics);
+            if (contact.unsubscribed) await request("PATCH", path, { unsubscribed: false });
+        },
+
         async getResults(ids, since) {
             // Without a start, Resend only looks at the last seven days.
             const query = `start_date=${since}&dimensions=broadcast&metrics=${Object.values(METRICS).join(",")}&broadcast_id=${ids.map(encodeURIComponent).join(",")}`;

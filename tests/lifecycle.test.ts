@@ -829,6 +829,7 @@ describe("admin pages", () => {
 			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address"],
 			Collections: ["collections", "reload", "collection_from", "collection_reply_to", "segment", "lock_segment", "topic", "lock_topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
 			Appearance: ["preview_path"],
+			"Sign-up": ["privacy_url", "site_key", "turnstile_secret"],
 			Advanced: ["picture_home", "clear_broadcasts", "reset_settings"],
 		};
 		expect(Object.keys(tabs)).toEqual(Object.keys(expected));

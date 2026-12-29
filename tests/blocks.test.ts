@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import emdashComponentsSource from "../node_modules/emdash/src/components/index.ts?raw";
 import { renderEmail } from "../src/lib/render";
-import { SAMPLE_BODY } from "../src/lib/sample";
+import { SAMPLE_BODY } from "./sample";
 import { modernView, outlookView } from "./views";
 
 const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";

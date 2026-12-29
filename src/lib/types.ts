@@ -76,6 +76,12 @@ export interface Settings {
     webPages: Record<string, boolean>;
     /** Whether emails of a collection show the title and subtitle above the body, by collection slug. See `showsTitle`. */
     showTitles: Record<string, boolean>;
+    /** Collections that visitors of the site can sign up for. See sign-up.ts. */
+    signUpCollections: string[];
+    /** Cloudflare's public key for the sign-up form. The secret one is only read where it is needed. */
+    turnstileSiteKey: string;
+    /** The privacy notice that the sign-up form links to; empty for no link. */
+    privacyUrl: string;
     /** Path of the site's own email preview page; empty when it has none. */
     previewPath: string;
     /** The plugin version that page was from when it was last opened; empty when it has not been yet. */

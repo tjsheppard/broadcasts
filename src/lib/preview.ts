@@ -8,7 +8,7 @@ import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, keepEarlier } from "./pictures.js";
 import { prepare } from "./prepare.js";
-import { ABOUT, isOlder, PAGE_PATH, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
+import { isOlder, PAGE_PATH, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate } from "./preview-page.js";
 import { renderSample } from "./sample.js";
 import { lastTestAt, testEmailWait } from "./send-limit.js";
 import type { RenderResult } from "./render.js";
@@ -38,8 +38,6 @@ interface Choice {
 /** A picture the page can choose from the media library, using the reader's own login. */
 interface Picture {
     name: string;
-    label: string;
-    help: string;
     value: string;
     saved: string;
     /** The address of the plugin's small copy, or null when the page still has to make one. */
@@ -51,8 +49,7 @@ interface Picture {
 /**
  * What examples/email-preview.astro shows. Site owners keep their own copy of that page, and an old copy has to keep
  * working, so only ever add to this. `problem` is shown in place of the email. The page asks again with the picked value
- * of each of the `choices` and `images` in its query string. An `update` is shown above the email, and
- * `about` names the plugin for the browser tab, also when there is a problem.
+ * of each of the `choices` and `images`. An `update` is shown above the email.
  */
 interface Email {
     title: string;
@@ -61,7 +58,7 @@ interface Email {
     from?: string;
     /** The logo inboxes can put beside an email from this sender, when the domain is set up for it. */
     senderLogo?: string;
-    html: { light: string; dark: string };
+    html: string;
     choices?: Choice[];
     images?: Picture[];
     /** Whether the page has to add the copies to the media library. Only administrators get it. */
@@ -73,10 +70,13 @@ interface Email {
     /** Whether the site is known to resize pictures, for the page to check. Editors cannot change it, so they do not get this. */
     resizer?: boolean | null;
     update?: PageUpdate;
-    about?: typeof ABOUT;
 }
-type Problem = { problem: string; about?: typeof ABOUT };
-type Preview = Problem | Email;
+type Problem = { problem: string };
+/** An old copy of the page needs `about`. */
+type Preview = (Problem & { about?: object }) | Email;
+
+/** Older copies of the page do not bring the sample email, and cannot show what they get now. */
+const FIRST_PAGE = "0.29.0";
 
 /** What the page shows, and the same email as it can be sent. */
 interface Shown {
@@ -167,6 +167,9 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         await ctx.settings.set("previewPageVersion", version);
         settings.previewPageVersion = version;
     }
+    if (version && isOlder(version, FIRST_PAGE)) {
+        return { problem: "This page is from an older version of Broadcasts. An administrator can finish the update in the Appearance tab.", about: {} };
+    }
     const admin = isAdmin(routeCtx.user);
     // Opened with `setupLink`.
     const setup = admin && version && !settings.previewPath ? previewPath(str(query.setup)) : null;
@@ -175,9 +178,8 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         settings.previewPath = setup;
     }
     const shown = await show(ctx, settings, query, admin);
-    if ("problem" in shown) return { ...shown, about: ABOUT };
+    if ("problem" in shown) return shown;
     const { preview } = shown;
-    preview.about = ABOUT;
     preview.sendTo = routeCtx.user?.email;
     if (routeCtx.user) {
         const [sentAt, wait] = await Promise.all([lastTestAt(ctx, routeCtx.user.id), testEmailWait(ctx, routeCtx.user.id)]);
@@ -241,7 +243,7 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
     const approved = record && approvedNote(record, canRetry(settings, record, entry));
     if (approved) {
         return {
-            preview: { title: record.subject, description: record.preheader, note: approved, from: record.from, html: bothModes(record.html) },
+            preview: { title: record.subject, description: record.preheader, note: approved, from: record.from, html: record.html },
             collection: slug,
             subject: record.subject,
             render: { html: record.html, text: record.text, errors: [] },
@@ -254,7 +256,7 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
             description: preheader,
             note: `This is the ${entry.status === "published" ? "published" : "last saved"} version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.`,
             from: sender.from,
-            html: bothModes(render.html),
+            html: render.html,
         },
         collection: slug,
         subject,
@@ -313,16 +315,16 @@ function showBrand(ctx: PluginContext, settings: Settings, query: Record<string,
     const iconUrl = pickedImage(query.icon, settings.iconUrl);
     const values: Record<string, string> = { base: baseColor, accent: accentColor, font, radius };
     const saved: Record<string, string> = { base: settings.baseColor, accent: settings.accentColor, font: settings.font, radius: settings.radius };
-    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius });
+    const render = renderSample(ctx, { ...settings, logoUrl, iconUrl, baseColor, accentColor, font, radius }, query.sample);
     const copies = (url: string) => ({ copy: copyUrl(ctx, settings, url), file: settings.pictureCopies[url]?.file ?? null });
     const preview: Email = {
         title: ctx.site.name || "Your brand",
         description: "A sample email",
         note: "Links do not open here.",
-        html: bothModes(render.html),
+        html: render.html,
         images: [
-            { name: "logo", label: "Logo", help: "At the top left of your emails. Without one, your icon is shown, or your site name if you have neither.", value: logoUrl, saved: settings.logoUrl, ...copies(logoUrl) },
-            { name: "icon", label: "Icon", help: "In the footer of your emails, as a small sign-off. Without a logo, it is at the top instead. A square picture works best.", value: iconUrl, saved: settings.iconUrl, ...copies(iconUrl) },
+            { name: "logo", value: logoUrl, saved: settings.logoUrl, ...copies(logoUrl) },
+            { name: "icon", value: iconUrl, saved: settings.iconUrl, ...copies(iconUrl) },
         ],
         library: settings.pictureHome === "library",
         choices: CHOICES.map((choice) => ({ ...choice, value: values[choice.name], saved: saved[choice.name] })),
@@ -350,17 +352,4 @@ export async function handleSaveBrand(routeCtx: SandboxedRouteContext, rawCtx: P
     await settings.set("radius", radius);
     await keepEarlier(ctx, saved, { ...saved, logoUrl, iconUrl });
     return {};
-}
-
-/** An email follows the reader's device. The preview needs it fixed to one mode, whatever device it is opened on. */
-function bothModes(html: string): { light: string; dark: string } {
-    const headEnd = Math.max(html.indexOf("</head>"), 0);
-    const fix = (mode: "light" | "dark") =>
-        html
-            .slice(0, headEnd)
-            .replace("(prefers-color-scheme:dark)", mode === "dark" ? "all" : "not all")
-            .replace(/(color-schemes?(?::|" content="))light dark/g, `$1${mode}`) +
-        // The page's frame may not open windows, so this stops every link from going anywhere.
-        `<base target="_blank">${html.slice(headEnd)}`;
-    return { light: fix("light"), dark: fix("dark") };
 }

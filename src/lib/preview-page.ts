@@ -1,5 +1,4 @@
 import type { PluginContext } from "emdash/plugin";
-import { ICON_URL } from "./icon.js";
 import type { Settings } from "./types.js";
 
 /**
@@ -12,6 +11,7 @@ import type { Settings } from "./types.js";
  */
 const PAGE_CHANGES: Array<{ version: string; change: string }> = [
     { version: "0.27.0", change: "The first page for Broadcasts." },
+    { version: "0.29.0", change: "It now holds the sample email and draws your design in the Appearance tab." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -29,6 +29,9 @@ const REPO = "https://github.com/tjsheppard/broadcasts";
 export const previewGuideUrl = (ctx: PluginContext) =>
     `${REPO}/blob/${encodeURIComponent(`broadcasts@${ctx.plugin.version}`)}/examples/email-preview.md`;
 
+/** The same for the sign-up form. */
+export const signUpGuideUrl = (ctx: PluginContext) => previewGuideUrl(ctx).replace("email-preview.md", "sign-up/README.md");
+
 /** A part of the README of the installed version. */
 export const readmeUrl = (ctx: PluginContext, part: string) => `${REPO}/blob/${encodeURIComponent(`broadcasts@${ctx.plugin.version}`)}/README.md#${part}`;
 
@@ -44,9 +47,6 @@ export function isOlder(a: string, b: string): boolean {
     const different = left.findIndex((part, i) => part !== right[i]);
     return different >= 0 && left[different] < right[different];
 }
-
-/** What the page is told about the plugin, so that its browser tab can name it. `logo` is a square picture as `data:`. */
-export const ABOUT = { name: "Broadcasts", logo: ICON_URL };
 
 export interface PageUpdate {
     title: string;
@@ -65,7 +65,7 @@ export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate |
     const guide = previewGuideUrl(ctx);
     return {
         title: `Version ${ctx.plugin.version}: one step left`,
-        text: `Use your AI assistant to complete the installation of the latest update, which replaces the email preview page of your site. Until then, everything keeps working as before. New on the page: ${changes.join(" ")}`,
+        text: `Use your AI assistant to complete the installation of the latest update, which replaces the email preview page of your site. Until then, previews do not work, but your emails go out as usual. New on the page: ${changes.join(" ")}`,
         prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${guide}`,
         guide: `${guide}#update-the-page`,
     };

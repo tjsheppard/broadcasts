@@ -3,7 +3,6 @@ import { pluginResponse } from "emdash/plugin";
 import { frugal } from "./ctx.js";
 import { sha256 } from "./fields.js";
 import { safeUrl } from "./render.js";
-import { drawSwatch } from "./swatch.js";
 import { isSitePath, loadSettings } from "./settings.js";
 import type { BroadcastRecord, PictureHome, Settings } from "./types.js";
 import { ADMINS_ONLY, isAdmin } from "./ui.js";
@@ -91,11 +90,7 @@ export async function handleStoredPicture(routeCtx: SandboxedRouteContext, rawCt
 
 /** Open to everyone, like the media library, as inboxes load it. The address changes with the picture, so it can be cached for good. */
 export async function handlePicture(routeCtx: SandboxedRouteContext, ctx: PluginContext): Promise<PluginResponse> {
-    const { id, h, show, value } = (routeCtx.input ?? {}) as Record<string, unknown>;
-    if (show !== undefined) {
-        const drawn = await drawSwatch(show, value);
-        return drawn ? pluginResponse({ headers: { "content-type": "image/png" }, body: { kind: "bytes", value: drawn } }) : pluginResponse({ status: 404 });
-    }
+    const { id, h } = (routeCtx.input ?? {}) as Record<string, unknown>;
     const files = typeof id === "string" && /^[0-9a-f]{32}$/.test(id) ? await ctx.kv.get<Files>(fileKey(id)) : null;
     const file = files?.[HEIGHTS.find((height) => String(height) === h) ?? 120];
     if (!file) return pluginResponse({ status: 404 });
@@ -104,10 +99,6 @@ export async function handlePicture(routeCtx: SandboxedRouteContext, ctx: Plugin
 
 const address = (ctx: PluginContext, id: string, height: Height) =>
     `/_emdash/api/plugins/${encodeURIComponent(ctx.plugin.id)}/picture?${new URLSearchParams({ id, h: String(height) })}`;
-
-/** The address of the picture of a choice in the Appearance tab. The version is there as a later one may draw it differently. */
-export const swatchUrl = (ctx: PluginContext, choice: { show: "base" | "accent" | "font" | "radius" | "none"; value: string }) =>
-    `/_emdash/api/plugins/${encodeURIComponent(ctx.plugin.id)}/picture?${new URLSearchParams({ ...choice, v: ctx.plugin.version })}`;
 
 /** The address of the plugin's own copy of a picture, or null when the preview page has not made one yet. */
 export function copyUrl(ctx: PluginContext, settings: Settings, url: string, height: Height = 120): string | null {

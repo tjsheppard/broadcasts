@@ -27,9 +27,10 @@
 	//                 publishes, so that the email is the version that goes live
 	// schema:read     list collections and detect the title/body/image fields
 	// network:request call the Resend API (api.resend.com) to send and to read results, and look up the public DNS records of the
-	//                 sender's domain for the sender logo (cloudflare-dns.com)
+	//                 sender's domain for the sender logo (cloudflare-dns.com). For the sign-up form, also add people to
+	//                 Resend and ask Cloudflare Turnstile whether a visitor is a bot (challenges.cloudflare.com)
 	"capabilities": ["content:read", "content:revisions:read", "network:request", "schema:read"],
-	"allowedHosts": ["api.resend.com", "cloudflare-dns.com"],
+	"allowedHosts": ["api.resend.com", "challenges.cloudflare.com", "cloudflare-dns.com"],
 
 	"storage": {
 		// One broadcast record per entry, keyed `${collection}:${entryId}`.
@@ -53,6 +54,11 @@
 				"type": "secret",
 				"label": "Resend API key",
 				"description": "Set this on the Broadcasts page."
+			},
+			"turnstileSecret": {
+				"type": "secret",
+				"label": "Turnstile secret key",
+				"description": "Set this on the Broadcasts page, in the Sign-up tab."
 			}
 		},
 		"editorPanels": [

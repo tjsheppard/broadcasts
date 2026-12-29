@@ -36,6 +36,11 @@ export interface ProviderClient {
     deleteBroadcast(id: string): Promise<void>;
     /** Sends a test to one person. */
     sendEmail(email: OutgoingEmail): Promise<void>;
+    /**
+     * Adds someone who asked for it to these lists and subjects, whether or not they are known already. Someone who is
+     * new, or had unsubscribed from everything, gets only what they ask for now. Other people keep what they had.
+     */
+    subscribe(email: string, segmentIds: string[], topicIds: string[]): Promise<void>;
     /** What became of the emails of up to 100 broadcasts, by broadcast id. `since` is a day before the first of them went out. */
     getResults(ids: string[], since: string): Promise<Map<string, BroadcastResults>>;
     /** The links people clicked in a broadcast, most clicked first. */

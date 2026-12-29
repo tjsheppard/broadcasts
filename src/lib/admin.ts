@@ -12,8 +12,9 @@ import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath, pageCheck, setupLink } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { backToReports, customPeriod, parsePeriod, reportBlocks, REPORT_PAGE_ACTION, resultsBlocks, splitPeriod, type Period } from "./reports.js";
-import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
+import { clientFor, deleteSelection, dismiss, isSitePath, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs } from "./settings-tabs.js";
+import { canOffer, isTurnstileSecret } from "./sign-up.js";
 import { getCollectionInfo, getRecord, reconcileStale, revokeApproval, sendRecord } from "./state.js";
 import { countSubscribers, forgetSubscribers, subscribersBlocks } from "./subscribers.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
@@ -28,6 +29,8 @@ const SAVES = new Map<string, Save>([
     ["save_collections", saveCollections],
     ["save_preview_page", savePreviewPage],
     [PICTURE_HOME_ACTION, savePictureHome],
+    ["save_sign_up", saveSignUp],
+    ["save_turnstile", saveTurnstile],
 ]);
 
 function saveFor(actionId = ""): Save | undefined {
@@ -215,7 +218,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         ...(problem ? [problem] : []),
         ...(update
             ? [
-                  banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${AFTER_DEPLOY} Until then, everything keeps working as before.`, "alert", update.title),
+                  banner(`Use your AI assistant to complete the installation of the latest update. The Appearance tab has what to give it. ${AFTER_DEPLOY} Until then, previews do not work, but your emails go out as usual.`, "alert", update.title),
                   actions(button("refresh", "Check again")),
               ]
             : []),
@@ -349,6 +352,31 @@ async function savePictureHome(ctx: PluginContext, values: Record<string, unknow
     if (home !== "library" && home !== "plugin") return fail("Choose where emails load them from.");
     await ctx.settings.set("pictureHome", home);
     return ok("Saved. New emails use this.");
+}
+
+async function saveSignUp(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
+    const privacyUrl = str(values.privacy_url, 500);
+    if (privacyUrl && !isSitePath(privacyUrl) && !/^https:\/\/[^\s"<>]+$/.test(privacyUrl)) {
+        return fail("The privacy notice must be a path on this site, such as /privacy, or an address that starts with https://.");
+    }
+    const settings = await loadSettings(ctx);
+    // The form has no collections when none is ready.
+    const chosen = Array.isArray(values.sign_up_collections) ? values.sign_up_collections : [];
+    await ctx.settings.set("signUpCollections", settings.enabledCollections.filter((slug) => chosen.includes(slug) && canOffer(settings, slug)));
+    await ctx.settings.set("privacyUrl", privacyUrl);
+    return ok("Sign-up saved.");
+}
+
+/** An empty secret keeps the saved one, as the form never shows it. */
+async function saveTurnstile(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
+    const siteKey = str(values.site_key, 100);
+    const secret = str(values.turnstile_secret, 200);
+    if (siteKey && !/^[\w-]+$/.test(siteKey)) return fail("That is not a Turnstile site key.");
+    if (secret && secret === siteKey) return fail("These are the same key. The secret key is the other one.");
+    if (secret && !(await isTurnstileSecret(ctx, secret))) return fail("Cloudflare does not know this secret key. Copy it again.");
+    await ctx.settings.set("turnstileSiteKey", siteKey);
+    if (secret) await ctx.settings.set("turnstileSecret", secret);
+    return ok("Turnstile keys saved.");
 }
 
 async function saveMapping(ctx: PluginContext, slug: string, values: Record<string, unknown>): Promise<Toast> {

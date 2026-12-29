@@ -29,13 +29,16 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         const value = stored.get(key);
         return known(value) ? value : usual;
     };
-    const enabledCollections = stored.get("enabledCollections");
+    const slugs = (key: string): string[] => {
+        const value = stored.get(key);
+        return Array.isArray(value) ? value : [];
+    };
     const resizer = stored.get("resizer");
     const choicesResetAt = stored.get("choicesResetAt");
     return {
         provider: resend,
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
-        enabledCollections: Array.isArray(enabledCollections) ? enabledCollections : [],
+        enabledCollections: slugs("enabledCollections"),
         fieldMaps: each("fieldMaps"),
         audiences: each("audiences"),
         senders: each("senders"),
@@ -55,6 +58,9 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         footerTexts: each("footerTexts"),
         webPages: each("webPages"),
         showTitles: each("showTitles"),
+        signUpCollections: slugs("signUpCollections"),
+        turnstileSiteKey: text("turnstileSiteKey"),
+        privacyUrl: text("privacyUrl"),
         previewPath: text("previewPath"),
         previewPageVersion: pageVersion(stored.get("previewPageVersion")),
         choicesResetAt: typeof choicesResetAt === "number" ? choicesResetAt : 0,
@@ -158,7 +164,8 @@ export async function resetChoices(ctx: PluginContext): Promise<void> {
 /** Puts every setting back to how it was on the first day. Broadcasts and the choices saved on entries stay. */
 export async function resetSettings(ctx: PluginContext): Promise<void> {
     // Read first, as a secret may be missing from the list and `frugal` skips what it believes is not there.
-    await ctx.settings.get("apiKey");
+    await Promise.all(["apiKey", "turnstileSecret"].map((key) => ctx.settings.get(key)));
+    await ctx.settings.delete("turnstileSecret");
     for (const { key } of await ctx.settings.list()) {
         // Without the time of the last clear, the choices forgotten then would come back.
         if (key !== "apiKey" && key !== "choicesResetAt") await ctx.settings.delete(key);

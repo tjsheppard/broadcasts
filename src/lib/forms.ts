@@ -28,7 +28,7 @@ export function str(value: unknown, max = 300): string {
     return typeof value === "string" ? value.trim().slice(0, max) : "";
 }
 
-const RECIPIENT_RE = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
+export const isEmail = (value: string) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(value);
 
 interface TestEmail {
     kind: "Test" | "Preview";
@@ -51,7 +51,7 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
     if (!from) return fail(NO_FROM_ADDRESS);
     const to = str(email.to, 254) || user.email;
     if (!to) return fail("Your account has no email address. Enter one to send this to.");
-    if (!RECIPIENT_RE.test(to)) return fail("Enter a valid email address.");
+    if (!isEmail(to)) return fail("Enter a valid email address.");
     if (email.render.errors.length > 0) return fail(email.render.errors.join(" "));
     // Last, so that an email that cannot be sent anyway does not count.
     const refused = await countTestEmail(ctx, user.id);

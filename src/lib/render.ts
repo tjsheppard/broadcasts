@@ -34,6 +34,8 @@ interface RenderInput {
     font?: string;
     /** Name of the corner radius (see palette.ts); unknown or absent means the default. */
     radius?: string;
+    /** Why someone gets this email, when it is not because they subscribed. It then has no unsubscribe link. */
+    reason?: string;
     /** Words at the bottom of every email. May span several lines. */
     footerText?: string;
     /** Words for the emails of this entry's collection, above those for every email. */
@@ -240,11 +242,10 @@ export function renderEmail(input: RenderInput): RenderResult {
         .map((note) => (note ?? "").split(/\r?\n/).map((line) => line.trim()).join("\n").trim())
         .filter(Boolean);
     const footerNotesHtml = footerNotes.map((note) => `${escapeHtml(note).replaceAll("\n", "<br>")}<br><br>`).join("");
-    const footerReason = `You are receiving this email because you subscribed to ${input.siteName}${siteLink ? ` (${siteLink})` : ""}.`;
-    const footerReasonHtml = `You are receiving this email because you subscribed to ${siteLink
-        ? textLink(escapeHtml(input.siteName), siteLink, theme)
-        : escapeHtml(input.siteName)
-    }.`;
+    const footerReason = input.reason ?? `You are receiving this email because you subscribed to ${input.siteName}${siteLink ? ` (${siteLink})` : ""}.`;
+    const footerReasonHtml = input.reason
+        ? escapeHtml(input.reason)
+        : `You are receiving this email because you subscribed to ${siteLink ? textLink(escapeHtml(input.siteName), siteLink, theme) : escapeHtml(input.siteName)}.<br>\n${textLink("Unsubscribe", unsubscribeUrl, theme)}`;
 
     const html = `<!doctype html>
 <html lang="${escapeHtml(input.locale || "en")}" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -282,8 +283,7 @@ ${cta}
 ${readOnline}
 </td></tr>
 ${signOffRow}<tr><td class="em-muted em-rule" style="padding:${signOff ? "12px" : "16px"} 32px 28px;${signOff ? "" : footerLine}${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
-${footerNotesHtml}${addressHtml}${footerReasonHtml}<br>
-${textLink("Unsubscribe", unsubscribeUrl, theme)}
+${footerNotesHtml}${addressHtml}${footerReasonHtml}
 </td></tr>
 </table>
 ${outlookOnly(CLOSE_CELL)}
@@ -302,10 +302,10 @@ ${outlookOnly(CLOSE_CELL)}
     if (entryUrl && (hasWebPage || body.truncated)) {
         textParts.push(`${body.truncated ? "Continue reading on the web" : readLabel}: ${entryUrl}`);
     }
-    textParts.push(`--\n${[...footerNotes, addressLines.join("\n"), footerReason].filter(Boolean).join("\n\n")}\nUnsubscribe: ${unsubscribeUrl}`);
+    textParts.push(`--\n${[...footerNotes, addressLines.join("\n"), footerReason].filter(Boolean).join("\n\n")}${input.reason ? "" : `\nUnsubscribe: ${unsubscribeUrl}`}`);
     const text = textParts.join("\n\n");
 
-    if (!unsubscribeUrl || !html.includes(escapeHtml(unsubscribeUrl))) {
+    if (!input.reason && (!unsubscribeUrl || !html.includes(escapeHtml(unsubscribeUrl)))) {
         errors.push("The email has no unsubscribe link.");
     }
     const bytes = new TextEncoder().encode(html).byteLength;

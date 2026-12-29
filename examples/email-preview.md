@@ -2,7 +2,7 @@
 
 This adds one page to your own EmDash site. On it, editors see an entry as an email before it is sent, on desktop and mobile, in light and dark mode. It is also where administrators set how every email looks: the logo and icon from the media library, colours, font and corners. A button with your own email address on it sends you what is on the page, so you can compare it with your inbox.
 
-Without the page, emails still go out, but there are no previews and the look cannot be changed. This page is for the Broadcasts plugin, version 0.27.0 or later. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
+Without the page, emails still go out, but there are no previews and the look cannot be changed. This page is for the Broadcasts plugin, version 0.29.0 or later. There is no package to install, and no account or key to add. Nothing is hosted anywhere else.
 
 ## Steps
 
@@ -36,7 +36,7 @@ Access only guards the addresses you add. If the site also answers on a `workers
 
 ## Update the page
 
-Most updates of the plugin do not change this page. Some have one step left, which is to replace it with a new copy. Administrators then see **One step left** in **Broadcasts** and on the page itself. Everything keeps working until you have done it. Only updates that end in .0, such as 1.1.0, can have that step.
+Most updates of the plugin do not change this page. Some have one step left, which is to replace it with a new copy. Administrators then see **One step left** in **Broadcasts** and on the page itself. Your emails go out as usual until you have done it, but previews may not work. Only updates that end in .0, such as 1.1.0, can have that step.
 
 There is one version number, the one of the plugin. EmDash shows it on its plugins page, with any newer version. The preview page only says something when an update has a step left: administrators see a message above the sample email.
 
@@ -52,6 +52,7 @@ These versions changed the page:
 | Version | What changed on the page |
 | --- | --- |
 | 0.27.0 | The first page for Broadcasts |
+| 0.29.0 | Holds the sample email, and draws the pictures of your design in **Appearance**. Until you replace it, previews do not work and the design is shown in words only |
 
 ## For AI assistants
 
