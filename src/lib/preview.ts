@@ -237,7 +237,7 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
 
     const record = await getRecord(ctx, slug, entry.id);
     // The plugin does not keep a copy, and the entry may have changed since.
-    if (record?.status === "sent") return { problem: `This broadcast has been sent. Open it in ${settings.provider.name} to see the email that went out.` };
+    if (record?.status === "sent") return { problem: `This broadcast has been sent. An administrator can open the email that went out in ${settings.provider.name}.` };
     const approved = record && approvedNote(record, canRetry(settings, record, entry));
     if (approved) {
         return {

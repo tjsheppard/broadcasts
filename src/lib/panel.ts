@@ -7,6 +7,7 @@ import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js"
 import { previewLink, type Link } from "./preview.js";
 import { prepare, resolveAudience, type Prepared, type ResolvedAudience } from "./prepare.js";
 import { describeError, type ProviderClient } from "./providers/provider.js";
+import { loadResults, resultFields } from "./reports.js";
 import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
 import {
     approveEntry,
@@ -24,6 +25,7 @@ import {
     broadcastsLink,
     divided,
     fmtTime,
+    isAdmin,
     NO_API_KEY,
     NO_FROM_ADDRESS,
     NONE_VALUE,
@@ -258,7 +260,7 @@ async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     let record = await getRecord(ctx, collection.slug, entry.id);
     if (record?.status === "sending") record = await reconcileStale(ctx, settings, record);
     if (record?.status === "sent" || record?.status === "sending" || record?.status === "approved") {
-        return progressView(env, record);
+        return record.status === "sent" ? sentView(env, record) : progressView(env, record);
     }
 
     if (!lists) {
@@ -288,29 +290,28 @@ function currentAudience(audience: ResolvedAudience | null, lists: AudienceLists
     return audience;
 }
 
-/** A broadcast that is scheduled, on its way or sent. Nothing about it can be edited here. */
-function progressView({ settings, preview }: PanelEnv, record: BroadcastRecord): Block[] {
+/** A broadcast that went out, and what became of it. */
+async function sentView({ settings, client, user }: PanelEnv, record: BroadcastRecord): Promise<Block[]> {
+    const by = `${record.sendAfter ? "scheduled" : "sent"} by ${record.approvedBy}`;
+    const { results, problem } = await loadResults(client, [record]);
+    const found = results.get(record.broadcastId ?? "");
+    return [
+        banner(`${fmtTime(record.sentAt)}, ${by}.`, "default", "Sent"),
+        ...summary(record),
+        ...(found ? [resultFields(found)] : [context(problem ?? "Results can take 15 minutes to appear.")]),
+        ...(record.usesLibrary ? [context(KEEP_PICTURES)] : []),
+        broadcastsLink(),
+        // The provider has the email that went out. The plugin does not keep a copy to preview, and editors have no account there.
+        ...(record.broadcastId && isAdmin(user)
+            ? [actions({ type: "link", label: `Open in ${settings.provider.name}`, target: { kind: "external", url: settings.provider.broadcastUrl(record.broadcastId) }, appearance: "secondary" })]
+            : []),
+    ];
+}
+
+/** A broadcast that is scheduled or on its way. Nothing about it can be edited here. */
+function progressView({ preview }: PanelEnv, record: BroadcastRecord): Block[] {
     if (record.status === "sending") {
         return [banner("Reopen this panel in a moment to see the result.", "default", "Sending"), ...summary(record), ...links(preview)];
-    }
-    if (record.status === "sent") {
-        const by = `${record.sendAfter ? "scheduled" : "sent"} by ${record.approvedBy}`;
-        return [
-            banner(`${fmtTime(record.sentAt)}, ${by}.`, "default", "Sent"),
-            ...summary(record),
-            ...(record.usesLibrary ? [context(KEEP_PICTURES)] : []),
-            // The provider has the email that went out. The plugin does not keep a copy to preview.
-            ...(record.broadcastId
-                ? [
-                      actions({
-                          type: "link",
-                          label: "View sent broadcast",
-                          target: { kind: "external", url: settings.provider.broadcastUrl(record.broadcastId) },
-                          appearance: "secondary",
-                      }),
-                  ]
-                : []),
-        ];
     }
     return [
         banner(`${sendsWhen(record.sendAfter)} Editing the entry cancels it.`, "default", "Scheduled"),

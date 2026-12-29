@@ -74,6 +74,20 @@ describe("resend client", () => {
         expect((await send(fakeHttp(json({ message: "invalid" }, 422)).http)).uncertain).toBe(false);
     });
 
+    it("reads the numbers of each broadcast, counting every email once", async () => {
+        const { http, calls } = fakeHttp(json({ data: [{ broadcast_id: "a", sent: 10, delivered: 9, unique_opened: 4, unique_clicked: 2, unsubscribed: 1, bounced: 1 }] }));
+        const results = await createResendClient(http, "k", noSleep).getResults(["a", "b"], "2026-01-01");
+        expect([...results]).toEqual([["a", { sent: 10, delivered: 9, opened: 4, clicked: 2, unsubscribed: 1, bounced: 1, complained: 0 }]]);
+        const url = new URL(calls[0].url);
+        expect(url.pathname).toBe("/emails/metrics");
+        expect(Object.fromEntries(url.searchParams)).toEqual({
+            start_date: "2026-01-01",
+            dimensions: "broadcast",
+            metrics: "sent,delivered,unique_opened,unique_clicked,unsubscribed,bounced,complained",
+            broadcast_id: "a,b",
+        });
+    });
+
     it("tells a draft from a broadcast that went out and from one that is gone", async () => {
         const { http } = fakeHttp(json({ status: "draft", sent_at: null }), json({ status: "sent", sent_at: "2026-12-01 09:00:00+00" }), json({ message: "gone" }, 404), json({}, 404), json({}, 500));
         const client = createResendClient(http, "k", noSleep);

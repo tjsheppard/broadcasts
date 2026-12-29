@@ -9,8 +9,12 @@ export const NO_FROM_ADDRESS = "There is no From address. An administrator can a
 
 /** `Role.ADMIN` from @emdash-cms/auth. */
 const ADMIN_ROLE = 50;
+/** `Role.EDITOR`, the first that can publish any entry. */
+const EDITOR_ROLE = 40;
 
 export const isAdmin = (user: SandboxedRouteContext["user"]): boolean => (user?.role ?? 0) >= ADMIN_ROLE;
+
+export const isEditor = (user: SandboxedRouteContext["user"]): boolean => (user?.role ?? 0) >= EDITOR_ROLE;
 
 /** The plugin's one admin page, as declared in emdash-plugin.jsonc. */
 const BROADCASTS_PAGE = "/overview";
@@ -19,6 +23,9 @@ const DATE = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeZone: "
 const TIME = new Intl.DateTimeFormat("en-GB", { timeStyle: "short", timeZone: "UTC" });
 
 export const fmtDate = (iso: string) => DATE.format(new Date(iso));
+
+const NUMBER = new Intl.NumberFormat("en-GB");
+export const fmtNumber = (value: number) => NUMBER.format(value);
 
 /** Emails do not hold their pictures. */
 export const KEEP_PICTURES =
@@ -36,6 +43,13 @@ export function audienceLabel(record: Pick<BroadcastRecord, "segmentName" | "top
         ? `${record.segmentName} (topic: ${record.topicName})`
         : record.segmentName;
 }
+
+export const entryLink = (collection: string, id: string) => ({
+    type: "link" as const,
+    // A non-breaking space keeps the link on one line in a narrow column.
+    label: "View\u00a0entry",
+    target: { kind: "content" as const, collection, id },
+});
 
 export function banner(
     description: string,

@@ -123,7 +123,7 @@ describe("email preview", () => {
 		await host.actions.content.update("posts", id, { data: { title: "Changed", content: [paragraph("New text")] } });
 
 		const email = await preview({ collection: "posts", entry: id }, await user("editor"));
-		expect(email.problem).toContain("Open it in Resend");
+		expect(email.problem).toContain("An administrator can open the email that went out in Resend.");
 		expect(email.html).toBeUndefined();
 	});
 
@@ -583,7 +583,7 @@ describe("send to me", () => {
 		const other = await createEntry();
 		await host.actions.content.publish("posts", other);
 		await pressPanel(host, other, "send_now");
-		expect((await send({ collection: "posts", entry: other }, await user("admin"))).data?.problem).toContain("Open it in Resend");
+		expect((await send({ collection: "posts", entry: other }, await user("admin"))).data?.problem).toContain("An administrator can open");
 		expect(emails()).toHaveLength(1);
 	});
 

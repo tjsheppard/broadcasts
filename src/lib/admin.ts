@@ -4,17 +4,20 @@ import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, loadEntry, OPTIONAL_ROLES, ROLE_LABELS, toEntry } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
+import { DASHBOARD_PAGE, dashboardCard } from "./dashboard.js";
 import { overviewBlocks } from "./overview.js";
 import { checkDomain, senderDomains } from "./bimi.js";
 import { AFTER_DEPLOY, pageUpdate } from "./preview-page.js";
 import { keepEarlier } from "./pictures.js";
 import { previewLink, previewPath, pageCheck, setupLink } from "./preview.js";
 import { describeError } from "./providers/provider.js";
+import { backToReports, customPeriod, parsePeriod, reportBlocks, REPORT_PAGE_ACTION, resultsBlocks, splitPeriod, type Period } from "./reports.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs } from "./settings-tabs.js";
 import { getCollectionInfo, getRecord, reconcileStale, revokeApproval, sendRecord } from "./state.js";
+import { countSubscribers, forgetSubscribers, subscribersBlocks } from "./subscribers.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
-import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
+import { banner, countValues, isAdmin as isAdminUser, isEditor, NONE_VALUE } from "./ui.js";
 
 type Save = (ctx: PluginContext, values: Record<string, unknown>) => Promise<Toast>;
 
@@ -40,14 +43,22 @@ export async function handleAdmin(
 ): Promise<BlockResponse> {
     const ctx = frugal(rawCtx);
     const input = readInput(routeCtx.input);
+    // EmDash offers the page and the card on its dashboard to everyone who can log in.
+    if (!isEditor(routeCtx.user)) return { blocks: [{ type: "context", text: "Editors see the site's email broadcasts and their results here." }] };
+    if (input.page === DASHBOARD_PAGE) return { blocks: await dashboardCard(ctx) };
     const isAdmin = isAdminUser(routeCtx.user);
 
     const save = saveFor(input.action_id);
     let toast: Toast | undefined;
     let forceReload = false;
-    let sentCursor: string | undefined;
+    /** Set when the answer is the Reports tab. */
+    let report: ReportView | undefined;
 
-    if (input.type === "form_submit" && save) {
+    if (input.type === "form_submit" && input.action_id === "report_dates") {
+        const period = customPeriod(str(input.values?.from, 10), str(input.values?.to, 10));
+        if (!period) toast = fail("Choose two dates, with the first one before the last.");
+        report = { period: period ?? parsePeriod(undefined), offset: 0 };
+    } else if (input.type === "form_submit" && save) {
         toast = isAdmin ? await save(ctx, input.values ?? {}) : fail("Only administrators can change these settings.");
     } else if (input.type === "block_action") {
         if (input.action_id === "reload") forceReload = true;
@@ -71,14 +82,25 @@ export async function handleAdmin(
             toast = await clear(ctx, input.value);
         } else if (input.action_id === "unlink" && typeof input.value === "string") {
             toast = isAdmin ? await unlink(ctx, input.value) : fail("Only administrators can unlink broadcasts.");
-        } else if (input.action_id === "sent_page") {
+            report = { period: parsePeriod(undefined), offset: 0 };
+        } else if (input.action_id === "reports" || input.action_id === "report_period") {
+            report = { period: parsePeriod(input.value), offset: 0 };
+        } else if (input.action_id === REPORT_PAGE_ACTION) {
             // EmDash's "Load more" sends { cursor, sort }.
-            const { cursor } = (input.value ?? {}) as { cursor?: unknown };
-            if (typeof cursor === "string") sentCursor = cursor;
+            const { value, period } = splitPeriod((input.value as { cursor?: unknown } | null)?.cursor);
+            report = { period, offset: Math.max(Math.trunc(Number(value)) || 0, 0) };
+        } else if (input.action_id === "results") {
+            const { value, period } = splitPeriod(input.value);
+            const blocks = await resultsPage(ctx, value, period, isAdmin);
+            if (blocks) return { blocks };
+            toast = fail("That broadcast is no longer recorded as sent.");
+            report = { period, offset: 0 };
+        } else if (input.action_id === "count_subscribers") {
+            return subscribersPage(ctx);
         }
     }
 
-    const blocks = await broadcastsPage(ctx, { isAdmin, forceReload, sentCursor, routeCtx });
+    const blocks = await broadcastsPage(ctx, { isAdmin, forceReload, report, routeCtx });
     return toast ? { blocks, toast } : { blocks };
 }
 
@@ -91,31 +113,82 @@ const MAX_VALUES = 1800;
 const VALUES_PER_ROW = 32;
 const LISTS = 3;
 const MIN_ROWS = 3;
+/** What the Reports tab holds besides its list of broadcasts. */
+const REPORT_VALUES = 250;
+
+interface ReportView {
+    period: Period;
+    offset: number;
+}
 
 interface PageOptions {
     isAdmin: boolean;
     forceReload: boolean;
-    sentCursor?: string;
+    report?: ReportView;
     routeCtx: SandboxedRouteContext;
 }
 
-/** Everything is a tab of one page. Editors see the broadcasts only, as the settings are for administrators. */
+const PAGE_HEADER: Block = { type: "header", text: "Broadcasts" };
+
+const tabs = (panels: Extract<Block, { type: "tab" }>["panels"], open: number): Block => ({
+    type: "tab",
+    // Keeps the open tab open when a banner appears or goes above it.
+    block_id: "tabs",
+    default_tab: open,
+    panels,
+});
+const REPORTS_TAB = 1;
+
+/** The results of one broadcast, or null when it was unlinked or cleared in the meantime. */
+async function resultsPage(ctx: PluginContext, id: string, period: Period, isAdmin: boolean): Promise<Block[] | null> {
+    const ref = parseRecordId(id);
+    const record = ref && (await getRecord(ctx, ref.collectionSlug, ref.entryId));
+    if (record?.status !== "sent") return null;
+    const settings = await loadSettings(ctx);
+    return [PAGE_HEADER, ...(await resultsBlocks(settings, clientFor(ctx, settings), record, period.value, isAdmin))];
+}
+
+/** Counts on a page of its own, as the calls that takes would leave too few for the tabs. */
+async function subscribersPage(ctx: PluginContext): Promise<BlockResponse> {
+    const client = clientFor(ctx, await loadSettings(ctx));
+    let toast: Toast;
+    try {
+        if (!client) throw new Error("Sending is not set up yet.");
+        const { finished } = await countSubscribers(ctx, client, (await loadAudience(ctx, client)).segments);
+        toast = finished ? ok("Subscribers counted.") : { message: "Not finished yet. Press Keep counting to go on.", type: "info" };
+    } catch (error) {
+        toast = fail(`The count stopped. ${describeError(error)}`);
+    }
+    return { blocks: [PAGE_HEADER, backToReports(""), ...(await subscribersBlocks(ctx, client))], toast };
+}
+
+/** Everything is a tab of one page. Editors see the broadcasts and reports only, as the settings are for administrators. */
 async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise<Block[]> {
-    const { isAdmin, forceReload, sentCursor, routeCtx } = options;
+    const { isAdmin, forceReload, routeCtx } = options;
+    const report = options.report ?? { period: parsePeriod(undefined), offset: 0 };
     const settings = await loadSettings(ctx);
     const provider = settings.provider.name;
+    const about = "Emails an entry to your subscribers when it is published, once an editor has approved it.";
     const header: Block[] = [
-        { type: "header", text: "Broadcasts" },
-        {
-            type: "context",
-            text: `Emails an entry to your ${provider} subscribers when it is published, once an editor has approved it. This is an unofficial plugin, not made by or affiliated with ${provider}.`,
-        },
+        PAGE_HEADER,
+        { type: "context", text: isAdmin ? `${about} It sends with ${provider}. This is an unofficial plugin, not made by or affiliated with ${provider}.` : about },
     ];
     const client = clientFor(ctx, settings);
 
     if (!isAdmin) {
-        const notice = client ? [] : [banner(`An administrator needs to connect ${provider} before broadcasts can be sent.`, "alert")];
-        return [...header, ...notice, ...(await overviewBlocks(ctx, settings, { isAdmin, rows: 15, sentCursor }))];
+        const notice = client ? [] : [banner("An administrator needs to set up sending before broadcasts can go out.", "alert")];
+        const [overview, reports] = await Promise.all([overviewBlocks(ctx, settings, 15), reportBlocks(ctx, settings, client, { ...report, isAdmin, rows: 15 })]);
+        return [
+            ...header,
+            ...notice,
+            tabs(
+                [
+                    { label: "Overview", blocks: overview },
+                    { label: "Reports", blocks: reports },
+                ],
+                options.report ? REPORTS_TAB : 0,
+            ),
+        ];
     }
     if (!client) return [...header, ...connectBlocks(settings.provider)];
 
@@ -123,14 +196,15 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         forceReload,
         appearance: previewLink(routeCtx, ctx, settings, "Open appearance"),
         setup: setupLink(routeCtx, ctx),
-        maxValues: MAX_VALUES - LISTS * MIN_ROWS * VALUES_PER_ROW,
+        maxValues: MAX_VALUES - REPORT_VALUES - LISTS * MIN_ROWS * VALUES_PER_ROW,
     });
-    const rows = Math.floor((MAX_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
-    const overview = await overviewBlocks(ctx, settings, { isAdmin, rows: Math.min(Math.max(rows, MIN_ROWS), 15), sentCursor });
+    const room = Math.floor((MAX_VALUES - REPORT_VALUES - countValues(panels)) / LISTS / VALUES_PER_ROW);
+    const rows = Math.min(Math.max(room, MIN_ROWS), 15);
+    const [overview, reports] = await Promise.all([overviewBlocks(ctx, settings, rows), reportBlocks(ctx, settings, client, { ...report, isAdmin, rows })]);
     const update = pageUpdate(ctx, settings);
     // Opens on whatever is left to set up. An empty path was saved by someone who does not want the page.
     const noPage = !settings.previewPath && (await ctx.settings.get<string>("previewPath")) !== "";
-    const firstTab = !settings.fromAddress ? 1 : settings.enabledCollections.length === 0 ? 2 : noPage ? 3 : 0;
+    const firstTab = options.report ? REPORTS_TAB : !settings.fromAddress ? 2 : settings.enabledCollections.length === 0 ? 3 : noPage ? 4 : 0;
     return [
         ...header,
         ...(problem ? [problem] : []),
@@ -141,13 +215,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
               ]
             : []),
         ...(await pageCheck(ctx, settings)),
-        {
-            type: "tab",
-            // Keeps the open tab open when a banner appears or goes above it.
-            block_id: "tabs",
-            default_tab: firstTab,
-            panels: [{ label: "Overview", blocks: overview }, ...panels],
-        },
+        tabs([{ label: "Overview", blocks: overview }, { label: "Reports", blocks: reports }, ...panels], firstTab),
     ];
 }
 
@@ -177,6 +245,7 @@ async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Pro
     }
     try {
         await ctx.settings.set("apiKey", apiKey);
+        await forgetSubscribers(ctx);
     } catch (error) {
         ctx.log.error("Could not save the API key", { message: describeError(error) });
         return fail("The API key could not be saved. Check that EMDASH_ENCRYPTION_KEY is set for your site.");

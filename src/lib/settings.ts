@@ -6,6 +6,7 @@ import { DEFAULT_ACCENT, DEFAULT_BASE, DEFAULT_FONT, DEFAULT_RADIUS, isAccentCol
 import { pageVersion } from "./preview-page.js";
 import type { ProviderClient } from "./providers/provider.js";
 import { resend } from "./providers/resend.js";
+import { forgetSubscribers } from "./subscribers.js";
 import type {
     AudienceLists,
     FieldMap,
@@ -172,6 +173,7 @@ export async function resetSettings(ctx: PluginContext): Promise<void> {
         if (key !== "apiKey" && key !== "choicesResetAt") await ctx.settings.delete(key);
     }
     await ctx.kv.delete("cache:audience");
+    await forgetSubscribers(ctx);
     await forgetDomainChecks(ctx);
     // Last, so that the page still offers the reset if something above fails.
     await ctx.settings.delete("apiKey");

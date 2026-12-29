@@ -15,6 +15,8 @@ export const fail = (message: string): Toast => ({ message, type: "error" });
 /** What EmDash sends when someone opens a page or panel, presses a button or saves a form. */
 interface FormInput {
     type?: string;
+    /** The page of the plugin, or its card on the dashboard. */
+    page?: string;
     action_id?: string;
     value?: unknown;
     values?: Record<string, unknown>;

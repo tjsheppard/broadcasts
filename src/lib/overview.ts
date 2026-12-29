@@ -5,28 +5,14 @@ import { content } from "./ctx.js";
 import { getDismissed } from "./settings.js";
 import { isStale, recordId } from "./state.js";
 import type { BroadcastRecord, Settings } from "./types.js";
-import { audienceLabel, divided, fmtTime } from "./ui.js";
+import { audienceLabel, divided, entryLink, fmtTime } from "./ui.js";
 
 type TableBlock = Extract<Block, { type: "table" }>;
 type Row = Record<string, unknown>;
 
-interface OverviewOptions {
-    isAdmin: boolean;
-    /** The most rows each list may show. */
-    rows: number;
-    sentCursor?: string;
-}
-
 const NAME = { key: "name", label: "Name" };
 const AUDIENCE = { key: "audience", label: "Audience" };
 const action = (key: string) => ({ key, label: "", format: "element" as const });
-
-const entryLink = (collection: string, id: string) => ({
-    type: "link",
-    // A non-breaking space keeps the link on one line in a narrow column.
-    label: "View\u00a0entry",
-    target: { kind: "content", collection, id },
-});
 
 function retryButton(record: BroadcastRecord) {
     return {
@@ -59,33 +45,10 @@ const clearButton = (id: string) => ({
     },
 });
 
-function unlinkButton(record: BroadcastRecord, provider: string) {
-    return {
-        type: "button",
-        action_id: "unlink",
-        label: "Unlink",
-        style: "secondary",
-        value: recordId(record.collection, record.entryId),
-        confirm: {
-            title: "Unlink this entry from its broadcast?",
-            text: `The entry will forget it was ever sent and can be scheduled and emailed again, so subscribers may receive it twice. The broadcast in ${provider} is not deleted or changed.`,
-            confirm: "Unlink",
-            deny: "Cancel",
-            style: "danger",
-        },
-    };
-}
-
 /** A heading, a line of help and a table. */
-function list(title: string, help: string, table: Omit<TableBlock, "type">, more = false, back = false): Block[] {
+function list(title: string, help: string, table: Omit<TableBlock, "type">, more = false): Block[] {
     return [
-        {
-            type: "section",
-            text: title,
-            ...(back
-                ? { accessory: { type: "button", action_id: "latest", label: "Back to latest", style: "secondary" } as const }
-                : {}),
-        },
+        { type: "section", text: title },
         { type: "context", text: more ? `${help} Showing the first ${table.rows.length}.` : help },
         { type: "table", ...table },
     ];
@@ -114,20 +77,19 @@ async function entriesWithoutBroadcast(ctx: PluginContext, settings: Settings, a
     return rows;
 }
 
-export async function overviewBlocks(ctx: PluginContext, settings: Settings, options: OverviewOptions): Promise<Block[]> {
-    const { isAdmin, rows, sentCursor } = options;
-    const { provider } = settings;
+interface Pending {
+    /** What will not send until someone acts on it, with the most recent first. */
+    attention: Row[];
+    /** What is scheduled, with the first to go out on top. */
+    scheduled: BroadcastRecord[];
+}
+
+/** Everything that has not been sent. `limit` is how many of each kind of problem to look for. */
+export async function loadPending(ctx: PluginContext, settings: Settings, limit: number): Promise<Pending> {
     const store = ctx.storage.broadcasts as StorageCollection<BroadcastRecord>;
-    const newest = (status: BroadcastRecord["status"], limit: number, cursor?: string) =>
-        store.query({ where: { status }, orderBy: { updatedAt: "desc" }, limit, cursor });
-    const [sending, lapsed, failed, approved, sent] = await Promise.all([
-        newest("sending", rows + 1),
-        newest("lapsed", rows + 1),
-        newest("failed", rows + 1),
-        newest("approved", 100),
-        newest("sent", rows, sentCursor),
-    ]);
-    const approvedIds = new Set(approved.items.map(({ data }) => recordId(data.collection, data.entryId)));
+    const newest = (status: BroadcastRecord["status"], most: number) => store.query({ where: { status }, orderBy: { updatedAt: "desc" }, limit: most });
+    const [sending, lapsed, failed, approved] = await Promise.all([newest("sending", limit), newest("lapsed", limit), newest("failed", limit), newest("approved", 100)]);
+    const scheduled = approved.items.map(({ data }) => data).sort((a, b) => (a.sendAfter ?? "").localeCompare(b.sendAfter ?? ""));
 
     const stopped = (status: string, record: BroadcastRecord): Row => ({
         name: record.title || record.entryId,
@@ -143,17 +105,22 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
         ...sending.items.filter(({ data }) => isStale(data)).map(({ data }) => stopped("Interrupted", { ...data, error: interrupted })),
         ...failed.items.map(({ data }) => stopped("Failed", data)),
         ...lapsed.items.map(({ data }) => stopped("Lapsed", data)),
-        ...(await entriesWithoutBroadcast(ctx, settings, approvedIds)),
+        ...(await entriesWithoutBroadcast(ctx, settings, new Set(scheduled.map((record) => recordId(record.collection, record.entryId))))),
     ];
+    return { attention, scheduled };
+}
 
-    if (attention.length + approved.items.length + sent.items.length === 0 && !sentCursor) {
+/** What still has to happen. What was sent is in the Reports tab. `rows` is the most each list may show. */
+export async function overviewBlocks(ctx: PluginContext, settings: Settings, rows: number): Promise<Block[]> {
+    const { attention, scheduled } = await loadPending(ctx, settings, rows + 1);
+    if (attention.length + scheduled.length === 0) {
         return [
             {
                 type: "empty",
-                title: "No broadcasts yet",
+                title: "Nothing is scheduled",
                 description:
                     settings.enabledCollections.length > 0
-                        ? "Open an entry and use its Send as broadcast panel. Scheduled and sent broadcasts are listed here."
+                        ? "Open an entry and use its Send as broadcast panel. Scheduled broadcasts are listed here, and sent ones in Reports."
                         : "First choose which collections can send broadcasts, in the Collections tab. An administrator can do this.",
             },
         ];
@@ -188,51 +155,16 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
             "Each one sends when its entry publishes.",
             {
                 columns: [NAME, AUDIENCE, { key: "when", label: "Sends" }, action("entry")],
-                rows: approved.items.slice(0, rows).map(({ data }) => ({
-                    name: data.title || data.entryId,
-                    audience: audienceLabel(data),
-                    when: fmtTime(data.sendAfter ?? data.updatedAt),
-                    entry: entryLink(data.collection, data.entryId),
+                rows: scheduled.slice(0, rows).map((record) => ({
+                    name: record.title || record.entryId,
+                    audience: audienceLabel(record),
+                    when: fmtTime(record.sendAfter ?? record.updatedAt),
+                    entry: entryLink(record.collection, record.entryId),
                 })),
                 page_action_id: "latest",
                 empty_text: "No broadcasts are scheduled.",
             },
-            approved.items.length > rows,
-        ),
-        list(
-            "Sent",
-            `Open one in ${provider.name} to see its deliveries.`,
-            {
-                columns: [
-                    NAME,
-                    AUDIENCE,
-                    { key: "when", label: "Sent" },
-                    action("entry"),
-                    action("broadcast"),
-                    ...(isAdmin ? [action("unlink")] : []),
-                ],
-                rows: sent.items.map(({ data }) => ({
-                    name: data.title || data.entryId,
-                    audience: audienceLabel(data),
-                    when: fmtTime(data.sentAt ?? data.updatedAt),
-                    entry: entryLink(data.collection, data.entryId),
-                    ...(data.broadcastId
-                        ? {
-                              broadcast: {
-                                  type: "link",
-                                  label: `Open in ${provider.name}`,
-                                  target: { kind: "external", url: provider.broadcastUrl(data.broadcastId) },
-                              },
-                          }
-                        : {}),
-                    ...(isAdmin ? { unlink: unlinkButton(data, provider.name) } : {}),
-                })),
-                ...(sent.hasMore && sent.cursor ? { next_cursor: sent.cursor } : {}),
-                page_action_id: "sent_page",
-                empty_text: "No broadcasts have been sent yet.",
-            },
-            false,
-            sentCursor !== undefined,
+            scheduled.length > rows,
         ),
     );
     return divided(lists);

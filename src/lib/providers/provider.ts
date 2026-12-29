@@ -15,6 +15,8 @@ export interface Provider {
     maxNameLength: number;
     /** Where people see a broadcast that was sent. */
     broadcastUrl(id: string): string;
+    /** How to have opens and clicks counted. */
+    trackingUrl: string;
     connect(http: HttpLike, apiKey: string): ProviderClient;
 }
 
@@ -34,6 +36,29 @@ export interface ProviderClient {
     deleteBroadcast(id: string): Promise<void>;
     /** Sends a test to one person. */
     sendEmail(email: OutgoingEmail): Promise<void>;
+    /** What became of the emails of up to 100 broadcasts, by broadcast id. `since` is a day before the first of them went out. */
+    getResults(ids: string[], since: string): Promise<Map<string, BroadcastResults>>;
+    /** The links people clicked in a broadcast, most clicked first. */
+    listClickedLinks(id: string): Promise<ClickedLink[]>;
+    /** How many people on one page of a segment can get emails. `next` leads to the page after it, if there is one. */
+    countSubscribers(segmentId: string, after?: string): Promise<{ count: number; next?: string }>;
+}
+
+/** Counts emails, and each of them once. */
+export interface BroadcastResults {
+    sent: number;
+    delivered: number;
+    opened: number;
+    clicked: number;
+    unsubscribed: number;
+    bounced: number;
+    complained: number;
+}
+
+export interface ClickedLink {
+    url: string;
+    clicks: number;
+    people: number;
 }
 
 export interface HttpLike {

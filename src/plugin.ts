@@ -91,9 +91,10 @@ const plugin: SandboxedPlugin = {
 	},
 
 	routes: {
-		// The Broadcasts page. Settings writes are re-checked for admin role inside.
+		// The Broadcasts page and the card on the dashboard, which EmDash offers to everyone who can log in. Inside, only
+		// editors get to see anything, and settings writes are re-checked for admin role.
 		admin: {
-			permission: "content:publish_any",
+			permission: "content:read",
 			request: { body: "json", maxBytes: 64 * 1024, headers: ["origin"] },
 			handler: handleAdmin,
 		},

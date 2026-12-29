@@ -19,7 +19,7 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
    do before you agree:
    - read your entries, and the changes to them that are not published yet, to make the email from the version that goes live
    - read which collections and fields you have
-   - reach `api.resend.com` to send, and `cloudflare-dns.com` to look up your domain for the [sender logo](#sender-logo-bimi)
+   - reach `api.resend.com` to send and to read the results, and `cloudflare-dns.com` to look up your domain for the [sender logo](#sender-logo-bimi)
 4. If your site runs on Cloudflare, deploy it once more, without changing anything. **Broadcasts** then shows in the menu.
 
 Updates are under **Plugins → Check for updates**.
@@ -37,7 +37,7 @@ The same goes for updating, turning off and removing any plugin, so deploy after
 
 1. Create a segment in Resend, and an API key with **Full access**. A key with Sending access is rejected.
 2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
-   and the tabs appear once it works. Only administrators see the settings tabs. Each section has its own save
+   and the tabs appear once it works. Editors see **Overview** and **Reports**, and only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
    - **Sending**: the API key, a verified From address, an optional reply-to address, and footer text and a postal
      address for the bottom of every email (many countries require the address).
@@ -106,7 +106,7 @@ entry has a saved choice, and on **Edit** otherwise.
   email.
   - **Preview and test** opens the last saved version on the site's [preview page](#appearance-and-email-preview), where
     a button sends it to your own address. For a scheduled broadcast, it shows the email as it was reviewed. A sent one
-    links to Resend instead. In a test, the unsubscribe link is replaced with a note, because Resend only creates those
+    shows its [results](#reports) instead. In a test, the unsubscribe link is replaced with a note, because Resend only creates those
     links for broadcasts.
   - **Send test** is only there on a site without the preview page, and sends the email to one address.
   - **Schedule broadcast**, on a scheduled entry, sends the email when the entry publishes. **Unschedule** takes
@@ -115,7 +115,7 @@ entry has a saved choice, and on **Edit** otherwise.
 - The full entry is always sent. At the first block that cannot be rendered in email (another plugin's
   custom block) the email stops and shows a **Continue reading on the web** button. If the collection's entries have
   no web page, such a block is left out instead and the rest is sent. The panel says so either way.
-- The **Overview** tab of **Broadcasts** lists what needs attention, what is scheduled and what was sent.
+- The **Overview** tab of **Broadcasts** lists what needs attention and what is scheduled. What was sent is in **Reports**.
   **Clear** takes an entry off the first list without sending anything, and forgets the broadcast choices saved for it.
 
 ### Safety rules
@@ -133,10 +133,35 @@ entry has a saved choice, and on **Edit** otherwise.
 | Retry | The broadcast is made as a draft in Resend first, and its id is kept before it is sent. **Retry** checks that same broadcast. If it went out it is marked as sent, and otherwise that one is sent. |
 | Sending an edited broadcast after a failure | The draft of the first attempt is deleted first. If that one did go out, nothing is sent. |
 | Sending is interrupted | After five minutes it shows under **Needs attention**, where **Retry** checks it first. |
-| Sent | What was reviewed is what was sent, from the sender it was reviewed with. An entry is not sent twice, unless an administrator presses **Unlink** in the Sent list or clears the broadcasts. |
+| Sent | What was reviewed is what was sent, from the sender it was reviewed with. An entry is not sent twice, unless an administrator presses **Unlink** in the details of a broadcast in **Reports**, or clears the broadcasts. |
 
 Every broadcast contains Resend's `{{{RESEND_UNSUBSCRIBE_URL}}}` placeholder, so the unsubscribe link
 is generated per recipient.
+
+### Reports
+
+Editors do not need a Resend account to see how a broadcast did:
+
+- The **Reports** tab of **Broadcasts** adds up everything sent in a period: delivered, opened, clicked, unsubscribed,
+  bounced and marked as spam. Choose a period from the menu or your own two dates, such as a financial year. Below it is each
+  broadcast with its own numbers, and **Details** adds its most clicked links.
+- The **Send as broadcast** panel of a sent entry shows its numbers.
+- A **Broadcasts** card on the EmDash dashboard shows the last broadcast and its numbers, the next one, and whether anything
+  needs attention. EmDash shows the card to everyone who can log in. Anyone below editor only sees a line that says who it is for.
+
+Things to know about the numbers:
+
+- **Opens and clicks need tracking**, which is off in Resend until you
+  [turn it on for your domain](https://resend.com/docs/dashboard/domains/tracking). Only emails sent after that are counted. Check
+  that your privacy notice covers it.
+- Opens are an estimate. Some email apps load every picture without anyone reading the email, and others load none.
+- They come from Resend each time and can be 15 minutes behind. The plugin does not keep them, so a broadcast that is
+  deleted in Resend has none.
+- A report covers up to 200 broadcasts, the newest first.
+
+**Count subscribers**, at the end of **Reports**, counts the people in each segment who have not unsubscribed. Resend has no
+total to ask for yet, so the plugin goes through the list 100 people at a time. It counts up to 1,800 per press, and **Keep counting** goes
+on from there. Only the totals are kept, not who is on the list.
 
 ### Starting again
 
@@ -205,7 +230,7 @@ Two inboxes have their own way too. Apple Mail can show a logo you
 - The button on the preview page counts down until the next test can go, and shows the date and time of the last one.
 - Segments and topics are cached for 10 minutes, to stay within Resend's rate limit.
 - The preview shows the email as a modern app would. Email apps differ, so send a test before a broadcast goes out.
-- Only users with publish rights can use the panel; only admins can change settings.
+- Only editors and administrators can use the panel and see reports, and only administrators can change settings.
 
 ## Develop
 

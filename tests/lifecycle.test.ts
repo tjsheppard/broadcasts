@@ -609,9 +609,13 @@ async function respondAudience() {
 	);
 }
 
+/** Within the period that reports open on. */
+const SEEDED = Date.now() - 40 * 86_400_000;
+const dayOf = (at: number) => new Date(at).toISOString().slice(0, 10);
+
 async function seedRecords(status: BroadcastRecord["status"], count: number) {
 	for (let i = 0; i < count; i++) {
-		const at = new Date(Date.UTC(2026, 0, 1, 0, i)).toISOString();
+		const at = new Date(SEEDED + i * 60_000).toISOString();
 		const data: BroadcastRecord = {
 			collection: "posts",
 			entryId: `${status}-${i}`,
@@ -716,30 +720,33 @@ describe("admin pages", () => {
 		expect((await record(id))?.status).toBe("sent");
 	});
 
-	it("shows editors the broadcasts without the settings", async () => {
+	it("shows editors the broadcasts and reports without the settings", async () => {
 		host = await createEnv();
 		await seedRecords("sent", 1);
+		await respondResults([0]);
 		const editor = await host.fixtures.user({ email: "editor@example.com", role: "editor" });
 		const page = await host.admin.loadPage("/overview", { user: editor });
-		expect(tabsOf(page)).toEqual({});
+		expect(Object.keys(tabsOf(page))).toEqual(["Overview", "Reports"]);
+		expect(tabsOf(page).Reports).toContain("sent 0");
 		const text = JSON.stringify(page);
-		expect(text).toContain("sent 0");
 		expect(text).not.toContain("api_key");
-		expect(text).not.toContain('"action_id":"unlink"');
+		expect(text).not.toMatch(/Resend\b/);
 	});
 
-	it("loads older sent broadcasts, and stays within EmDash's page limits when every list is full", async () => {
+	it("pages through sent broadcasts, and stays within EmDash's page limits when every list is full", async () => {
 		host = await createEnv();
 		await Promise.all([seedRecords("sent", 40), seedRecords("failed", 40), seedRecords("approved", 40)]);
-		const sentIn = (page: Page) => [...tabsOf(page).Overview.matchAll(/"name":"(sent \d+)"/g)].map((match) => match[1]);
+		const sentIn = (page: Page) => [...tabsOf(page).Reports.matchAll(/"name":"(sent \d+)"/g)].map((match) => match[1]);
 		const first = await host.admin.loadPage("/overview");
-		const cursor = /"next_cursor":"([^"]+)"/.exec(tabsOf(first).Overview)?.[1];
+		const cursor = /"next_cursor":"([^"]+)"/.exec(tabsOf(first).Reports)?.[1];
 		expect(sentIn(first).length).toBeGreaterThan(5);
+		expect(sentIn(first)[0]).toBe("sent 39");
+		expect(tabsOf(first).Reports).toContain("40 broadcasts");
 
-		const older = await host.admin.act("/overview", "sent_page", { value: { cursor, sort: null } });
+		const older = await host.admin.act("/overview", "report_page", { value: { cursor, sort: null } });
 		expect(sentIn(older).length).toBeGreaterThan(5);
 		expect(sentIn(older).filter((name) => sentIn(first).includes(name))).toEqual([]);
-		expect(tabsOf(older).Overview).toContain("Back to latest");
+		expect(tabsOf(older).Reports).toContain("Back to latest");
 	});
 
 	it("renders settings with a non-empty option list for every select", async () => {
@@ -818,6 +825,7 @@ describe("admin pages", () => {
 		const tabs = tabsOf(await host.admin.loadPage("/overview"));
 		const expected = {
 			Overview: [],
+			Reports: ["report_period", "report_dates", "count_subscribers"],
 			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address"],
 			Collections: ["collections", "reload", "collection_from", "collection_reply_to", "segment", "lock_segment", "topic", "lock_topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
 			Appearance: ["preview_path"],
@@ -1028,7 +1036,7 @@ describe("admin pages", () => {
 		const response = await host.admin.act("/overview", "unlink", { value: `posts:${id}` });
 		expect(response.toast?.type).toBe("success");
 		expect(await record(id)).toBeNull();
-		expect(tabsOf(response).Overview).toContain("No broadcasts yet");
+		expect(tabsOf(response).Reports).toContain("No broadcasts in this period");
 	});
 });
 
@@ -1193,5 +1201,182 @@ describe("what editors are told and may do", () => {
 		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "victim@example.org" }, { user: editor });
 		const [sent] = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
 		expect(JSON.parse(new TextDecoder().decode(sent.body)).to).toEqual(["editor@example.com"]);
+	});
+});
+
+const METRICS = "https://api.resend.com/emails/metrics";
+const NUMBERS = { sent: 210, delivered: 200, unique_opened: 90, unique_clicked: 25, unsubscribed: 3, bounced: 10, complained: 1 };
+const metricsUrl = (ids: string[], since: string) =>
+	`${METRICS}?start_date=${since}&dimensions=broadcast&metrics=${Object.keys(NUMBERS).join(",")}&broadcast_id=${ids.join(",")}`;
+
+/** What Resend counted for broadcasts made by `seedRecords`, newest first. */
+const respondResults = (numbers: number[], values: Partial<typeof NUMBERS> = {}) =>
+	host.http.respond(
+		metricsUrl(numbers.map((i) => `bc_${i}`), dayOf(SEEDED + Math.min(...numbers) * 60_000 - 86_400_000)),
+		json({ object: "metrics", data: numbers.map((i) => ({ broadcast_id: `bc_${i}`, broadcast_name: "x", ...NUMBERS, ...values })) }),
+	);
+
+describe("reports", () => {
+	const user = (role: "admin" | "editor" | "author" | "subscriber") => host.fixtures.user({ email: `${role}@example.com`, role });
+	const DETAILS = `posts:sent-0|12m`;
+
+	it("adds up what was sent in a period, and lists each broadcast with its own numbers", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 2);
+		await respondResults([1, 0]);
+		const { Reports } = tabsOf(await host.admin.loadPage("/overview"));
+		expect(Reports).toContain('{"label":"Delivered","value":"400","description":"95.2% of 420 sent"}');
+		expect(Reports).toContain('{"label":"Opened","value":"180","description":"45% of delivered"}');
+		expect(Reports).toContain('{"label":"Bounced","value":"20","description":"4.8% of sent"}');
+		expect(Reports).toMatch(/"name":"sent 1"[^{}]*"delivered":"200","opened":"90 \(45%\)","clicked":"25 \(12.5%\)","unsubscribed":"3 \(1.5%\)"/);
+		expect(Reports).not.toContain("were counted");
+	});
+
+	it("only shows what was sent in the chosen dates, both included", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 1);
+		const show = async (from: string, to: string) => {
+			await respondResults([0]);
+			return host.admin.submit("/overview", "report_dates", { from, to });
+		};
+		const at = dayOf(SEEDED);
+		const inside = await show(at, at);
+		expect(tabsOf(inside).Reports).toContain("sent 0");
+		const tab = inside.blocks.find((block) => block.type === "tab");
+		expect(tab?.type === "tab" && tab.panels[tab.default_tab ?? 0].label).toBe("Reports");
+		expect(tabsOf(await show(dayOf(SEEDED + 86_400_000), dayOf(Date.now()))).Reports).toContain("No broadcasts in this period");
+		expect(tabsOf(await show("2020-01-01", dayOf(SEEDED - 86_400_000))).Reports).toContain("No broadcasts in this period");
+		for (const [from, to] of [[at, "2020-01-01"], ["2026-02-31", at], ["", at]]) expect((await show(from, to)).toast?.type).toBe("error");
+	});
+
+	it("still lists the broadcasts when the numbers cannot be loaded", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 1);
+		await host.http.respond(metricsUrl(["bc_0"], dayOf(SEEDED - 86_400_000)), json({ message: "down" }, 500));
+		const { Reports } = tabsOf(await host.admin.loadPage("/overview"));
+		expect(Reports).toContain("The results could not be loaded. down");
+		expect(Reports).toMatch(/"name":"sent 0"[^{}]*"delivered":"–"/);
+	});
+
+	it("says why there are no opens or clicks, and only shows administrators where to change that", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 1);
+		await respondResults([0], { unique_opened: 0, unique_clicked: 0 });
+		const forAdmin = tabsOf(await host.admin.loadPage("/overview")).Reports;
+		expect(forAdmin).toContain("No opens or clicks were counted. Resend only counts them once tracking is on");
+		expect(forAdmin).toContain("How to turn on tracking");
+		await respondResults([0], { unique_opened: 0 });
+		const forEditor = tabsOf(await host.admin.loadPage("/overview", { user: await user("editor") })).Reports;
+		expect(forEditor).toContain("No opens were counted. An administrator can check");
+		expect(forEditor).not.toMatch(/Resend\b/);
+	});
+
+	it("opens one broadcast with its most clicked links, and goes back to the same period", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 1);
+		const details = async (as?: "editor") => {
+			await respondResults([0]);
+			await host.http.respond(`${BROADCASTS}/bc_0/clicked-links?limit=10`, json({ data: [{ id: "x", url: "https://example.com/posts/hello/", clicks: 42, unique_clicks: 30 }], has_more: false }));
+			return JSON.stringify(await host.admin.act("/overview", "results", { value: DETAILS, ...(as ? { user: await user(as) } : {}) }));
+		};
+		const forAdmin = await details();
+		expect(forAdmin).toContain('{"url":"example.com/posts/hello","people":"30","clicks":"42"}');
+		expect(forAdmin).toContain('"action_id":"reports","label":"Back to Reports","style":"secondary","value":"12m"');
+		expect(forAdmin).toContain("Open in Resend");
+		expect(forAdmin).toContain('"action_id":"unlink"');
+		const forEditor = await details("editor");
+		expect(forEditor).toContain("example.com/posts/hello");
+		expect(forEditor).not.toMatch(/Resend\b/);
+		expect(forEditor).not.toContain('"action_id":"unlink"');
+
+		const gone = await host.admin.act("/overview", "results", { value: "posts:nothing|90d" });
+		expect(gone.toast?.type).toBe("error");
+		expect(tabsOf(gone).Reports).toContain("Last 90 days");
+	});
+
+	it("shows the results in the entry once it is sent, with the link to Resend for administrators only", async () => {
+		host = await createEnv();
+		await respondBroadcast(host);
+		const id = await createEntry();
+		await host.actions.content.publish("posts", id);
+		await savePanel(id);
+		await press(host, id, "send_now");
+		expect((await record(id))?.status).toBe("sent");
+		const respond = () => host.http.respond(metricsUrl(["bc_1"], dayOf(Date.now() - 86_400_000)), json({ data: [{ broadcast_id: "bc_1", ...NUMBERS }] }));
+		await respond();
+		const forAdmin = await loadPanel(id);
+		expect(forAdmin).toContain('{"label":"Opened","value":"90 (45%)"}');
+		expect(forAdmin).toContain("Open in Resend");
+		await respond();
+		const forEditor = JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id, { user: await user("editor") }));
+		expect(forEditor).toContain('{"label":"Opened","value":"90 (45%)"}');
+		expect(forEditor).not.toMatch(/Resend\b/);
+	});
+
+	it("puts the last and the next broadcast on the dashboard, and what is stuck", async () => {
+		host = await createEnv();
+		expect(JSON.stringify(await host.admin.loadWidget("latest"))).toContain("No broadcasts have been sent yet.");
+		await seedRecords("sent", 2);
+		await seedRecords("approved", 1);
+		await seedRecords("failed", 1);
+		await respondResults([1]);
+		const card = JSON.stringify(await host.admin.loadWidget("latest", { user: await user("editor") }));
+		expect(card).toContain('"text":"sent 1"');
+		expect(card).toContain('{"label":"Delivered","value":"200"}');
+		expect(card).toContain("Next: approved 0");
+		expect(card).toContain("One entry will not send until someone acts on it.");
+	});
+
+	it("shows nothing to people who cannot publish, and does nothing for them", async () => {
+		host = await createEnv();
+		await seedRecords("sent", 1);
+		await seedRecords("failed", 1);
+		for (const role of ["author", "subscriber"] as const) {
+			const as = { user: await user(role) };
+			const answers = [
+				await host.admin.loadPage("/overview", as),
+				await host.admin.loadWidget("latest", as),
+				await host.admin.act("/overview", "results", { value: DETAILS, ...as }),
+				await host.admin.act("/overview", "clear", { value: "posts:failed-0", ...as }),
+				await host.admin.act("/overview", "count_subscribers", as),
+				await host.admin.submit("/overview", "save_sender", { from_address: "x@example.com" }, as),
+			];
+			for (const answer of answers) expect(answer).toEqual({ blocks: [{ type: "context", text: "Editors see the site's email broadcasts and their results here." }] });
+		}
+		expect(await record("failed-0")).not.toBeNull();
+		expect(host.http.requests()).toEqual([]);
+	});
+
+	const CONTACTS = `https://api.resend.com/segments/${SEGMENT_ID}/contacts?limit=100`;
+	const people = (page: number, unsubscribed = 0) => Array.from({ length: 100 }, (_, i) => ({ id: `p${page}-${i}`, email: `secret${page}-${i}@example.com`, unsubscribed: i < unsubscribed }));
+
+	it("counts the subscribers of a long list in more than one press, without keeping who they are", async () => {
+		host = await createEnv();
+		await host.http.respond(CONTACTS, json({ data: people(0, 10), has_more: true }));
+		for (let page = 1; page <= 20; page++) {
+			await host.http.respond(`${CONTACTS}&after=p${page - 1}-99`, json({ data: people(page), has_more: page < 20 }));
+		}
+		const editor = { user: await user("editor") };
+		const first = await host.admin.act("/overview", "count_subscribers", editor);
+		expect(first.toast?.message).toContain("Not finished yet");
+		expect(JSON.stringify(first.blocks)).toContain("1,790 counted so far");
+		const second = await host.admin.act("/overview", "count_subscribers", editor);
+		expect(second.toast).toMatchObject({ type: "success" });
+		expect(JSON.stringify(second.blocks)).toContain('{"name":"Subscribers","count":"2,090"}');
+		expect(tabsOf(await host.admin.loadPage("/overview")).Reports).toContain('{"name":"Subscribers","count":"2,090"}');
+		expect(JSON.stringify(await host.inspect.kv.list())).not.toContain("secret");
+	});
+
+	it("goes on with a count that failed halfway, and does not show an unread list as empty", async () => {
+		host = await createEnv();
+		await host.http.respond(CONTACTS, json({ message: "down" }, 500));
+		const failed = await host.admin.act("/overview", "count_subscribers");
+		expect(failed.toast).toMatchObject({ type: "error" });
+		expect(JSON.stringify(failed.blocks)).not.toContain('"count":');
+		await host.http.respond(CONTACTS, json({ data: people(0), has_more: true }));
+		await host.http.respond(`${CONTACTS}&after=p0-99`, json({ message: "down" }, 500));
+		await host.admin.act("/overview", "count_subscribers");
+		await host.http.respond(`${CONTACTS}&after=p0-99`, json({ data: people(1).slice(0, 7), has_more: false }));
+		expect(JSON.stringify((await host.admin.act("/overview", "count_subscribers")).blocks)).toContain('"count":"107"');
 	});
 });

@@ -1,4 +1,4 @@
-import { ProviderError, type FoundBroadcast, type HttpLike, type Provider, type ProviderClient } from "./provider.js";
+import { ProviderError, type BroadcastResults, type FoundBroadcast, type HttpLike, type Provider, type ProviderClient } from "./provider.js";
 
 const API = "https://api.resend.com";
 
@@ -11,6 +11,19 @@ interface Named {
     id: string;
     name: string;
 }
+
+/** Resend's names for the numbers of a broadcast. */
+const METRICS: Record<keyof BroadcastResults, string> = {
+    sent: "sent",
+    delivered: "delivered",
+    opened: "unique_opened",
+    clicked: "unique_clicked",
+    unsubscribed: "unsubscribed",
+    bounced: "bounced",
+    complained: "complained",
+};
+
+const MAX_LINKS = 10;
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -131,6 +144,31 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
         async sendEmail({ from, to, subject, html, text }) {
             await request("POST", "/emails", { from, to: [to], subject, html, text });
         },
+
+        async getResults(ids, since) {
+            // Without a start, Resend only looks at the last seven days.
+            const query = `start_date=${since}&dimensions=broadcast&metrics=${Object.values(METRICS).join(",")}&broadcast_id=${ids.map(encodeURIComponent).join(",")}`;
+            const response = await request<ListResponse<Record<string, unknown>>>("GET", `/emails/metrics?${query}`);
+            return new Map(
+                (response?.data ?? []).map((row) => [
+                    String(row.broadcast_id),
+                    Object.fromEntries(Object.entries(METRICS).map(([key, metric]) => [key, Number(row[metric]) || 0])) as unknown as BroadcastResults,
+                ]),
+            );
+        },
+
+        async listClickedLinks(id) {
+            const response = await request<ListResponse<{ url: string; clicks: number; unique_clicks: number }>>("GET", `${broadcastPath(id)}/clicked-links?limit=${MAX_LINKS}`);
+            return (response?.data ?? []).map((link) => ({ url: link.url, clicks: link.clicks, people: link.unique_clicks }));
+        },
+
+        async countSubscribers(segmentId, after) {
+            const query = `limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`;
+            const response = await request<ListResponse<{ id: string; unsubscribed?: boolean }>>("GET", `/segments/${encodeURIComponent(segmentId)}/contacts?${query}`);
+            const people = response?.data ?? [];
+            const next = response?.has_more ? people.at(-1)?.id : undefined;
+            return { count: people.filter((person) => !person.unsubscribed).length, ...(next ? { next } : {}) };
+        },
     };
 }
 
@@ -141,5 +179,6 @@ export const resend: Provider = {
     unsubscribeUrl: "{{{RESEND_UNSUBSCRIBE_URL}}}",
     maxNameLength: 70,
     broadcastUrl: (id) => `https://resend.com/broadcasts/${encodeURIComponent(id)}`,
+    trackingUrl: "https://resend.com/docs/dashboard/domains/tracking",
     connect: (http, apiKey) => createResendClient(http, apiKey),
 };

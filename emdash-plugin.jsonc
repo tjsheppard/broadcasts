@@ -26,7 +26,7 @@
 	// content:revisions:read  read the changes to a scheduled entry that EmDash keeps in a revision until it
 	//                 publishes, so that the email is the version that goes live
 	// schema:read     list collections and detect the title/body/image fields
-	// network:request call the Resend API (api.resend.com), and look up the public DNS records of the
+	// network:request call the Resend API (api.resend.com) to send and to read results, and look up the public DNS records of the
 	//                 sender's domain for the sender logo (cloudflare-dns.com)
 	"capabilities": ["content:read", "content:revisions:read", "network:request", "schema:read"],
 	"allowedHosts": ["api.resend.com", "cloudflare-dns.com"],
@@ -34,13 +34,16 @@
 	"storage": {
 		// One broadcast record per entry, keyed `${collection}:${entryId}`.
 		"broadcasts": {
-			"indexes": ["status", "updatedAt", ["status", "updatedAt"]]
+			"indexes": ["status", "updatedAt", "sentAt", ["status", "updatedAt"], ["status", "sentAt"]]
 		}
 	},
 
 	"admin": {
 		"pages": [
 			{ "path": "/overview", "label": "Broadcasts", "icon": "broadcast" }
+		],
+		"widgets": [
+			{ "id": "latest", "title": "Broadcasts", "size": "third" }
 		],
 		// Only the API key is declared here so the host encrypts it at rest.
 		// Everything else is edited in the page's settings tabs, which can load
