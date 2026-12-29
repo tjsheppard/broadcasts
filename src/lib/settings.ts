@@ -8,6 +8,7 @@ import type { ProviderClient } from "./providers/provider.js";
 import { resend } from "./providers/resend.js";
 import { forgetSubscribers } from "./subscribers.js";
 import type {
+    Audience,
     AudienceLists,
     Selection,
     Sender,
@@ -46,7 +47,10 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         apiKey: typeof apiKey === "string" && apiKey !== "" ? apiKey : null,
         enabledCollections: slugs("enabledCollections"),
         fieldMaps: each("fieldMaps"),
-        audiences: each("audiences"),
+        // Before 0.33.1 a collection could be locked to no topic. Its editors choose one now.
+        audiences: Object.fromEntries(
+            Object.entries(each<Audience>("audiences")).map(([slug, audience]) => [slug, { ...audience, lockTopic: audience.lockTopic && Boolean(audience.topicId) }]),
+        ),
         senders: Object.fromEntries(Object.entries(each<Partial<Sender>>("senders")).map(([slug, sender]) => [slug, readSender(sender)])),
         siteName: ctx.site?.name ?? "",
         siteTagline: text("siteTagline"),

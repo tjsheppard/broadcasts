@@ -70,8 +70,8 @@ export function resolveAudience(
     // What an administrator has locked wins over what was chosen for the entry before.
     const segmentId = defaults.lockSegment ? defaults.segmentId : (selection.segmentId ?? defaults.segmentId);
     if (!segmentId) return null;
-    const topicId =
-        defaults.lockTopic || selection.topicId === undefined ? defaults.topicId : selection.topicId;
+    // Before 0.33.1 an entry could be saved with an empty topic, for none.
+    const topicId = defaults.lockTopic ? defaults.topicId : selection.topicId || defaults.topicId;
     return {
         segmentId,
         segmentName: lists?.segments.find((s) => s.id === segmentId)?.name ?? segmentId,
@@ -80,6 +80,12 @@ export function resolveAudience(
             : {}),
     };
 }
+
+/**
+ * Whether a broadcast has no topic while the provider has some. It would also go to people who turned off every topic, as
+ * that does not unsubscribe them from everything. Without any topics, unsubscribing is from everything.
+ */
+export const lacksTopic = (topicId: string | undefined, lists: AudienceLists | null): boolean => !topicId && Boolean(lists?.topics.length);
 
 /** Everything needed to preview, approve or send an entry, derived from its saved fields. */
 export async function prepare(

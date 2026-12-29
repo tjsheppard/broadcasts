@@ -3,9 +3,9 @@ import type { PluginContext } from "emdash/plugin";
 import { schema } from "./ctx.js";
 import { contentHash, resolveFieldMap } from "./fields.js";
 import { countSent, picturesInUse } from "./pictures.js";
-import type { Prepared } from "./prepare.js";
+import { lacksTopic, type Prepared } from "./prepare.js";
 import { describeError, ProviderError, type FoundBroadcast } from "./providers/provider.js";
-import { clientFor, senderFor } from "./settings.js";
+import { clientFor, loadAudience, senderFor } from "./settings.js";
 import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
 import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
 
@@ -264,6 +264,17 @@ export async function sendRecord(
     if (!canSend(existing.value)) return { ok: false, message: "This broadcast was sent or changed in the meantime." };
     if (options.retry && !sameSender(settings, existing.value)) {
         return { ok: false, message: "The sender has changed since this broadcast was scheduled. Open the entry to review it, then send it again." };
+    }
+    // Only one from before 0.33.1, or from when there were no topics yet.
+    if (options.retry && !existing.value.topicId) {
+        try {
+            const client = clientFor(ctx, settings);
+            if (client && lacksTopic("", await loadAudience(ctx, client))) {
+                return { ok: false, message: "This broadcast has no topic. Open the entry and send it again with one." };
+            }
+        } catch (error) {
+            return { ok: false, message: describeError(error) };
+        }
     }
 
     // Recorded, so that an email that did not go out with its entry shows under "Needs attention".

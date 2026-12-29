@@ -12,7 +12,7 @@ import { previewLink, previewPath, pageCheck, setupLink } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { backToReports, customPeriod, parsePeriod, reportBlocks, REPORT_PAGE_ACTION, resultsBlocks, splitPeriod, type Period } from "./reports.js";
 import { clientFor, deleteSelection, dismiss, isSitePath, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
-import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs, siteStep } from "./settings-tabs.js";
+import { COLLECTION_ACTION, connectBlocks, PICTURE_HOME_ACTION, settingsTabs, siteStep } from "./settings-tabs.js";
 import { canOffer, isTurnstileSecret } from "./sign-up.js";
 import { getCollectionInfo, getRecord, reconcileStale, revokeApproval, sendRecord } from "./state.js";
 import { countSubscribers, forgetSubscribers, subscribersBlocks } from "./subscribers.js";
@@ -33,9 +33,7 @@ const SAVES = new Map<string, Save>([
 ]);
 
 function saveFor(actionId = ""): Save | undefined {
-    for (const [prefix, save] of [[MAPPING_ACTION, saveMapping], [DELIVERY_ACTION, saveDelivery]] as const) {
-        if (actionId.startsWith(prefix)) return (ctx, values) => save(ctx, actionId.slice(prefix.length), values);
-    }
+    if (actionId.startsWith(COLLECTION_ACTION)) return (ctx, values) => saveCollection(ctx, actionId.slice(COLLECTION_ACTION.length), values);
     return SAVES.get(actionId);
 }
 
@@ -286,19 +284,33 @@ async function saveSender(ctx: PluginContext, values: Record<string, unknown>): 
     return ok("Sender saved.");
 }
 
-/** Saves who the emails of one collection come from and go to. */
-async function saveDelivery(ctx: PluginContext, slug: string, values: Record<string, unknown>): Promise<Toast> {
+/** Saves all of one collection, or nothing when any of it is wrong. */
+async function saveCollection(ctx: PluginContext, slug: string, values: Record<string, unknown>): Promise<Toast> {
     const collection = (await schema(ctx).listCollections()).find((c) => c.slug === slug && !c.hidden);
     if (!collection) return fail("That collection no longer exists.");
     const fromAddress = str(values.collection_from);
     const replyTo = str(values.collection_reply_to);
     const problem = senderProblem(fromAddress, replyTo);
     if (problem) return fail(problem);
+    if (footerTooLong(values.collection_footer)) return fail(TOO_LONG);
+
+    const map: FieldMap = {};
+    for (const role of FIELD_ROLES) {
+        const raw = values[role];
+        if (typeof raw !== "string") continue;
+        if (raw === NONE_VALUE && !OPTIONAL_ROLES.has(role)) return fail(`Choose a field for the ${ROLE_LABELS[role].toLowerCase()}.`);
+        if (raw === NONE_VALUE) map[role] = null;
+        else if (collection.fields.some((f) => f.slug === raw)) map[role] = raw;
+        else return fail(`"${raw}" is not a field of ${collection.label}.`);
+    }
 
     const settings = await loadSettings(ctx);
-    let audience = settings.audiences[slug];
-    // The form has no segment or topic when they could not be loaded, and then the saved ones stay.
-    if (typeof values.segment === "string" && typeof values.topic === "string") {
+    const changes: Record<string, unknown> = {};
+    const put = (key: "senders" | "audiences" | "fieldMaps" | "webPages" | "showTitles" | "footerTexts", value: unknown) => {
+        changes[key] = { ...settings[key], [slug]: value };
+    };
+    // The form has neither when they could not be loaded, and then the saved ones stay.
+    if (typeof values.segment === "string" || typeof values.topic === "string") {
         const client = clientFor(ctx, settings);
         if (!client) return fail(`Save a ${settings.provider.name} API key first.`);
         let lists: AudienceLists;
@@ -307,22 +319,27 @@ async function saveDelivery(ctx: PluginContext, slug: string, values: Record<str
         } catch (error) {
             return fail(describeError(error));
         }
-        const { segment, topic } = values;
+        const { segment = NONE_VALUE, topic = NONE_VALUE } = values;
         if (segment !== NONE_VALUE && !lists.segments.some((s) => s.id === segment)) return fail("That segment no longer exists.");
         if (topic !== NONE_VALUE && !lists.topics.some((t) => t.id === topic)) return fail("That topic no longer exists.");
         const lockSegment = values.lock_segment === true;
         if (lockSegment && segment === NONE_VALUE) return fail("Choose the segment to lock.");
-        audience = {
+        const lockTopic = values.lock_topic === true;
+        if (lockTopic && topic === NONE_VALUE) return fail("Choose the topic to lock.");
+        put("audiences", {
             ...(segment !== NONE_VALUE ? { segmentId: segment } : {}),
             ...(topic !== NONE_VALUE ? { topicId: topic } : {}),
             ...(lockSegment ? { lockSegment } : {}),
-            ...(values.lock_topic === true ? { lockTopic: true } : {}),
-        };
+            ...(lockTopic ? { lockTopic } : {}),
+        });
     }
-
-    await ctx.settings.set("senders", { ...settings.senders, [slug]: { name: str(values.collection_name, 100), tagline: str(values.collection_tagline, 200), fromAddress, replyTo } });
-    if (audience) await ctx.settings.set("audiences", { ...settings.audiences, [slug]: audience });
-    return ok(`${collection.label} sender and audience saved.`);
+    put("senders", { name: str(values.collection_name, 100), tagline: str(values.collection_tagline, 200), fromAddress, replyTo });
+    put("fieldMaps", map);
+    if (typeof values.web_page === "boolean") put("webPages", values.web_page);
+    if (typeof values.show_title === "boolean") put("showTitles", values.show_title);
+    put("footerTexts", str(values.collection_footer, FOOTER_LENGTH));
+    await saveAll(ctx, changes);
+    return ok(`${collection.label} saved.`);
 }
 
 async function saveCollections(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
@@ -370,36 +387,6 @@ async function saveTurnstile(ctx: PluginContext, values: Record<string, unknown>
     if (secret && !(await isTurnstileSecret(ctx, secret))) return fail("Cloudflare does not know this secret key. Copy it again.");
     await saveAll(ctx, { turnstileSiteKey: siteKey, ...(secret ? { turnstileSecret: secret } : {}) });
     return ok("Turnstile keys saved.");
-}
-
-async function saveMapping(ctx: PluginContext, slug: string, values: Record<string, unknown>): Promise<Toast> {
-    const collection = (await schema(ctx).listCollections()).find((c) => c.slug === slug && !c.hidden);
-    if (!collection) return fail("That collection no longer exists.");
-
-    const map: FieldMap = {};
-    for (const role of FIELD_ROLES) {
-        const raw = values[role];
-        if (typeof raw !== "string") continue;
-        if (raw === NONE_VALUE && !OPTIONAL_ROLES.has(role)) return fail(`Choose a field for the ${ROLE_LABELS[role].toLowerCase()}.`);
-        if (raw === NONE_VALUE) map[role] = null;
-        else if (collection.fields.some((f) => f.slug === raw)) map[role] = raw;
-        else return fail(`"${raw}" is not a field of ${collection.label}.`);
-    }
-
-    if (footerTooLong(values.collection_footer)) return fail(TOO_LONG);
-
-    const current = await loadSettings(ctx);
-    await ctx.settings.set("fieldMaps", { ...current.fieldMaps, [slug]: map });
-    if (typeof values.web_page === "boolean") {
-        await ctx.settings.set("webPages", { ...current.webPages, [slug]: values.web_page });
-    }
-    if (typeof values.show_title === "boolean") {
-        await ctx.settings.set("showTitles", { ...current.showTitles, [slug]: values.show_title });
-    }
-    if (typeof values.collection_footer === "string") {
-        await ctx.settings.set("footerTexts", { ...current.footerTexts, [slug]: values.collection_footer.trim() });
-    }
-    return ok(`${collection.label} content saved.`);
 }
 
 async function clearBroadcasts(ctx: PluginContext): Promise<Toast> {

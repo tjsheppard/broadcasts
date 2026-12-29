@@ -64,7 +64,7 @@ The default form has every topic until you change its topics, also those you off
 
 You can only tick topics once the top of the **Sign-up** tab says that nothing is missing. If you stop offering a topic there, it disappears from the forms. A form with no other topic is hidden, and the preview of a draft says so.
 
-Someone new gets only what they tick. Someone who is already a subscriber keeps what they had. Someone who had unsubscribed from everything gets only what they tick now, as every other topic is turned off for them. A broadcast that you send without a topic goes to everyone in its segment, so choose a topic for each broadcast.
+Someone new gets only what they tick. Someone who is already a subscriber keeps what they had. Someone who had unsubscribed from everything gets only what they tick now, as every other topic is turned off for them. Every broadcast needs a topic, so it only goes to people who want that topic.
 
 ## How it looks
 
@@ -107,6 +107,8 @@ All other words of the form, such as the messages, are together at the top of `S
 
 - The email address goes to your email service, and only after the person confirms. Until then it is only in the email with the link, which works for 7 days.
 - To stop abuse, one address can get 3 links a day, and one network can send 40 sign-ups an hour. For that, Broadcasts keeps a code of the address and of the network's IP address for a day at most, or until the next sign-up after that. Neither can be read back from it.
+- Someone who unsubscribes stays in Resend as a contact, in the same segment, with what they no longer want. That record is what keeps them from getting emails again, such as after you import a list. If someone asks you to delete their details, delete the contact in Resend. Their address is then not known as unsubscribed any more either.
+- Resend does not count someone who turns off every topic as unsubscribed from everything. That is why Broadcasts does not send without a topic once your account has one.
 - Cloudflare Turnstile looks at the visitor's browser and IP address. It only loads once someone starts to use the form.
 
 Say so in your privacy notice. This is not legal advice.

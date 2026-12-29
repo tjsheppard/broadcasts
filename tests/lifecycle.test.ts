@@ -9,7 +9,7 @@ afterEach(async () => {
 });
 
 const PANEL = "send-broadcast";
-const SAVE = { segment: SEGMENT_ID, topic: "__none__", subject: "Hello", preheader: "" };
+const SAVE = { segment: SEGMENT_ID, topic: TOPIC_ID, subject: "Hello", preheader: "" };
 const FUTURE = () => new Date(Date.now() + 3_600_000).toISOString();
 
 async function createEntry(data: Record<string, unknown> = {}): Promise<string> {
@@ -288,7 +288,7 @@ describe("approval and sending", () => {
 		expect(await record(id)).toBeNull();
 	});
 
-	it("opens on Edit until a segment is chosen, then on Review, where it can be sent", async () => {
+	it("opens on Edit until a segment and a topic are chosen, then on Review, where it can be sent", async () => {
 		host = await createEnv();
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, FUTURE());
@@ -300,8 +300,9 @@ describe("approval and sending", () => {
 		const unsaved = await savePanel(id, { segment: "__none__" });
 		expect(unsaved.toast).toMatchObject({ type: "error", message: "Choose a segment." });
 		expect(JSON.stringify(unsaved.blocks)).toContain('"action_id":"save"');
+		expect((await savePanel(id, { topic: "__none__" })).toast).toMatchObject({ type: "error", message: "Choose a topic." });
 
-		const review = JSON.stringify((await savePanel(id, { topic: TOPIC_ID })).blocks);
+		const review = JSON.stringify((await savePanel(id)).blocks);
 		expect(review).toContain("To Subscribers (topic: Weekly)");
 		expect(review).toContain('"action_id":"approve"');
 		expect(review).not.toContain('"action_id":"save"');
@@ -310,16 +311,62 @@ describe("approval and sending", () => {
 		expect(edit).toContain(`"initial_value":"${TOPIC_ID}"`);
 		expect(edit).not.toContain('"action_id":"approve"');
 		// Saving it as it is changes nothing, and goes back to Review.
-		expect(JSON.stringify((await savePanel(id, { topic: TOPIC_ID })).blocks)).toContain('"action_id":"approve"');
+		expect(JSON.stringify((await savePanel(id)).blocks)).toContain('"action_id":"approve"');
+	});
+
+	it("does not send without a topic, also when the entry was saved or reviewed that way before", async () => {
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
+		// Without topics in Resend there is nothing to choose, and unsubscribing is from everything.
+		const topics = (items: Array<{ id: string; name: string }>) =>
+			host.fixtures.plugin.kv("cache:audience", { segments: [{ id: SEGMENT_ID, name: "Subscribers" }], topics: items, fetchedAt: Date.now() });
+		await topics([]);
+		const id = await createEntry();
+		await host.actions.content.publish("posts", id);
+		const value = /"action_id":"send_now"[^{}]*"value":"([^"]+)"/.exec(await loadPanel(id))?.[1];
+		expect(value).toBeTruthy();
+		expect(await editPanel(id)).toContain("No topics yet");
+		expect((await savePanel(id, { topic: "__none__" })).toast?.type).toBe("success");
+
+		// Then a first topic is made in Resend, while that review is still open.
+		await topics([{ id: TOPIC_ID, name: "Weekly" }]);
+		const edit = await loadPanel(id);
+		expect(edit).toContain("Choose a topic");
+		expect(edit).not.toContain("no longer exists");
+		expect(edit).not.toContain('"action_id":"send_now"');
+		expect((await host.admin.actEditorPanel(PANEL, "posts", id, "send_now", { value })).toast?.message).toBe("Choose a topic.");
+		expect(await record(id)).toBeNull();
+		expect(drafts(host)).toEqual([]);
+	});
+
+	it("does not retry a broadcast that has no topic, and sends it again with one", async () => {
+		host = await createEnv();
+		const id = await failedEntry();
+		const { topicId: _id, topicName: _name, ...older } = (await record(id))!;
+		await host.fixtures.plugin.storage("broadcasts", `posts:${id}`, older);
+		const panel = await loadPanel(id);
+		expect(panel).not.toContain('"action_id":"retry"');
+		expect(panel).toContain('"action_id":"send_now"');
+		expect(panel).toContain("To Subscribers (topic: Weekly)");
+		expect((await host.admin.actEditorPanel(PANEL, "posts", id, "retry")).toast?.message).toContain("has no topic");
+		expect((await host.admin.act("/overview", "retry", { value: `posts:${id}` })).toast?.message).toContain("has no topic");
+		expect(sends(host)).toEqual(["bc_1"]);
+
+		// The first attempt is only a draft in Resend, which makes way for the new one.
+		await respondFirst({ status: "draft" });
+		await respondFirst({ deleted: true });
+		await respondBroadcast(host, "bc_2");
+		expect((await press(host, id, "send_now")).toast?.message).toBe("Broadcast sent.");
+		expect(sends(host)).toEqual(["bc_1", "bc_2"]);
+		expect(drafts(host)[1]).toMatchObject({ topic_id: TOPIC_ID });
 	});
 
 	it("opens on Review with the default audience, and back on Edit when it is deleted in Resend", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } } } });
 		const id = await createEntry();
 		const panel = await loadPanel(id);
 		expect(panel).toContain("To Subscribers");
 		expect(panel).toContain("Publish or schedule this entry");
-		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: "seg_deleted" } });
+		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: "seg_deleted", topicId: TOPIC_ID } });
 		const gone = await loadPanel(id);
 		expect(gone).toContain("no longer exists");
 		expect(gone).toContain('"action_id":"save"');
@@ -334,11 +381,11 @@ describe("approval and sending", () => {
 		expect(await loadPanel(id)).toContain("topic: Weekly");
 		const edit = await editPanel(id);
 		expect(edit).toContain('"label":"Subscribers (default)"');
-		expect(edit).toContain('"label":"No topic (default)"');
+		expect(edit).toContain('"label":"Choose a topic"');
 		for (const gone of ["cancel_edit", "reload", "reset"]) expect(edit).not.toContain(`"action_id":"${gone}"`);
 
-		await savePanel(id, { topic: "__none__", subject: "" });
 		await host.fixtures.plugin.setting("audiences", { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } });
+		await savePanel(id, { subject: "" });
 		const after = await loadPanel(id);
 		expect(after).toContain("To Subscribers (topic: Weekly)");
 		expect(after).not.toContain("My own");
@@ -348,23 +395,28 @@ describe("approval and sending", () => {
 	it("keeps what an administrator has locked, whatever was chosen for the entry before", async () => {
 		host = await createEnv();
 		const id = await createEntry();
-		await savePanel(id, { topic: TOPIC_ID });
+		await savePanel(id);
 		const values = { collection_from: "", collection_reply_to: "", segment: "__none__", topic: "__none__", lock_segment: true, lock_topic: true };
-		expect((await host.admin.submit("/overview", "save_delivery:posts", values)).toast?.message).toBe("Choose the segment to lock.");
-		expect((await host.admin.submit("/overview", "save_delivery:posts", { ...values, segment: SEGMENT_ID })).toast?.type).toBe("success");
+		expect((await host.admin.submit("/overview", "save_collection:posts", values)).toast?.message).toBe("Choose the segment to lock.");
+		expect((await host.admin.submit("/overview", "save_collection:posts", { ...values, segment: SEGMENT_ID })).toast?.message).toBe("Choose the topic to lock.");
+		expect((await host.admin.submit("/overview", "save_collection:posts", { ...values, segment: SEGMENT_ID, topic: TOPIC_ID })).toast?.type).toBe("success");
 
-		const review = await loadPanel(id);
-		expect(review).toContain("To Subscribers");
-		expect(review).not.toContain("Weekly");
+		expect(await loadPanel(id)).toContain("To Subscribers (topic: Weekly)");
 		const edit = await editPanel(id);
-		expect(edit).toContain("Set for every entry in Posts: segment Subscribers, no topic.");
+		expect(edit).toContain("Set for every entry in Posts: segment Subscribers, topic Weekly.");
 		expect(edit).not.toContain('"action_id":"segment"');
 		expect(edit).not.toContain('"action_id":"topic"');
 		// A form from before the lock cannot get round it.
-		const saved = JSON.stringify((await savePanel(id, { segment: "seg_other", topic: TOPIC_ID, subject: "Mine" })).blocks);
-		expect(saved).toContain("To Subscribers");
-		expect(saved).not.toContain("Weekly");
+		const saved = JSON.stringify((await savePanel(id, { segment: "seg_other", topic: "top_other", subject: "Mine" })).blocks);
+		expect(saved).toContain("To Subscribers (topic: Weekly)");
 		expect(saved).toContain("Mine");
+	});
+
+	it("lets editors choose a topic where a collection was locked to none before", async () => {
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, lockSegment: true, lockTopic: true } } } });
+		const id = await createEntry();
+		expect(await loadPanel(id)).toContain('"action_id":"topic"');
+		expect(JSON.stringify((await savePanel(id)).blocks)).toContain("To Subscribers (topic: Weekly)");
 	});
 
 	it("unschedules a scheduled broadcast, which can then be edited", async () => {
@@ -429,7 +481,7 @@ describe("approval and sending", () => {
 		// An entry has no say in it.
 		expect(await editPanel(id)).not.toContain("show_subject");
 
-		await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", show_title: false });
+		await host.admin.submit("/overview", "save_collection:posts", { title: "title", excerpt: "excerpt", body: "content", show_title: false });
 		expect(await host.inspect.setting("showTitles")).toEqual({ posts: false });
 		expect(await sentHtml()).not.toContain("<h1");
 	});
@@ -442,7 +494,7 @@ describe("sender and audience of a collection", () => {
 		host = await createEnv();
 		await respondBroadcast(host);
 		await host.admin.submit("/overview", "save_sender", { sender_name: "News", from_address: "news@example.com", reply_to: "hi@example.com" });
-		await host.admin.submit("/overview", "save_delivery:posts", { collection_name: "Events", collection_from: "events@example.com", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID });
+		await host.admin.submit("/overview", "save_collection:posts", { collection_name: "Events", collection_from: "events@example.com", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const id = await createEntry();
 		expect(await loadPanel(id)).toContain("To Subscribers (topic: Weekly)");
 
@@ -463,14 +515,14 @@ describe("sender and audience of a collection", () => {
 		host = await createEnv({ settings: { fromAddress: "" } });
 		const id = await createEntry();
 		await host.actions.content.publish("posts", id);
-		const values = { collection_name: "Events", collection_from: "events@example.com", collection_reply_to: "", segment: SEGMENT_ID, topic: "__none__" };
+		const values = { collection_name: "Events", collection_from: "events@example.com", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID };
 		for (const wrong of [{ collection_from: "nobody" }, { collection_from: from }, { collection_reply_to: "nobody" }, { segment: "seg_deleted" }]) {
-			expect((await host.admin.submit("/overview", "save_delivery:posts", { ...values, ...wrong })).toast?.type).toBe("error");
+			expect((await host.admin.submit("/overview", "save_collection:posts", { ...values, ...wrong })).toast?.type).toBe("error");
 		}
 		expect(await host.inspect.setting("senders")).toBeFalsy();
 		expect(await loadPanel(id)).toContain('"action_id":"save"');
 
-		expect((await host.admin.submit("/overview", "save_delivery:posts", values)).toast?.type).toBe("success");
+		expect((await host.admin.submit("/overview", "save_collection:posts", values)).toast?.type).toBe("success");
 		expect(await loadPanel(id)).toContain('"action_id":"send_now"');
 	});
 });
@@ -499,9 +551,9 @@ describe("fields of a collection", () => {
 	it("needs a field for the subject, preview text and body, but not for the featured image", async () => {
 		host = await createEnv();
 		const fields = { title: "title", excerpt: "excerpt", image: "__none__", body: "content" };
-		expect((await host.admin.submit("/overview", "save_mapping:posts", fields)).toast?.type).toBe("success");
+		expect((await host.admin.submit("/overview", "save_collection:posts", fields)).toast?.type).toBe("success");
 		for (const role of ["title", "excerpt", "body"]) {
-			expect((await host.admin.submit("/overview", "save_mapping:posts", { ...fields, [role]: "__none__" })).toast?.message, role).toContain("Choose a field for the");
+			expect((await host.admin.submit("/overview", "save_collection:posts", { ...fields, [role]: "__none__" })).toast?.message, role).toContain("Choose a field for the");
 		}
 		expect(await host.inspect.setting("fieldMaps")).toEqual({ posts: { ...fields, image: null } });
 	});
@@ -574,10 +626,10 @@ describe("footer text", () => {
 		const sender = { sender_name: "News", from_address: "news@example.com", footer_text: " A registered charity " };
 		const mapping = { title: "title", excerpt: "excerpt", body: "content", collection_footer: "Members only" };
 		await host.admin.submit("/overview", "save_sender", sender);
-		await host.admin.submit("/overview", "save_mapping:posts", mapping);
+		await host.admin.submit("/overview", "save_collection:posts", mapping);
 
 		const long = "x".repeat(1001);
-		for (const [action, values] of [["save_sender", { ...sender, footer_text: long }], ["save_mapping:posts", { ...mapping, collection_footer: long }]] as const) {
+		for (const [action, values] of [["save_sender", { ...sender, footer_text: long }], ["save_collection:posts", { ...mapping, collection_footer: long }]] as const) {
 			expect((await host.admin.submit("/overview", action, values)).toast).toMatchObject({ type: "error", message: "Footer text can be up to 1000 characters." });
 		}
 		expect(await host.inspect.setting("footerText")).toBe("A registered charity");
@@ -822,11 +874,11 @@ describe("admin pages", () => {
 		host = await createEnv();
 		const page = await host.admin.loadPage("/overview");
 		const text = tabsOf(page).Collections;
-		expect(text).toContain('"block_id":"mapping:posts"');
+		expect(text).toContain('"block_id":"collection:posts:true"');
 		for (const label of ["Subject", "Preview text", "Body"]) expect(text).toContain(`"label":"${label}"`);
 		expect(text).not.toContain("Image");
 
-		const saved = await host.admin.submit("/overview", "save_mapping:posts", {
+		const saved = await host.admin.submit("/overview", "save_collection:posts", {
 			title: "title",
 			excerpt: "excerpt",
 			body: "content",
@@ -858,8 +910,8 @@ describe("admin pages", () => {
 		expect(linked).toContain(">Read on the web</a>");
 		expect(linked).toContain("Continue reading on the web");
 
-		const saved = await host.admin.submit("/overview", "save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false });
-		expect(saved.toast).toMatchObject({ type: "success", message: "Posts content saved." });
+		const saved = await host.admin.submit("/overview", "save_collection:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false });
+		expect(saved.toast).toMatchObject({ type: "success", message: "Posts saved." });
 		expect(await host.inspect.setting("webPages")).toEqual({ posts: false });
 		expect(await webPageToggle()).toBe("false");
 		const plain = await testEmail(id);
@@ -907,7 +959,7 @@ describe("admin pages", () => {
 		await host.fixtures.plugin.setting("logoUrl", "/logo.png");
 		const sender = { sender_name: "News", from_address: "news@example.com", reply_to: "hi@example.com", footer_text: "Hello" };
 		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "1 Example Street\nLondon" });
-		await host.admin.submit("/overview", "save_delivery:posts", { collection_name: "Events", collection_from: "events@example.com", segment: SEGMENT_ID, topic: TOPIC_ID });
+		await host.admin.submit("/overview", "save_collection:posts", { collection_name: "Events", collection_from: "events@example.com", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const read = async () => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await host.inspect.setting(key)])));
 		const before = await read();
 		expect(before).toEqual({
@@ -1013,8 +1065,8 @@ describe("admin pages", () => {
 		await approveScheduled(id);
 		const saves: Array<[string, Record<string, unknown>]> = [
 			["save_sender", { sender_name: "News", from_address: "news@example.com", reply_to: "hi@example.com", tagline: "News that matters", sender_address: "1 Example Street" }],
-			["save_delivery:posts", { collection_from: "", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID }],
-			["save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false, collection_footer: "Posts only" }],
+			["save_collection:posts", { collection_from: "", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID }],
+			["save_collection:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false, collection_footer: "Posts only" }],
 			["save_preview_page", { preview_path: "/email-preview" }],
 		];
 		for (const [action, values] of saves) {
@@ -1085,7 +1137,7 @@ describe("admin pages", () => {
 		await host.fixtures.plugin.setting("enabledCollections", ["posts", ...slugs]);
 		await Promise.all([seedRecords("sent", 5), seedRecords("failed", 5), seedRecords("approved", 5)]);
 		const { Collections } = tabsOf(await host.admin.loadPage("/overview"));
-		expect(Collections).toContain('"block_id":"mapping:posts"');
+		expect(Collections).toContain('"block_id":"collection:posts:true"');
 		expect(Collections).toMatch(/There is no room to show the settings of: .*many7/);
 	});
 
@@ -1177,7 +1229,7 @@ describe("the email that was reviewed is the one that goes out", () => {
 		const button = async () => /"action_id":"send_now"[^{}]*"value":"([^"]+)"/.exec(await loadPanel(id))?.[1];
 		const changes = [
 			() => update(id, { content: [paragraph("Not reviewed")] }),
-			() => savePanel(id, { topic: TOPIC_ID }),
+			() => savePanel(id, { subject: "Another subject" }),
 			() => host.fixtures.plugin.setting("fromAddress", "Other <other@example.com>"),
 		];
 		for (const change of changes) {

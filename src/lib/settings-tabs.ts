@@ -15,8 +15,7 @@ import { canOffer, missingForSignUp } from "./sign-up.js";
 import type { AudienceLists, FieldMap, Settings } from "./types.js";
 import { actions, banner, button, chooseFrom, context, countValues, divided, external, fmtDate, fmtTime, NONE_VALUE, section, textInput, toggle } from "./ui.js";
 
-export const MAPPING_ACTION = "save_mapping:";
-export const DELIVERY_ACTION = "save_delivery:";
+export const COLLECTION_ACTION = "save_collection:";
 export const PICTURE_HOME_ACTION = "save_picture_home";
 
 type TabPanel = Extract<Block, { type: "tab" }>["panels"][number];
@@ -88,29 +87,60 @@ function logoRow(ctx: PluginContext, domains: string[], checks: DomainCheck[]): 
 // Collections
 // ---------------------------------------------------------------------------
 
-/** Who the emails of a collection come from and go to. */
-function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists: AudienceLists | null): Block {
-    const sender = settings.senders[collection.slug];
-    const audience = settings.audiences[collection.slug];
+/** Everything about one collection. It is one form, as saving one of two would drop what is not saved in the other. */
+function collectionRow(collection: CollectionSchemaInfo, settings: Settings, lists: AudienceLists | null): Block {
+    const { slug, label, fields, routable } = collection;
+    const sender = settings.senders[slug];
+    const audience = settings.audiences[slug];
+    const map = resolveFieldMap(collection, settings.fieldMaps[slug]);
+    const selects = FIELD_ROLES.map((role) => {
+        const allowed = typesForRole(role);
+        const options = fields
+            .filter((f) => allowed.has(f.type) || f.slug === map[role])
+            .map((f) => ({ label: `${f.label} (${f.slug})`, value: f.slug }));
+        return {
+            type: "select" as const,
+            action_id: role,
+            label: OPTIONAL_ROLES.has(role) ? `${ROLE_LABELS[role]} (optional)` : ROLE_LABELS[role],
+            // A field that has to be set only offers to be empty while it is.
+            options: [
+                ...(OPTIONAL_ROLES.has(role) ? [{ label: "None", value: NONE_VALUE }] : map[role] ? [] : [{ label: "Choose a field", value: NONE_VALUE }]),
+                ...options,
+            ],
+            initial_value: map[role] ?? NONE_VALUE,
+        };
+    });
     return row(
         "Who it is from and to",
-        "An empty field uses what it shows in grey, from the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
-        form(`delivery:${collection.slug}`, `${DELIVERY_ACTION}${collection.slug}`, `Save ${collection.label} sender and audience`, [
+        "An empty field uses what it shows in grey, from the Sending tab. Editors can change the segment and topic for each entry, unless you lock them. People can only sign up for a collection with both.",
+        // EmDash only submits the fields that a form had when it was first drawn, so it is another form once the lists have loaded.
+        form(`collection:${slug}:${Boolean(lists)}`, `${COLLECTION_ACTION}${slug}`, `Save ${label}`, [
             textInput("collection_name", "Name (optional)", sender?.name ?? "", { placeholder: settings.name || settings.siteName }),
             textInput("collection_tagline", "Tagline (optional)", sender?.tagline ?? "", { placeholder: settings.tagline || settings.siteTagline }),
             textInput("collection_from", "From email (optional)", sender?.fromAddress ?? "", { placeholder: settings.fromAddress }),
             textInput("collection_reply_to", "Reply-to email (optional)", sender?.replyTo ?? "", { placeholder: settings.replyTo || sender?.fromAddress || settings.fromAddress }),
             ...(lists
                 ? [
-                      chooseFrom("segment", "Default segment (optional)", "Editor chooses each time", lists.segments, audience?.segmentId),
+                      chooseFrom("segment", "Default segment", "Editor chooses each time", lists.segments, audience?.segmentId),
                       toggle("lock_segment", "Lock this segment", audience?.lockSegment === true),
-                      // Locked like this, the emails of the collection never have a topic.
-                      chooseFrom("topic", "Default topic (optional)", "No topic", lists.topics, audience?.topicId),
+                      chooseFrom("topic", "Default topic", "Editor chooses each time", lists.topics, audience?.topicId),
                       toggle("lock_topic", "Lock this topic", audience?.lockTopic === true),
                   ]
                 : []),
+            ...selects,
+            toggle("show_title", "Show title and subtitle at the top", showsTitle(settings, collection)),
+            ...(routable ? [toggle("web_page", "Entries have a web page", hasWebPage(settings, collection))] : []),
+            textInput("collection_footer", `Footer text for ${label} (optional)`, settings.footerTexts[slug] ?? "", { multiline: true }),
         ]),
-        lists ? [] : [context(`The default segment and topic appear here once they load from ${settings.provider.name}.`)],
+        [
+            ...(lists ? [] : [context(`The default segment and topic appear here once they load from ${settings.provider.name}.`)]),
+            section("What goes in it"),
+            context(
+                `Which field fills each part of the email. The subtitle is the preview text field. ${
+                    routable ? "With a web page, the email links to the entry at the top and the end." : "It has no link to the entry, as this collection is not routable in EmDash."
+                } The footer text goes above the one for every email.`,
+            ),
+        ],
     );
 }
 
@@ -134,42 +164,6 @@ function collectionsRow(collections: CollectionSchemaInfo[], settings: Settings)
         ]),
         // For the segments and topics that each collection below can pick from.
         [actions(button("reload", `Reload from ${settings.provider.name}`))],
-    );
-}
-
-function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: boolean, title: boolean, footer: string): Block {
-    const selects = FIELD_ROLES.map((role) => {
-        const allowed = typesForRole(role);
-        const options = collection.fields
-            .filter((f) => allowed.has(f.type) || f.slug === map[role])
-            .map((f) => ({ label: `${f.label} (${f.slug})`, value: f.slug }));
-        return {
-            type: "select" as const,
-            action_id: role,
-            label: OPTIONAL_ROLES.has(role) ? `${ROLE_LABELS[role]} (optional)` : ROLE_LABELS[role],
-            // A field that has to be set only offers to be empty while it is.
-            options: [
-                ...(OPTIONAL_ROLES.has(role) ? [{ label: "None", value: NONE_VALUE }] : map[role] ? [] : [{ label: "Choose a field", value: NONE_VALUE }]),
-                ...options,
-            ],
-            initial_value: map[role] ?? NONE_VALUE,
-        };
-    });
-    return row(
-        "What goes in it",
-        `Which field fills each part of the email. The subtitle is the preview text field. ${
-            collection.routable
-                ? "With a web page, the email links to the entry at the top and the end."
-                : "It has no link to the entry, as this collection is not routable in EmDash."
-        } The footer text goes above the one for every email.`,
-        form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} content`, [
-            ...selects,
-            toggle("show_title", "Show title and subtitle at the top", title),
-            ...(collection.routable
-                ? [toggle("web_page", "Entries have a web page", webPage)]
-                : []),
-            textInput("collection_footer", `Footer text for ${collection.label} (optional)`, footer, { multiline: true }),
-        ]),
     );
 }
 
@@ -357,7 +351,16 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
                     : []),
                 textInput("privacy_url", "Privacy notice (optional)", settings.privacyUrl, { placeholder: "/privacy" }),
             ]),
-            ready.length < enabled.length || ready.length === 0 ? [context(ready.length === 0 ? "Your collections show here to tick once they have a default segment and topic. Choose those in the Collections tab." : `These first need a default segment and topic in the Collections tab: ${enabled.filter((item) => !ready.includes(item)).map(({ label }) => label).join(", ")}.`)] : [],
+            ready.length < enabled.length || ready.length === 0
+                ? [
+                      context(
+                          `You can tick a collection here once it has a default segment and topic in the Collections tab. ${enabled
+                              .filter((item) => !ready.includes(item))
+                              .map(({ slug, label }) => `${label} has no ${["segment", "topic"].filter((what) => !settings.audiences[slug]?.[`${what}Id` as "topicId"]).join(" or ")}.`)
+                              .join(" ")}`,
+                      ),
+                  ]
+                : [],
         ),
         row(
             "Protection from bots",
@@ -510,8 +513,7 @@ export async function settingsTabs(
         if (!collection) continue;
         const group: Block[] = [
             { type: "header", text: collection.label },
-            deliveryRow(collection, settings, lists),
-            contentRow(collection, resolveFieldMap(collection, settings.fieldMaps[slug]), hasWebPage(settings, collection), showsTitle(settings, collection), settings.footerTexts[slug] ?? ""),
+            collectionRow(collection, settings, lists),
         ];
         const size = countValues([group, { type: "divider" }]);
         if (size > room) {

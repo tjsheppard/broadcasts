@@ -5,7 +5,7 @@ import { frugal } from "./ctx.js";
 import { loadEntry, sha256 } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { previewLink, type Link } from "./preview.js";
-import { prepare, resolveAudience, type Prepared, type ResolvedAudience } from "./prepare.js";
+import { lacksTopic, prepare, resolveAudience, type Prepared, type ResolvedAudience } from "./prepare.js";
 import { describeError, type ProviderClient } from "./providers/provider.js";
 import { loadResults, resultFields } from "./reports.js";
 import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
@@ -23,6 +23,8 @@ import { actions, audienceLabel, banner, broadcastsLink, button, chooseFrom, con
 
 /** How old the segments and topics offered in the Edit view can be. */
 const LISTS_FRESH_MS = 60_000;
+
+const NO_TOPIC = "Choose a topic.";
 
 type Button = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "button" }>;
 
@@ -130,6 +132,7 @@ async function runAction(
             if (value !== (await fingerprint(prep))) {
                 return fail("This broadcast changed after you opened it, so nothing was sent. Review it again first.");
             }
+            if (lacksTopic(prep.audience?.topicId, env.lists)) return fail(NO_TOPIC);
             const approved = await approveEntry(ctx, settings, prep, entry, env.user, now ? null : (entry.scheduledAt ?? null));
             if (!approved.ok) return fail(approved.errors.join(" "));
             if (!now) {
@@ -192,6 +195,7 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
         fail(locked ? `The ${what} set for this collection no longer exists. Ask an administrator to choose another.` : `That ${what} no longer exists.`);
     if (!segmentId) return fail("Choose a segment.");
     if (!lists.segments.some((item) => item.id === segmentId)) return gone("segment", defaults.lockSegment);
+    if (lacksTopic(topicId, lists)) return fail(NO_TOPIC);
     if (topicId && !lists.topics.some((item) => item.id === topicId)) return gone("topic", defaults.lockTopic);
 
     const prep = await prepare(ctx, env.settings, collection, entry, lists);
@@ -261,12 +265,13 @@ async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     const defaults = settings.audiences[collection.slug] ?? {};
     let shown = lists;
     let audience = currentAudience(prep.audience, shown);
+    const unready = () => !audience || lacksTopic(audience.topicId, shown);
     // The Edit view offers these lists, so they should not be old. There is no button to fetch them again.
-    if ((editing || !audience) && Date.now() - shown.fetchedAt > LISTS_FRESH_MS) {
+    if ((editing || unready()) && Date.now() - shown.fetchedAt > LISTS_FRESH_MS) {
         shown = (await fetchLists(ctx, env.client, true)).lists ?? shown;
         audience = currentAudience(resolveAudience(defaults, prep.selection, shown), shown);
     }
-    if (editing || !audience) return editView(prep, shown, defaults, collection.label, prep.audience !== null && !audience);
+    if (editing || !audience || unready()) return editView(prep, shown, defaults, collection.label, prep.audience !== null && !audience);
     return reviewView(env, prep, audience, record, await fingerprint(prep));
 }
 
@@ -321,11 +326,11 @@ function editView(prep: Prepared, lists: AudienceLists, defaults: Audience, coll
     const name = (items: Array<{ id: string; name: string }>, id?: string) => items.find((item) => item.id === id)?.name;
     const locked = [
         ...(defaults.lockSegment ? [`segment ${name(lists.segments, defaults.segmentId) ?? "(deleted)"}`] : []),
-        ...(defaults.lockTopic ? [defaults.topicId ? `topic ${name(lists.topics, defaults.topicId) ?? "(deleted)"}` : "no topic"] : []),
+        ...(defaults.lockTopic ? [`topic ${name(lists.topics, defaults.topicId) ?? "(deleted)"}`] : []),
     ];
     const lockedGone =
         (defaults.lockSegment && !name(lists.segments, defaults.segmentId)) ||
-        (defaults.lockTopic && defaults.topicId && !name(lists.topics, defaults.topicId));
+        (defaults.lockTopic && !name(lists.topics, defaults.topicId));
     return [
         ...(lockedGone
             ? [banner(`The segment or topic set for ${collection} no longer exists. Ask an administrator to choose another.`, "alert")]
@@ -339,10 +344,9 @@ function editView(prep: Prepared, lists: AudienceLists, defaults: Audience, coll
             block_id: gone ? "choices:gone" : "choices",
             fields: [
                 ...(defaults.lockSegment ? [] : [chooseFrom("segment", "Segment", "Choose a segment", lists.segments, audience?.segmentId, defaults.segmentId)]),
-                // Without a default topic, none is the default, which only needs saying when there is a default segment.
                 ...(defaults.lockTopic
                     ? []
-                    : [chooseFrom("topic", "Topic (optional)", defaults.segmentId && !defaults.topicId ? "No topic (default)" : "No topic", lists.topics, audience?.topicId, defaults.topicId)]),
+                    : [chooseFrom("topic", "Topic", lists.topics.length > 0 ? "Choose a topic" : "No topics yet", lists.topics, audience?.topicId, defaults.topicId)]),
                 textInput("subject", "Subject", selection.subject ?? "", { placeholder: prep.defaultSubject }),
                 textInput("preheader", "Preview text", selection.preheader ?? "", { placeholder: prep.defaultPreheader }),
             ],
@@ -357,7 +361,7 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
     const { errors, sendErrors, warnings } = prep.render;
     const isLive = status === "published" || status === "scheduled";
     // A retry sends the email as it was approved, so that is what to show.
-    const failed = canRetry(env.settings, record, env.entry) ? record : null;
+    const failed = canRetry(env.settings, record, env.entry) && !lacksTopic(record.topicId, env.lists) ? record : null;
 
     const notices: Block[] = [];
     if (record?.status === "failed") {

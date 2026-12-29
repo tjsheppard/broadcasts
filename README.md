@@ -38,8 +38,8 @@ The same goes for updating, turning off and removing any plugin, so deploy after
 
 1. Create a segment in Resend, and an API key with **Full access**. A key with Sending access is rejected.
 2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
-   and the tabs appear once it works. Editors see **Overview** and **Reports**, and only administrators see the settings tabs. Each section has its own save
-   button, and switching tabs drops anything you have not saved.
+   and the tabs appear once it works. Editors see **Overview** and **Reports**, and only administrators see the settings tabs. Each section, and each
+   collection, has its own save button, and switching tabs drops anything you have not saved.
    - **Sending**: the API key, the name, tagline, From email and reply-to email of the sender, and footer text and a postal
      address for the bottom of every email (many countries require the address). Only the From email is needed, on a domain
      that is verified in Resend. See [name and tagline](#name-and-tagline).
@@ -146,16 +146,20 @@ and the panel says so.
 
 ## Workflow
 
-The **Send as broadcast** panel has two views. It opens on **Review** when the collection has a default segment or the
-entry has a saved choice, and on **Edit** otherwise.
+The **Send as broadcast** panel has two views. It opens on **Review** once the entry has a segment and a topic, either its
+own or the defaults of the collection, and on **Edit** otherwise.
 
-- **Edit**: choose the segment, an optional topic, the subject and the preview text (leave either text empty to
+- **Edit**: choose the segment, the topic, the subject and the preview text (leave either text empty to
   use the default shown in grey), then press **Save and review**. The subject and preview text are for the inbox.
   The heading inside the email is the entry's own title, which an administrator sets for each collection.
   - The collection's default segment and topic are marked **(default)**. An entry keeps what you save here that differs
     from the defaults. Choose a default again, or empty the subject or preview text, and it follows the default again.
   - An administrator can lock the segment, the topic or both for a collection. Editors then see what is set instead of
     choosing it.
+  - Every broadcast needs a topic once your Resend account has one. Resend does not count someone who turns off every topic
+    as unsubscribed from everything, so a broadcast without a topic could still reach them.
+  - A broadcast is not the way to reach everyone, such as after a security breach: Resend skips people who unsubscribed
+    from everything. Send that as a transactional email, outside of this plugin.
 - **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
   email.
   - **Preview and test** opens the last saved version on the site's [preview page](#appearance-and-email-preview), where

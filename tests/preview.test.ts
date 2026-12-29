@@ -9,7 +9,7 @@ import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { countTestEmail } from "../src/lib/send-limit";
 import { isSitePath } from "../src/lib/settings";
 import { SAMPLE_BODY } from "./sample";
-import { createEnv, drafts, endTestEmailWait, json, paragraph, press as pressPanel, respondBroadcast, SEGMENT_ID } from "./helpers";
+import { createEnv, drafts, endTestEmailWait, json, paragraph, press as pressPanel, respondBroadcast, SEGMENT_ID, TOPIC_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
 afterEach(async () => {
@@ -105,7 +105,7 @@ describe("email preview", () => {
 	});
 
 	it("points to Resend once the broadcast is sent, as the entry may have changed", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } } } });
 		await respondBroadcast(host);
 		const id = await createEntry();
 		await host.actions.content.publish("posts", id);
@@ -119,7 +119,7 @@ describe("email preview", () => {
 	});
 
 	it("shows a scheduled broadcast as it was approved, even when the branding changes", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } } } });
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
 		await pressPanel(host, id, "approve");
@@ -352,7 +352,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("keeps the copy of a sent or approved email when the logo changes, or everything is reset", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } }, logoUrl: LOGO, pictureHome: "plugin" } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } }, logoUrl: LOGO, pictureHome: "plugin" } });
 		const admin = await user("admin");
 		await copy({ url: LOGO, files: files(1) }, admin);
 		const id = await createEntry();
@@ -374,7 +374,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("sends the copies in the media library unless the plugin is chosen, and never the original once there is a copy", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, audiences: { posts: { segmentId: SEGMENT_ID } }, logoUrl: LOGO, iconUrl: ICON } });
+		host = await createEnv({ settings: { previewPath: PATH, audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } }, logoUrl: LOGO, iconUrl: ICON } });
 		const admin = await user("admin");
 		const design = { base: "zinc", accent: "teal", font: "sans", radius: "small", logo: LOGO, icon: ICON };
 		const PLUGIN = "/_emdash/api/plugins/";
@@ -452,7 +452,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("shows earlier logos and icons with the broadcasts they went out in, whatever is cleared", async () => {
-		host = await createEnv({ settings: { previewPath: PATH, audiences: { posts: { segmentId: SEGMENT_ID } }, logoUrl: LOGO, iconUrl: ICON } });
+		host = await createEnv({ settings: { previewPath: PATH, audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } }, logoUrl: LOGO, iconUrl: ICON } });
 		const admin = await user("admin");
 		const tab = async () => JSON.stringify(await host.admin.act("/overview", "refresh"));
 		const saved = { base: "zinc", accent: "teal", font: "sans", radius: "small", icon: ICON };
@@ -503,7 +503,7 @@ describe("copies of the logo and icon", () => {
 	});
 
 	it("says to keep the pictures of an email in the media library, only when it has any", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } }, resizer: true } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } }, resizer: true } });
 		const KEEP = "Keep the pictures of this entry";
 		await respondBroadcast(host);
 		const plain = await createEntry();
@@ -602,7 +602,7 @@ describe("send to me", () => {
 	});
 
 	it("sends a scheduled broadcast as it was approved, and nothing once it is sent", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
+		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } } } });
 		await respond();
 		await respondBroadcast(host);
 		const id = await createEntry();
@@ -891,7 +891,7 @@ describe("preview page setting", () => {
 		};
 		// Edit, as no segment is chosen yet. There is nothing to test before there is.
 		expect(previewLinks(await host.admin.loadEditorPanel(PANEL, "posts", id))).toEqual([]);
-		const values = { segment: SEGMENT_ID, topic: "__none__", subject: "", preheader: "" };
+		const values = { segment: SEGMENT_ID, topic: TOPIC_ID, subject: "", preheader: "" };
 		expectLink(await host.admin.submitEditorPanel(PANEL, "posts", id, "save", values));
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
 		expectLink(await pressPanel(host, id, "approve"));

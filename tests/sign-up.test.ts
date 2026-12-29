@@ -294,13 +294,26 @@ describe("the Sign-up tab", () => {
 		await openForm({ audiences: { posts: { segmentId: SEGMENT_ID } } });
 		const page = JSON.stringify(await host.admin.loadPage("/overview"));
 		expect(page).toContain("until you have added a default segment and topic in the Collections tab.");
-		expect(page).toContain("Your collections show here to tick once they have a default segment and topic.");
+		expect(page).toContain("You can tick a collection here once it has a default segment and topic in the Collections tab. Posts has no topic.");
 		expect(page).not.toContain("sign_up_collections");
 		await host.dispose();
 		// One is ready, and the other is not.
 		await openForm();
 		await addEvents("");
-		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("These first need a default segment and topic in the Collections tab: Events.");
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("in the Collections tab. Events has no topic.");
+	});
+
+	it("saves a segment and a topic that are chosen one at a time", async () => {
+		// EmDash leaves out the fields that a form did not have when it was first drawn.
+		await openForm({ audiences: {} });
+		const saved = () => host.inspect.setting("audiences");
+		expect((await submit("save_collection:posts", { segment: SEGMENT_ID }))?.type).toBe("success");
+		expect(await saved()).toEqual({ posts: { segmentId: SEGMENT_ID } });
+		expect((await submit("save_collection:posts", { segment: SEGMENT_ID, topic: TOPIC_ID }))?.type).toBe("success");
+		expect(await saved()).toEqual({ posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } });
+		// Neither is there when they could not be loaded.
+		expect((await submit("save_collection:posts", { collection_name: "News" }))?.type).toBe("success");
+		expect(await saved()).toEqual({ posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } });
 	});
 
 	it("shows what visitors see instead of the collection", async () => {
