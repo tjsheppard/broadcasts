@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
+import page from "../examples/email-preview.astro?raw";
 import component from "../examples/sign-up/SignUp.astro?raw";
 import block from "../examples/sign-up/sign-up.ts?raw";
 import { createResendClient } from "../src/lib/providers/resend";
+import { PAGE_VERSION } from "../src/lib/preview-page";
 import { createEnv, json, SEGMENT_ID, TOPIC_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
@@ -22,6 +24,14 @@ async function openForm(settings: Record<string, unknown> = {}) {
 	});
 	await host.actions.plugin.updateSettings({ turnstileSecret: "0x4secret" });
 	await host.fixtures.plugin.kv("state:sign-up-key", KEY);
+}
+
+const TOPICS = "https://api.resend.com/topics?limit=100";
+/** A second collection with an audience of its own. */
+async function addEvents(topicId: string) {
+	await host.fixtures.collection({ slug: "events", label: "Events", supports: ["drafts"], routable: true, urlPattern: "/events/{slug}", fields: [{ slug: "title", label: "Title", type: "string" }] });
+	const audiences = { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID }, events: { segmentId: "seg_2", topicId } };
+	for (const [key, value] of Object.entries({ enabledCollections: ["posts", "events"], signUpCollections: ["posts", "events"], audiences })) await host.fixtures.plugin.setting(key, value);
 }
 
 /** Outside Cloudflare, EmDash only believes a header with the visitor's address when it is told to. */
@@ -61,8 +71,29 @@ describe("the form", () => {
 	it("says what it needs to draw itself, and no more", async () => {
 		await openForm();
 		const form = await call("sign-up/form");
-		expect(form).toMatchObject({ lists: [{ value: "posts", label: "Posts" }], siteKey: "0x4site", privacyUrl: "/privacy" });
+		expect(form).toMatchObject({ lists: [{ value: "posts", label: "Weekly" }], siteKey: "0x4site", privacyUrl: "/privacy" });
 		expect(JSON.stringify(form)).not.toMatch(/secret|seg_1|top_1|re_test/);
+	});
+
+	it("uses the name of the collection while the topics cannot be loaded", async () => {
+		await openForm();
+		await host.fixtures.plugin.kv("cache:audience", { segments: [], topics: [], fetchedAt: Date.now() });
+		expect((await call("sign-up/form")).lists).toEqual([{ value: "posts", label: "Posts" }]);
+	});
+
+	it("offers collections with the same topic as one", async () => {
+		await openForm();
+		await addEvents(TOPIC_ID);
+		expect((await call("sign-up/form")).lists).toEqual([{ value: "posts", label: "Weekly" }]);
+		expect(await signUp({ lists: [] })).toEqual({});
+		const [{ text }] = sent(EMAILS);
+		expect(text).toContain("to email you: Weekly.");
+		// They join both.
+		await host.http.respond(`${CONTACTS}/visitor%40example.org`, json({ name: "not_found", message: "Contact not found" }, 404));
+		await host.http.respond(TOPICS, json({ data: [{ id: TOPIC_ID, name: "Weekly" }], has_more: false }));
+		await host.http.respond(CONTACTS, json({ id: "c_1" }));
+		expect(await call("sign-up/confirm", { token: /#broadcasts=(\S+)/.exec(text)![1] })).toEqual({});
+		expect(sent(CONTACTS)[0]).toMatchObject({ segments: [{ id: SEGMENT_ID }, { id: "seg_2" }], topics: [{ id: TOPIC_ID, subscription: "opt_in" }] });
 	});
 
 	it("stays hidden, and takes nobody, until everything is set up", async () => {
@@ -82,7 +113,7 @@ describe("signing up", () => {
 		expect(await signUp()).toEqual({});
 		expect(sent(VERIFY)[0]).toMatchObject({ secret: "0x4secret", response: "from-turnstile" });
 		const [email] = sent(EMAILS);
-		expect(email).toMatchObject({ from: "News <news@example.com>", to: ["visitor@example.org"], subject: "Confirm your subscription to Test" });
+		expect(email).toMatchObject({ from: "News <news@example.com>", to: ["visitor@example.org"], subject: "Confirm your subscription to News" });
 		expect(email.text).toMatch(/https:\/\/example\.com\/news\?from=home#broadcasts=[\w-]+\.[\w-]+/);
 		expect(email.html).not.toMatch(/unsubscribe/i);
 		expect(asked(CONTACTS)).toHaveLength(0);
@@ -134,9 +165,7 @@ describe("signing up", () => {
 
 	it("asks which one when there are several", async () => {
 		await openForm();
-		await host.fixtures.collection({ slug: "events", label: "Events", supports: ["drafts"], routable: true, urlPattern: "/events/{slug}", fields: [{ slug: "title", label: "Title", type: "string" }] });
-		const audience = { segmentId: SEGMENT_ID, topicId: TOPIC_ID };
-		for (const [key, value] of Object.entries({ enabledCollections: ["posts", "events"], signUpCollections: ["posts", "events"], audiences: { posts: audience, events: { ...audience, topicId: "top_2" } } })) await host.fixtures.plugin.setting(key, value);
+		await addEvents("top_2");
 		expect((await call("sign-up/form")).lists).toHaveLength(2);
 		expect(await signUp({ lists: [] })).toEqual({ problem: "lists" });
 		expect(await signUp({ lists: ["pages"] })).toEqual({ problem: "lists" });
@@ -151,6 +180,8 @@ describe("confirming", () => {
 		await host.http.respond(`${CONTACTS}/visitor%40example.org`, json({ name: "not_found", message: "Contact not found" }, 404));
 		await host.http.respond(CONTACTS, json({ id: "c_1" }));
 		await signUp();
+		// Asked again, as someone new is left out of every other topic.
+		await host.http.respond(TOPICS, json({ data: [{ id: TOPIC_ID, name: "Weekly" }], has_more: false }));
 		const [, token] = /#broadcasts=(\S+)/.exec(sent(EMAILS)[0].text)!;
 		expect(await call("sign-up/confirm", { token })).toEqual({});
 		expect(sent(CONTACTS)).toEqual([{ email: "visitor@example.org", unsubscribed: false, segments: [{ id: SEGMENT_ID }], topics: [{ id: TOPIC_ID, subscription: "opt_in" }] }]);
@@ -214,10 +245,32 @@ describe("the Sign-up tab", () => {
 
 	it("says what is missing, and saves what people can sign up for", async () => {
 		await openForm({ signUpCollections: [], turnstileSiteKey: "" });
-		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("until you have added a collection to sign up for and both Turnstile keys.");
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("Visitors do not see the form until you have added a collection to sign up for and both Turnstile keys.");
 		expect((await submit("save_sign_up", { sign_up_collections: ["posts", "unknown"], privacy_url: "javascript:alert(1)" }))?.type).toBe("error");
 		expect((await submit("save_sign_up", { sign_up_collections: ["posts", "unknown"], privacy_url: "https://example.com/privacy" }))?.type).toBe("success");
 		expect(await host.inspect.setting("signUpCollections")).toEqual(["posts"]);
+	});
+
+	it("shows what visitors see instead of the collection", async () => {
+		await openForm();
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain('Posts, shown as \\"Weekly\\"');
+	});
+
+	it("only has a step for the form when the site does not have it and people should be able to sign up", async () => {
+		await openForm({ previewPath: "/email-preview", previewPageVersion: PAGE_VERSION });
+		const page = async () => JSON.stringify(await host.admin.loadPage("/overview"));
+		const STEP = "One step left";
+		// Not known yet.
+		expect(await page()).not.toContain(STEP);
+		await host.fixtures.plugin.setting("signUpForm", false);
+		expect(await page()).toContain(`${STEP}: add the sign-up form`);
+		expect(await page()).toContain("Your site does not have the form yet. Once");
+		await host.fixtures.plugin.setting("signUpCollections", []);
+		expect(await page()).not.toContain(STEP);
+		await host.fixtures.plugin.setting("signUpCollections", ["posts"]);
+		await host.fixtures.plugin.setting("signUpForm", true);
+		expect(await page()).not.toContain(STEP);
+		expect(await page()).toContain("Your site has the form.");
 	});
 
 	it("checks the secret key with Cloudflare, and never shows it again", async () => {
@@ -239,6 +292,9 @@ describe("the files for the site", () => {
 	it("uses the same names as the plugin", () => {
 		for (const name of ['"sign-up/form"', '"sign-up"', '"sign-up/confirm"']) expect(component).toContain(name);
 		expect(block).toContain('type: "broadcasts-sign-up"');
+		// How the preview page finds out whether the site has the form.
+		for (const file of [block, page]) expect(file).toContain('"broadcasts-sign-up"');
+		expect(block).toContain('id: "broadcasts-sign-up"');
 		// Each answer of the plugin has its words.
 		for (const problem of ["email", "lists", "robot", "busy", "sent", "closed", "expired", "failed"]) expect(component).toMatch(new RegExp(`\\n\\t\\t${problem}: "`));
 	});

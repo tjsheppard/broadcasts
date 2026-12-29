@@ -30,7 +30,7 @@ export interface Prepared {
     defaultSubject: string;
     defaultPreheader: string;
     audience: ResolvedAudience | null;
-    sender: { from: string; replyTo: string };
+    sender: ReturnType<typeof senderFor>;
     render: RenderResult;
 }
 
@@ -102,13 +102,15 @@ export async function prepare(
     const subject = selection.subject?.trim() || defaultSubject;
     const preheader = selection.preheader?.trim() || defaultPreheader;
 
+    const sender = senderFor(settings, collection.slug);
     const render = renderEmail({
         subject,
         preheader,
         fields,
         entryUrl,
         siteUrl,
-        siteName: ctx.site.name || "this site",
+        siteName: sender.name,
+        tagline: sender.tagline,
         locale: entry.locale || ctx.site.locale,
         ...emailPictures(ctx, settings, siteUrl),
         senderAddress: settings.senderAddress,
@@ -134,7 +136,7 @@ export async function prepare(
         defaultSubject,
         defaultPreheader,
         audience: resolveAudience(settings.audiences[collection.slug], selection, lists),
-        sender: senderFor(settings, collection.slug),
+        sender,
         render,
     };
 }

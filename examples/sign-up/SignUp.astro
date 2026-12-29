@@ -1,10 +1,10 @@
 ---
 // Sign-up form for the Broadcasts plugin for EmDash.
 // Copy this file and sign-up.ts into src/broadcasts/ as they are. What people can sign up for is set in Broadcasts, in the
-// Sign-up tab, and the form stays hidden until that is done.
+// Sign-up tab, and the form stays hidden until that is done. Until then, the preview of a draft says so.
 // Guide: https://github.com/tjsheppard/broadcasts/blob/main/examples/sign-up/README.md
 //
-// In a page of your own: <SignUp layout="card" heading="Get our newsletter" text="About once a month." />
+// In a page of your own: <SignUp layout="card" heading="Get our emails" text="About once a month." />
 // It takes the font and colours of the page. To change its own, set any of these in your CSS:
 // --broadcasts-button, --broadcasts-button-text, --broadcasts-radius, --broadcasts-card.
 
@@ -24,6 +24,9 @@ const words = {
 	confirmText: "Press the button to get our emails at {email}.",
 	confirm: "Confirm subscription",
 	done: "You are on the list. Thank you for signing up.",
+	/** Only in the preview of a draft, for editors. */
+	notSetUp: "The sign-up form goes here. Visitors do not see it yet, as something is still missing. The Sign-up tab of Broadcasts says what.",
+	notLoaded: "The sign-up form goes here, but Broadcasts did not answer, so visitors do not see it. The guide of the form has what to do.",
 	problems: {
 		email: "Enter your email address, such as name@example.com.",
 		lists: "Choose at least one.",
@@ -83,7 +86,8 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 				</p>
 			</form>
 			<div data-part="confirm" hidden>
-				<h2 tabindex="-1" data-part="confirm-title">{words.confirmTitle}</h2>
+				{/* Not an h2, as sites that list the headings of a page would list it while it is hidden. */}
+				<p role="heading" aria-level="2" tabindex="-1" data-part="confirm-title">{words.confirmTitle}</p>
 				<p data-part="confirm-text"></p>
 				<button type="button" data-part="confirm-button">{words.confirm}</button>
 			</div>
@@ -198,6 +202,13 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 			if (!this.#setup?.lists.length) {
 				// Someone with a link still gets to see what became of it.
 				if (this.dataset.state === "loading") {
+					// EmDash puts this in the address when it opens a draft, so visitors never get here.
+					if (new URLSearchParams(location.search).has("_preview")) {
+						this.#part("form").hidden = true;
+						this.#say(this.#setup ? this.#words.notSetUp : this.#words.notLoaded);
+						this.dataset.state = "notice";
+						return;
+					}
 					this.dataset.state = "closed";
 					console.info("The Broadcasts sign-up form is hidden. The Sign-up tab of Broadcasts says what is missing.");
 				}
@@ -389,6 +400,11 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 	broadcasts-sign-up[data-state="closed"] {
 		display: none;
 	}
+	broadcasts-sign-up[data-state="notice"] [data-part="box"] {
+		padding: 1.25rem;
+		border: 2px dashed color-mix(in srgb, currentColor 45%, transparent);
+		border-radius: 8px;
+	}
 	broadcasts-sign-up [hidden] {
 		display: none !important;
 	}
@@ -421,14 +437,15 @@ const id = `broadcasts-${crypto.randomUUID().slice(0, 8)}`;
 	[data-part="main"] {
 		gap: 0.75em;
 	}
-	h2 {
+	h2,
+	[role="heading"] {
 		color: inherit;
 		font-size: 1.375em;
 		font-weight: 700;
 		line-height: 1.25;
 		text-wrap: balance;
 	}
-	h2:focus,
+	[role="heading"]:focus,
 	[data-part="status"]:focus {
 		outline: none;
 	}

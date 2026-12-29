@@ -111,8 +111,8 @@ const plugin: SandboxedPlugin = {
 		},
 		// Editor sidebar panel declared in emdash-plugin.jsonc. EmDash limits the size of what it sends here.
 		"editor/panel": { permission: "content:publish_any", handler: handlePanel },
-		// What the site's own preview page shows. Called by examples/email-preview.astro. Copies from before 0.29.0 use GET, and are told to update.
-		preview: { permission: "content:publish_any", methods: ["GET", "POST"], handler: handlePreview },
+		// What the site's own preview page shows. Called by examples/email-preview.astro.
+		preview: post(handlePreview),
 		// The save button on that page. Re-checked for admin role inside.
 		"preview/save": post(handleSaveBrand, 64 * 1024),
 		// That page makes a small copy of the logo and icon. Re-checked for admin role inside.

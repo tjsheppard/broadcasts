@@ -3,7 +3,7 @@ import type { StorageCollection } from "emdash";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal, schema } from "./ctx.js";
 import { FIELD_ROLES, loadEntry, OPTIONAL_ROLES, ROLE_LABELS, toEntry } from "./fields.js";
-import { fail, ok, readInput, str, type Toast } from "./forms.js";
+import { fail, isEmail, ok, readInput, str, type Toast } from "./forms.js";
 import { DASHBOARD_PAGE, dashboardCard } from "./dashboard.js";
 import { overviewBlocks } from "./overview.js";
 import { checkDomain, senderDomains } from "./bimi.js";
@@ -216,8 +216,9 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         ...header,
         ...(problem ? [problem] : []),
         ...siteStep(ctx, settings, setupLink(routeCtx, ctx), pageOff),
-        ...(await pageCheck(ctx, settings)),
         tabs([{ label: "Overview", blocks: overview }, { label: "Reports", blocks: reports }, ...panels], firstTab),
+        // Last, as EmDash leaves some room around it.
+        ...(await pageCheck(ctx, settings)),
     ];
 }
 
@@ -225,13 +226,9 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
 // Settings
 // ---------------------------------------------------------------------------
 
-const EMAIL_RE = /^[^<>@\s]+@[^<>@\s]+$|^[^<>]+<[^<>@\s]+@[^<>@\s]+>$/;
-
 /** Either can be empty. */
-function senderProblem(from: string, replyTo: string): string | null {
-    if (from && !EMAIL_RE.test(from)) return "The From address must be an email, or Name <email>.";
-    return replyTo && !EMAIL_RE.test(replyTo) ? "The reply-to address must be an email, or Name <email>." : null;
-}
+const senderProblem = (from: string, replyTo: string): string | null =>
+    [from, replyTo].every((email) => !email || isEmail(email)) ? null : "Enter only an email address, such as news@example.com. The name has a field of its own.";
 
 /** Checks the key with the provider before keeping it, so a mistyped one never replaces a working one. */
 async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
@@ -278,6 +275,8 @@ async function saveSender(ctx: PluginContext, values: Record<string, unknown>): 
     const problem = senderProblem(from, replyTo);
     if (problem) return fail(problem);
     if (footerTooLong(values.footer_text)) return fail(TOO_LONG);
+    await ctx.settings.set("name", str(values.sender_name, 100));
+    await ctx.settings.set("tagline", str(values.tagline, 200));
     await ctx.settings.set("fromAddress", from);
     await ctx.settings.set("replyTo", replyTo);
     await ctx.settings.set("senderAddress", str(values.sender_address, 500));
@@ -319,7 +318,7 @@ async function saveDelivery(ctx: PluginContext, slug: string, values: Record<str
         };
     }
 
-    await ctx.settings.set("senders", { ...settings.senders, [slug]: { fromAddress, replyTo } });
+    await ctx.settings.set("senders", { ...settings.senders, [slug]: { name: str(values.collection_name, 100), tagline: str(values.collection_tagline, 200), fromAddress, replyTo } });
     if (audience) await ctx.settings.set("audiences", { ...settings.audiences, [slug]: audience });
     return ok(`${collection.label} sender and audience saved.`);
 }

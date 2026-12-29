@@ -15,7 +15,10 @@ interface RenderInput {
     /** Absolute public URL of the entry, when it can be determined. */
     entryUrl: string | null;
     siteUrl: string;
+    /** Who the email is from: the name of the site, unless an administrator chose another. */
     siteName: string;
+    /** Under the name in the footer. Without one the name is not there either, as the last line has it. */
+    tagline?: string;
     /** What the provider replaces with the unsubscribe address of each recipient (see providers/provider.ts). */
     unsubscribeUrl: string;
     /** Language of the entry, so screen readers and translation tools treat the email correctly. */
@@ -237,6 +240,9 @@ export function renderEmail(input: RenderInput): RenderResult {
         ? `${addressLines.map(escapeHtml).join("<br>")}<br><br>`
         : "";
 
+    const tagline = input.tagline?.trim();
+    const brandHtml = tagline ? `<strong class="em-head" style="color:${theme.head};">${escapeHtml(input.siteName)}</strong><br>${escapeHtml(tagline)}<br><br>` : "";
+
     // The collection's words come first, as they are about what was just read.
     const footerNotes = [input.collectionFooterText, input.footerText]
         .map((note) => (note ?? "").split(/\r?\n/).map((line) => line.trim()).join("\n").trim())
@@ -283,7 +289,7 @@ ${cta}
 ${readOnline}
 </td></tr>
 ${signOffRow}<tr><td class="em-muted em-rule" style="padding:${signOff ? "12px" : "16px"} 32px 28px;${signOff ? "" : footerLine}${theme.font}font-size:12px;line-height:1.5;color:${theme.muted};">
-${footerNotesHtml}${addressHtml}${footerReasonHtml}
+${brandHtml}${footerNotesHtml}${addressHtml}${footerReasonHtml}
 </td></tr>
 </table>
 ${outlookOnly(CLOSE_CELL)}
@@ -302,7 +308,7 @@ ${outlookOnly(CLOSE_CELL)}
     if (entryUrl && (hasWebPage || body.truncated)) {
         textParts.push(`${body.truncated ? "Continue reading on the web" : readLabel}: ${entryUrl}`);
     }
-    textParts.push(`--\n${[...footerNotes, addressLines.join("\n"), footerReason].filter(Boolean).join("\n\n")}${input.reason ? "" : `\nUnsubscribe: ${unsubscribeUrl}`}`);
+    textParts.push(`--\n${[tagline && `${input.siteName}\n${tagline}`, ...footerNotes, addressLines.join("\n"), footerReason].filter(Boolean).join("\n\n")}${input.reason ? "" : `\nUnsubscribe: ${unsubscribeUrl}`}`);
     const text = textParts.join("\n\n");
 
     if (!input.reason && (!unsubscribeUrl || !html.includes(escapeHtml(unsubscribeUrl)))) {

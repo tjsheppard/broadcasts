@@ -6,16 +6,16 @@ Someone who signs up gets an email with a link first, and only joins once they p
 
 ## Set it up
 
-First, your site needs the form. [Finish setting up Broadcasts on your site](../README.md) adds it, together with the email preview page. If there is no **Newsletter sign-up** in the `/` menu of an entry, that step is not done or not deployed yet.
+First, your site needs the form. [Finish setting up Broadcasts on your site](../README.md) adds it, together with the email preview page. The **Sign-up** tab says whether your site has it.
 
 Then, in the EmDash admin:
 
 1. Open **Broadcasts → Collections**. Choose a default segment and topic for each collection that people can sign up for.
 2. Open **Broadcasts → Sign-up**, tick those collections and add a link to your privacy notice.
 3. Under **Protection from bots**, press **Create a widget**. In Cloudflare, enter a name and the domain of your site, keep the mode on **Managed**, and copy the two keys into EmDash. This is Cloudflare Turnstile. It is free, also when your site is not on Cloudflare.
-4. In an entry, type `/` and choose **Newsletter sign-up**. Publish it, then sign up with your own address to try it.
+4. In an entry, type `/` and choose **Email sign-up**. Publish it, then sign up with your own address to try it.
 
-The form stays hidden until steps 1 to 3 are done. The first line of the **Sign-up** tab says what is missing. A change there can take a minute to show on your site.
+Visitors do not see the form until steps 1 to 3 are done. The top of the **Sign-up** tab says what is missing, and the preview of a draft shows a note where the form goes. A change there can take a minute to show on your site.
 
 ## Put it in a page of your own
 
@@ -23,14 +23,16 @@ The form stays hidden until steps 1 to 3 are done. The first line of the **Sign-
 ---
 import SignUp from "../broadcasts/SignUp.astro";
 ---
-<SignUp layout="card" heading="Get our newsletter" text="News and events, about once a month." button="Sign up" />
+<SignUp layout="card" heading="Get our emails" text="News and events, about once a month." button="Sign up" />
 ```
 
 All four are optional. `layout` is `inline`, which sits in the text, or `card`, which is a box as wide as what it is in. A wide card has the heading on the left and the form on the right.
 
 ## What people can choose
 
-With one collection there is only a field for the email address. With more than one, people tick what they want. They see the name of the collection as it is in EmDash.
+People see the name of the topic, not of the collection. That is what they join, and the name they see again when they unsubscribe. So a collection called Posts can be Blog on the form. To change the name, rename the topic in Resend. It can take ten minutes to show, or press **Reload from Resend** in the **Collections** tab.
+
+With one topic there is only a field for the email address, and the name is in the confirmation email. With more than one, people tick what they want. Collections with the same topic are one choice.
 
 Someone new gets only what they tick. Someone who is already a subscriber keeps what they had. Someone who had unsubscribed from everything gets only what they tick now, as every other topic is turned off for them. A broadcast that you send without a topic goes to everyone in its segment, so choose a topic for each broadcast.
 
@@ -66,7 +68,7 @@ Say so in your privacy notice. This is not legal advice.
 
 ## If something is wrong
 
-- **There is no form.** Check the first line of the **Sign-up** tab, and wait a minute. If all is set there, open the page's console in the browser. An error 404 means that `PLUGIN` at the top of `SignUp.astro` is not the ID of your plugin. That is the part after `/plugins/` in the address of the **Broadcasts** page in your admin. It only differs when you did not install the plugin from the registry.
+- **There is no form.** Check the top of the **Sign-up** tab, and wait a minute. If all is set there, open the page's console in the browser. An error 404 means that `PLUGIN` at the top of `SignUp.astro` is not the ID of your plugin. That is the part after `/plugins/` in the address of the **Broadcasts** page in your admin. It only differs when you did not install the plugin from the registry.
 - **"We could not check that you are a person".** The domain of your site has to be in the Turnstile widget. Add `localhost` as well to try the form on your own computer.
 - **The browser blocks it.** If your site sends a content security policy, allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`.
 - **Your admin is behind Cloudflare Access.** If that covers all of `/_emdash`, visitors cannot sign up. Leave out the path `/_emdash/api/plugins/<id>/sign-up` and everything below it.

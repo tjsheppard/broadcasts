@@ -4,15 +4,21 @@
 // your emails appear here without copying it again. When an update does need a new copy, it tells administrators.
 // PAGE_VERSION below is only how the plugin recognises this copy. It is not a version to keep up to date yourself.
 // Guide: https://github.com/tjsheppard/broadcasts/blob/main/examples/email-preview.md
+import { getSiteSettings } from "emdash";
 
 // The version of the plugin that this copy is from.
-const PAGE_VERSION = "0.29.0";
+const PAGE_VERSION = "0.30.0";
 
 // The plugin cannot see this page, so its settings ask for it as a picture. The browser is then sent on to the plugin with
-// the version above, and nobody has to open the page for EmDash to know that it has been replaced.
+// the version above, and nobody has to open the page for EmDash to know that it has been replaced. EmDash does not tell plugins
+// the tagline in its general settings, or whether the site has the sign-up form, so these go with it.
 const { plugin, check, draw, ...drawing } = Object.fromEntries(Astro.url.searchParams);
 if (plugin && check) {
-	return Astro.redirect(`/_emdash/api/plugins/${encodeURIComponent(plugin)}/page-check?${new URLSearchParams({ check, page: PAGE_VERSION })}`);
+	const { tagline = "" } = await getSiteSettings();
+	// EmDash only has the list for someone who is logged in.
+	const { configuredPlugins } = (Astro.locals as { emdash?: { configuredPlugins?: Array<{ id: string }> } }).emdash ?? {};
+	const form = configuredPlugins ? String(configuredPlugins.some(({ id }) => id === "broadcasts-sign-up")) : "";
+	return Astro.redirect(`/_emdash/api/plugins/${encodeURIComponent(plugin)}/page-check?${new URLSearchParams({ check, page: PAGE_VERSION, tagline, form })}`);
 }
 
 /**

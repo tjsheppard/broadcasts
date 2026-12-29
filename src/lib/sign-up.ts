@@ -5,7 +5,7 @@ import { isEmail, str } from "./forms.js";
 import { resolveTheme } from "./palette.js";
 import { describeError } from "./providers/provider.js";
 import { renderOwn } from "./sample.js";
-import { clientFor, effectiveSiteUrl, isSitePath, loadSettings, senderFor } from "./settings.js";
+import { clientFor, effectiveSiteUrl, isSitePath, loadAudience, loadSettings, senderFor } from "./settings.js";
 import type { Settings } from "./types.js";
 
 /**
@@ -31,7 +31,7 @@ export function missingForSignUp(ctx: PluginContext, settings: Settings, secret:
     return [
         ...(offered(settings).length === 0 ? ["a collection to sign up for"] : []),
         ...(settings.turnstileSiteKey && secret ? [] : ["both Turnstile keys"]),
-        ...(settings.fromAddress ? [] : ["a From address in the Sending tab"]),
+        ...(settings.fromAddress ? [] : ["a From email in the Sending tab"]),
         ...(effectiveSiteUrl(ctx) ? [] : ["the site URL in EmDash's general settings"]),
     ];
 }
@@ -43,10 +43,10 @@ export async function handleSignUpForm(_: SandboxedRouteContext, rawCtx: PluginC
     const ctx = frugal(rawCtx);
     const [settings, secret] = await Promise.all([loadSettings(ctx), secretOf(ctx)]);
     if (!settings.apiKey || missingForSignUp(ctx, settings, secret).length > 0) return { lists: [] };
-    const labels = await labelsOf(ctx);
+    const lists = await choices(ctx, settings);
     const { accent, onAccent, dark, radius } = resolveTheme(settings.baseColor, settings.accentColor, settings.font, settings.radius);
     return {
-        lists: offered(settings).map((slug) => ({ value: slug, label: labels.get(slug) ?? slug })),
+        lists: lists.map(({ value, label }) => ({ value, label })),
         siteKey: settings.turnstileSiteKey,
         privacyUrl: settings.privacyUrl,
         /** The background and the text of the button, on a light and on a dark page. */
@@ -56,7 +56,27 @@ export async function handleSignUpForm(_: SandboxedRouteContext, rawCtx: PluginC
     };
 }
 
-const labelsOf = async (ctx: PluginContext) => new Map((await schema(ctx).listCollections()).map(({ slug, label }) => [slug, label]));
+/**
+ * What people choose from. They see the name of the topic, as that is what they join, and what they see again when they
+ * unsubscribe. The name of a collection is for editors. Collections with the same topic are one choice.
+ */
+async function choices(ctx: PluginContext, settings: Settings): Promise<Array<{ value: string; label: string; slugs: string[] }>> {
+    const client = clientFor(ctx, settings);
+    const [collections, topics] = await Promise.all([
+        schema(ctx).listCollections(),
+        // Without an answer the name of the collection is better than no form.
+        client ? loadAudience(ctx, client).then((lists) => lists.topics, () => []) : [],
+    ]);
+    const slugs = offered(settings);
+    const topicOf = (slug: string) => settings.audiences[slug].topicId;
+    return slugs
+        .filter((slug, i) => slugs.findIndex((other) => topicOf(other) === topicOf(slug)) === i)
+        .map((value) => ({
+            value,
+            label: topics.find(({ id }) => id === topicOf(value))?.name ?? collections.find(({ slug }) => slug === value)?.label ?? value,
+            slugs: slugs.filter((slug) => topicOf(slug) === topicOf(value)),
+        }));
+}
 
 /** Sends the email with the link. */
 export async function handleSignUp(routeCtx: SandboxedRouteContext, rawCtx: PluginContext): Promise<Answer> {
@@ -70,24 +90,26 @@ export async function handleSignUp(routeCtx: SandboxedRouteContext, rawCtx: Plug
     const [settings, secret] = await Promise.all([loadSettings(ctx), secretOf(ctx)]);
     const client = clientFor(ctx, settings);
     if (!client || !secret || missingForSignUp(ctx, settings, secret).length > 0) return { problem: "closed" };
-    const all = offered(settings);
-    const lists = all.filter((slug) => all.length === 1 || (Array.isArray(input.lists) && input.lists.includes(slug)));
-    if (lists.length === 0) return { problem: "lists" };
+    const all = await choices(ctx, settings);
+    const chosen = all.filter(({ value }) => all.length === 1 || (Array.isArray(input.lists) && input.lists.includes(value)));
+    if (chosen.length === 0) return { problem: "lists" };
+    const lists = chosen.flatMap(({ slugs }) => slugs);
 
     const ip = str((routeCtx.requestMeta as { ip?: unknown } | undefined)?.ip);
     if (!(await isHuman(ctx, secret, str(input.token, 2048), ip)).success) return { problem: "robot" };
     const refused = await countSignUp(ctx, ip, email);
     if (refused) return { problem: refused };
 
-    const siteName = ctx.site.name || "this site";
+    const collection = lists.length === 1 ? lists[0] : undefined;
+    const { name: siteName, from } = senderFor(settings, collection);
     const page = str(input.page, 500);
     const link = new URL(isSitePath(page) ? page : "/", effectiveSiteUrl(ctx));
     // After a #, so that it does not end up in the logs of the site.
     link.hash = `broadcasts=${await sign(ctx, { email, lists, until: Date.now() + LINK_DAYS * DAY_MS })}`;
-    const labels = await labelsOf(ctx);
-    const names = new Intl.ListFormat("en-GB").format(lists.map((slug) => labels.get(slug) ?? slug));
+    const names = new Intl.ListFormat("en-GB").format(chosen.map(({ label }) => label));
     const paragraph = (text: string) => ({ _type: "block", style: "normal", children: [{ _type: "span", text }] });
     const { html, text } = renderOwn(ctx, settings, {
+        collection,
         title: `Confirm your subscription to ${siteName}`,
         excerpt: "One more step, and you are on the list.",
         body: [
@@ -99,7 +121,6 @@ export async function handleSignUp(routeCtx: SandboxedRouteContext, rawCtx: Plug
         reason: `You are receiving this email because someone entered your address on ${siteName}.`,
     });
     try {
-        const { from } = senderFor(settings, lists.length === 1 ? lists[0] : undefined);
         await client.sendEmail({ from, to: email, subject: `Confirm your subscription to ${siteName}`, html, text });
     } catch (error) {
         ctx.log.error("Could not send a sign-up confirmation", { message: describeError(error) });

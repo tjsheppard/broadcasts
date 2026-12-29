@@ -600,7 +600,7 @@ describe("send to me", () => {
 		await respond();
 		const entry = { collection: "posts", entry: await createEntry() };
 		const editor = await user("editor");
-		expect((await send(entry, editor)).data?.problem).toContain("no From address");
+		expect((await send(entry, editor)).data?.problem).toContain("no From email");
 		await host.fixtures.plugin.setting("fromAddress", "news@example.com");
 
 		// Pressed three times at once.
@@ -833,13 +833,11 @@ describe("preview page setting", () => {
 		expect(empty).toContain('"text":"No logo chosen"');
 		expect(pictures(empty)[0]).toEqual({ draw: "empty", role: "logo" });
 
-		// An older copy of the page cannot draw, so there are only names.
-		for (const version of [OLD, ""]) {
-			await host.fixtures.plugin.setting("previewPageVersion", version);
-			const plain = await tab();
-			expect(plain).toContain('"text":"Accent colour: Teal"');
-			expect(pictures(plain)).toEqual([]);
-		}
+		// The page may not be there before it is opened, so there are only names.
+		await host.fixtures.plugin.setting("previewPageVersion", "");
+		const plain = await tab();
+		expect(plain).toContain('"text":"Accent colour: Teal"');
+		expect(pictures(plain)).toEqual([]);
 	});
 
 	it("links to the entry from the panel once its choices are saved, until it is sent", async () => {
@@ -878,15 +876,7 @@ describe("version of the preview page", () => {
 		// Nothing is known about the page before it is opened.
 		expect(await appearance()).not.toContain(TITLE);
 
-		// This one also asks in the old way. It cannot show what it would get, so it says where to go.
-		const response = await host.actions.routes.request("preview", {
-			method: "GET",
-			url: `https://example.com/_emdash/api/plugins/broadcasts/preview?page=${OLD}`,
-			headers: { "X-EmDash-Request": "1" },
-			user: admin,
-		});
-		const old = ((await response.json()) as { data: Preview & { about?: object } }).data;
-		expect(old).toEqual({ problem: expect.stringContaining("at the top of Broadcasts"), about: {} });
+		expect((await preview({ page: OLD }, admin)).update?.title).toContain(TITLE);
 		const tab = await appearance();
 		// Above the tabs, so it is there whichever one is open.
 		const { blocks } = await host.admin.loadPage("/overview");
@@ -912,13 +902,13 @@ describe("version of the preview page", () => {
 		host = await createEnv({ settings: { previewPath: PATH, previewPageVersion: OLD } });
 		const load = async () => (await host.admin.loadPage("/overview")).blocks;
 		// Out of date, so the settings ask the page by showing it as a picture.
-		expect((await load()).some((block) => block.type === "image")).toBe(true);
-		expect(JSON.stringify(await load())).toContain("press Check again");
+		expect((await load()).at(-1)?.type).toBe("image");
+		expect(JSON.stringify(await load())).toContain("reload this page and press Check again");
 		const kv = new Map<string, unknown>();
 		const ctx = { plugin: { id: "test" }, kv: { get: async (key: string) => kv.get(key) ?? null, set: async (key: string, value: unknown) => void kv.set(key, value) } } as unknown as PluginContext;
-		const check = (previewPageVersion: string) => pageCheck(ctx, { previewPath: PATH, previewPageVersion } as Settings, "99.0.0");
+		const check = (previewPageVersion: string) => pageCheck(ctx, { previewPath: PATH, previewPageVersion } as Settings);
+		// Nobody has opened it yet, so it may not be there.
 		expect(await check("")).toEqual([]);
-		expect(await check("99.0.0")).toEqual([]);
 		const [picture] = (await check(OLD)) as Array<{ url: string }>;
 		const asked = new URL(picture.url, "https://example.com");
 		expect(asked.pathname).toBe(PATH);
@@ -927,19 +917,28 @@ describe("version of the preview page", () => {
 		await host.fixtures.plugin.kv("state:page-check", asked.searchParams.get("check")!);
 
 		// What the page sends the browser to.
-		const answer = (check: string) =>
-			host.actions.routes.request("page-check", { method: "GET", url: `https://example.com/?${new URLSearchParams({ check, page: PAGE_VERSION })}` });
+		const answer = (check: string, more: Record<string, string> = { tagline: " A tagline ", form: "false" }) =>
+			host.actions.routes.request("page-check", { method: "GET", url: `https://example.com/?${new URLSearchParams({ check, page: PAGE_VERSION, ...more })}` });
 
 		expect((await answer("guess")).status).toBe(404);
 		expect(await host.inspect.setting("previewPageVersion")).toBe(OLD);
 		const response = await answer(asked.searchParams.get("check")!);
 		expect(response.headers.get("content-type")).toBe("image/png");
 		expect(await host.inspect.setting("previewPageVersion")).toBe(PAGE_VERSION);
-		const after = await load();
-		expect(after.some((block) => block.type === "image")).toBe(false);
-		expect(JSON.stringify(after)).not.toContain(TITLE);
+		expect(await host.inspect.setting("siteTagline")).toBe("A tagline");
+		expect(await host.inspect.setting("signUpForm")).toBe(false);
 		// The secret works once.
 		expect((await answer(asked.searchParams.get("check")!)).status).toBe(404);
+		// The settings go on asking, for a tagline that has changed.
+		const after = await load();
+		expect(JSON.stringify(after)).not.toContain(TITLE);
+		const again = new URL((after.at(-1) as { url: string }).url, "https://example.com").searchParams.get("check")!;
+		expect(again).not.toBe(asked.searchParams.get("check"));
+		// An older copy of the page does not know these, which is not the same as having none. Nor does this one for someone who is
+		// not logged in.
+		await (await answer(again, { form: "" })).arrayBuffer();
+		expect(await host.inspect.setting("siteTagline")).toBe("A tagline");
+		expect(await host.inspect.setting("signUpForm")).toBe(false);
 	});
 
 	it("does not tell editors, who cannot change the site", async () => {
@@ -970,7 +969,7 @@ describe("message about a newer page", () => {
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-		expect(text).toContain("The first page for Broadcasts.");
+		expect(text).toContain("the tagline of your site");
 	});
 
 	it("reads the version a page says, and nothing else", () => {

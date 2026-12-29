@@ -31,8 +31,10 @@ export interface Audience {
     lockTopic?: boolean;
 }
 
-/** An empty address means the one for every collection. */
+/** Something empty means the one for every collection. */
 export interface Sender {
+    name: string;
+    tagline: string;
     fromAddress: string;
     replyTo: string;
 }
@@ -45,7 +47,12 @@ export interface Settings {
     fieldMaps: Record<string, FieldMap>;
     /** Who the emails of a collection go to unless an editor picks others, by collection slug. */
     audiences: Record<string, Audience>;
-    /** Who emails come from, for every collection without its own in `senders`. */
+    /** The name and tagline in EmDash's general settings. EmDash only tells plugins the name, so the preview page passes on the tagline. */
+    siteName: string;
+    siteTagline: string;
+    /** Who emails come from, for every collection without its own in `senders`. An empty name or tagline means the site's. */
+    name: string;
+    tagline: string;
     fromAddress: string;
     replyTo: string;
     /** Collections whose emails come from someone else, by collection slug. See `senderFor`. */
@@ -80,6 +87,8 @@ export interface Settings {
     signUpCollections: string[];
     /** Cloudflare's public key for the sign-up form. The secret one is only read where it is needed. */
     turnstileSiteKey: string;
+    /** Whether the site has the sign-up form, as the preview page found out. Null until that page has looked. */
+    signUpForm: boolean | null;
     /** The privacy notice that the sign-up form links to; empty for no link. */
     privacyUrl: string;
     /** Path of the site's own email preview page; empty when it has none. */

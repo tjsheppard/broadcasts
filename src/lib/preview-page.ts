@@ -2,21 +2,16 @@ import type { PluginContext } from "emdash/plugin";
 import type { Settings } from "./types.js";
 
 /**
- * The plugin versions that changed a file site owners copy, oldest first: examples/email-preview.astro and the two in
- * examples/sign-up. The page says the version it is from when it asks for an email, and stands for all of them, as they are
- * always added and replaced together. That is only for telling whether an update has one step left. People only see the
- * version of the plugin.
+ * The plugin version that last changed a file site owners copy: examples/email-preview.astro and the two in examples/sign-up.
+ * The page says the version it is from when it asks for an email, and stands for all of them, as they are always added and
+ * replaced together. That is only for telling whether an update has one step left. People only see the version of the plugin.
  *
- * A change to any of them needs an entry here with the version it will be released in, and the same version in the page. That
- * is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
+ * A change to any of them needs the version it will be released in here and in the page, and a row in examples/README.md.
+ * That is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
  */
-const PAGE_CHANGES: Array<{ version: string; change: string }> = [
-    { version: "0.27.0", change: "The first page for Broadcasts." },
-    { version: "0.29.0", change: "The preview page holds the sample email and draws your design in the Appearance tab, and there is a sign-up form for your visitors." },
-];
-
-/** The plugin version that last changed the page. */
-export const PAGE_VERSION = PAGE_CHANGES[PAGE_CHANGES.length - 1].version;
+export const PAGE_VERSION = "0.30.0";
+/** What that version changed. */
+const PAGE_CHANGE = "Broadcasts knows the tagline of your site, for the footer of your emails, and whether the sign-up form is there. Its block is now called Email sign-up.";
 
 /** The address the guide uses. */
 export const PAGE_PATH = "/email-preview";
@@ -66,10 +61,9 @@ export interface PageUpdate {
 export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate | null {
     const version = settings.previewPageVersion;
     if (!version || !isOlder(version, PAGE_VERSION)) return null;
-    const changes = PAGE_CHANGES.filter((item) => isOlder(version, item.version)).map((item) => item.change);
     return {
         title: `Version ${ctx.plugin.version}: one step left`,
-        text: `The files that Broadcasts has in your site need replacing. Until then, previews do not work, but your emails go out as usual. What is new: ${changes.join(" ")}`,
+        text: `The files that Broadcasts has in your site need replacing. Until then, your emails go out as usual, but previews may not work. What is new: ${PAGE_CHANGE}`,
         prompt: setupPrompt(ctx),
         guide: `${setupGuideUrl(ctx)}#update-it-yourself`,
     };

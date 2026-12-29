@@ -12,7 +12,7 @@ There is no package to install, and nothing is hosted anywhere else. This guide 
 1. In EmDash, open **Broadcasts** as an administrator. At the top it says that there is one step left, with a text to copy.
 2. Paste that text into Claude Code, Codex or whichever assistant you use, with your site's project open. It adds or updates everything in one go.
 3. Deploy your site.
-4. Press **Open the page** at the top of **Broadcasts**. If you see a sample email, it works. Go back and press **Check**. After an update, press **Check again** instead.
+4. Press **Open the page** at the top of **Broadcasts**. If you see a sample email, it works. Go back and press **Check**. After an update, reload **Broadcasts** and press **Check again** instead.
 
 If the message is gone but something is missing from your site, give your assistant this. You can use it as often as you like, as it only adds what is missing and replaces what is old:
 
@@ -48,7 +48,7 @@ Most updates of the plugin do not change these files. Some have one step left, w
 1. Replace `email-preview.astro`, `SignUp.astro` and `sign-up.ts` in your site with the new ones. Keep the names and places your files have now. If one is missing, add it as described above.
 2. If you changed something in your copies, such as the words of the form, make that change again.
 3. Deploy your site.
-4. Open **Broadcasts** in EmDash and press **Check again**.
+4. Reload **Broadcasts** in EmDash and press **Check again**.
 
 There is one version number, the one of the plugin. These versions changed the files:
 
@@ -56,6 +56,7 @@ There is one version number, the one of the plugin. These versions changed the f
 | --- | --- |
 | 0.27.0 | The first preview page for Broadcasts |
 | 0.29.0 | The preview page holds the sample email, and draws the pictures of your design in **Appearance**. The sign-up form is new |
+| 0.30.0 | The preview page tells Broadcasts the tagline of your site, for the footer of your emails, and whether the sign-up form is there. The block of that form is now called **Email sign-up**, and the preview of a draft says when visitors do not see it yet |
 
 ## For AI assistants
 
@@ -84,5 +85,5 @@ You were asked to finish setting up Broadcasts, or to update it. The rules are t
 11. Do not deploy unless you are asked to, and do not set up Cloudflare Access yourself.
 12. Finish by telling the site owner, in a few plain sentences, what you added or replaced, and what is left for them:
     - Deploy the site.
-    - Open **Broadcasts** in EmDash. After a first set-up, press **Open the page** at the top, and then **Check**. After an update, press **Check again**. If the page has another address, they enter it in the **Appearance** tab.
-    - If they want people to sign up: choose what for and add the Turnstile keys in the **Sign-up** tab, then add a **Newsletter sign-up** block to an entry. Offer to put the form in a page or the footer as well. Their privacy notice should cover [what is kept about visitors](sign-up/README.md#what-is-kept-about-visitors).
+    - Open **Broadcasts** in EmDash. After a first set-up, press **Open the page** at the top, and then **Check**. After an update, reload that page and press **Check again**. If the page has another address, they enter it in the **Appearance** tab.
+    - If they want people to sign up: choose what for and add the Turnstile keys in the **Sign-up** tab, then add an **Email sign-up** block to an entry. Offer to put the form in a page or the footer as well. Their privacy notice should cover [what is kept about visitors](sign-up/README.md#what-is-kept-about-visitors).

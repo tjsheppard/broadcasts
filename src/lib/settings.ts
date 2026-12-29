@@ -10,6 +10,7 @@ import { forgetSubscribers } from "./subscribers.js";
 import type {
     AudienceLists,
     Selection,
+    Sender,
     Settings,
 } from "./types.js";
 
@@ -33,7 +34,11 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         const value = stored.get(key);
         return Array.isArray(value) ? value : [];
     };
-    const resizer = stored.get("resizer");
+    /** What the preview page has found out about the site, or null when it has not looked yet. */
+    const found = (key: string) => {
+        const value = stored.get(key);
+        return typeof value === "boolean" ? value : null;
+    };
     const choicesResetAt = stored.get("choicesResetAt");
     return {
         provider: resend,
@@ -41,14 +46,15 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         enabledCollections: slugs("enabledCollections"),
         fieldMaps: each("fieldMaps"),
         audiences: each("audiences"),
-        senders: each("senders"),
-        fromAddress: text("fromAddress"),
-        replyTo: text("replyTo"),
+        senders: Object.fromEntries(Object.entries(each<Partial<Sender>>("senders")).map(([slug, sender]) => [slug, readSender(sender)])),
+        siteName: ctx.site?.name ?? "",
+        siteTagline: text("siteTagline"),
+        ...readSender({ name: text("name"), tagline: text("tagline"), fromAddress: text("fromAddress"), replyTo: text("replyTo") }),
         logoUrl: text("logoUrl"),
         iconUrl: text("iconUrl"),
         pictureCopies: each("pictureCopies"),
         pictureHome: stored.get("pictureHome") === "plugin" ? "plugin" : "library",
-        resizer: typeof resizer === "boolean" ? resizer : null,
+        resizer: found("resizer"),
         senderAddress: text("senderAddress"),
         accentColor: oneOf("accentColor", isAccentColor, DEFAULT_ACCENT),
         baseColor: oneOf("baseColor", isBaseColor, DEFAULT_BASE),
@@ -59,6 +65,7 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
         webPages: each("webPages"),
         showTitles: each("showTitles"),
         signUpCollections: slugs("signUpCollections"),
+        signUpForm: found("signUpForm"),
         turnstileSiteKey: text("turnstileSiteKey"),
         privacyUrl: text("privacyUrl"),
         previewPath: text("previewPath"),
@@ -70,11 +77,33 @@ export async function loadSettings(ctx: PluginContext): Promise<Settings> {
 /** A path on this site, such as that of a file in the media library, and not the address of another one. */
 export const isSitePath = (value: string) => /^\/(?![/\\])[^\s\\]*$/.test(value);
 
-/** Who the emails of a collection come from. Without a collection, as for the sample email, who they usually come from. */
-export const senderFor = (settings: Settings, slug?: string) => ({
-    from: (slug && settings.senders[slug]?.fromAddress) || settings.fromAddress,
-    replyTo: (slug && settings.senders[slug]?.replyTo) || settings.replyTo,
-});
+/** Before 0.30.0 an address was saved together with its name, as in `Name <name@example.com>`. */
+function readSender({ name = "", tagline = "", fromAddress = "", replyTo = "" }: Partial<Sender>): Sender {
+    const split = (value: string) => /^([^<]*)<([^>]*)>$/.exec(value)?.slice(1) ?? ["", value];
+    const [oldName, address] = split(fromAddress);
+    return { name: name || oldName.trim(), tagline, fromAddress: address, replyTo: split(replyTo)[1] };
+}
+
+/** A name with one of these in it has to be in quotes, or it reads as something else. */
+const withName = (name: string, address: string) => {
+    const clean = name.replace(/[<>"\\\r\n]/g, "").trim();
+    return clean && address ? `${/[,;:@()[\]]/.test(clean) ? `"${clean}"` : clean} <${address}>` : address;
+};
+
+/**
+ * Who the emails of a collection come from: what is set for the collection, or else for every collection, or else the site
+ * itself. Without a collection, as for the sample email, who they usually come from.
+ */
+export function senderFor(settings: Settings, slug = "") {
+    const own = settings.senders[slug];
+    const name = own?.name || settings.name || settings.siteName;
+    return {
+        name: name || "this site",
+        tagline: own?.tagline || settings.tagline || settings.siteTagline,
+        from: withName(name, own?.fromAddress || settings.fromAddress),
+        replyTo: own?.replyTo || settings.replyTo,
+    };
+}
 
 /** Whether emails link to the entry on the site. EmDash gives entries of a collection that is not routable no address. */
 export function hasWebPage(settings: Settings, collection: CollectionSchemaInfo): boolean {

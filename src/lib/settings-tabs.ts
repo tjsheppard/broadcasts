@@ -6,7 +6,7 @@ import { FIELD_ROLES, resolveFieldMap, ROLE_LABELS, typesForRole, OPTIONAL_ROLES
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, notInLibrary, pictureHistory, type PictureHistory } from "./pictures.js";
 import { describeCheck, domainChecks, senderDomains, type DomainCheck } from "./bimi.js";
-import { isOlder, PAGE_PATH, pageUpdate, readmeUrl, setupGuideUrl, setupPrompt, signUpGuideUrl } from "./preview-page.js";
+import { PAGE_PATH, pageUpdate, readmeUrl, setupGuideUrl, setupPrompt, signUpGuideUrl } from "./preview-page.js";
 import type { Link } from "./preview.js";
 import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
 import { FOOTER_ICON_HEIGHT, LOGO_HEIGHT } from "./render.js";
@@ -56,12 +56,14 @@ function accountRow({ name, apiKeysUrl, apiKeyPlaceholder }: Provider, connected
 function senderRow(settings: Settings): Block {
     return row(
         "Sender",
-        `Who your emails come from, unless a collection has its own sender. The domain must be verified in ${settings.provider.name}. The footer text and postal address go at the bottom of every email. Use the text for something like a disclaimer or a charity number. Many countries require the address in marketing email.`,
+        `Who your emails come from, unless a collection has its own sender. An empty name or tagline is the one in EmDash's general settings. Both are in the footer, and inboxes show the name. The domain of the From email must be verified in ${settings.provider.name}. The footer text is for something like a disclaimer, a charity number, or your registered company name if it is different. Many countries require the postal address in marketing email.`,
         form("sender", "save_sender", "Save sender", [
-            textInput("from_address", "From", settings.fromAddress, { placeholder: "Site Name <news@example.com>" }),
-            textInput("reply_to", "Reply-to (optional)", settings.replyTo),
+            textInput("sender_name", "Name (optional)", settings.name, { placeholder: settings.siteName }),
+            textInput("tagline", "Tagline (optional)", settings.tagline, { placeholder: settings.siteTagline }),
+            textInput("from_address", "From email", settings.fromAddress, { placeholder: "news@example.com" }),
+            textInput("reply_to", "Reply-to email (optional)", settings.replyTo, { placeholder: settings.fromAddress }),
             textInput("footer_text", "Footer text (optional)", settings.footerText, { multiline: true }),
-            textInput("sender_address", "Postal address", settings.senderAddress, { placeholder: "Company name\nStreet, City, Postcode, Country", multiline: true }),
+            textInput("sender_address", "Postal address", settings.senderAddress, { placeholder: "Street, City, Postcode, Country", multiline: true }),
         ]),
     );
 }
@@ -92,10 +94,12 @@ function deliveryRow(collection: CollectionSchemaInfo, settings: Settings, lists
     const audience = settings.audiences[collection.slug];
     return row(
         "Who it is from and to",
-        "Leave From and Reply-to empty to use the ones in the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
+        "Leave a field empty to use what it shows in grey, which comes from the Sending tab. Editors can change the segment and topic for each entry, unless you lock them.",
         form(`delivery:${collection.slug}`, `${DELIVERY_ACTION}${collection.slug}`, `Save ${collection.label} sender and audience`, [
-            textInput("collection_from", "From (optional)", sender?.fromAddress ?? "", { placeholder: settings.fromAddress }),
-            textInput("collection_reply_to", "Reply-to (optional)", sender?.replyTo ?? "", { placeholder: settings.replyTo }),
+            textInput("collection_name", "Name (optional)", sender?.name ?? "", { placeholder: settings.name || settings.siteName }),
+            textInput("collection_tagline", "Tagline (optional)", sender?.tagline ?? "", { placeholder: settings.tagline || settings.siteTagline }),
+            textInput("collection_from", "From email (optional)", sender?.fromAddress ?? "", { placeholder: settings.fromAddress }),
+            textInput("collection_reply_to", "Reply-to email (optional)", sender?.replyTo ?? "", { placeholder: settings.replyTo || sender?.fromAddress || settings.fromAddress }),
             ...(lists
                 ? [
                       chooseFrom("segment", "Default segment (optional)", "Editor chooses each time", lists.segments, audience?.segmentId),
@@ -153,9 +157,11 @@ function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
     });
     return row(
         "What goes in it",
-        collection.routable
-            ? "Which field fills each part of the email, and whether it links to the entry on your site, at the top and the end. The subtitle is the preview text field. The footer text is only for these emails, above the text for every email."
-            : "Which field fills each part of the email. The subtitle is the preview text field. It has no link to the entry, because this collection is not routable in EmDash. The footer text is only for these emails, above the text for every email.",
+        `Which field fills each part of the email. The subtitle is the preview text field. ${
+            collection.routable
+                ? "With a web page, the email links to the entry on your site, at the top and the end."
+                : "It has no link to the entry, because this collection is not routable in EmDash."
+        } The footer text is only for these emails, above the text for every email.`,
         form(`mapping:${collection.slug}`, `${MAPPING_ACTION}${collection.slug}`, `Save ${collection.label} content`, [
             ...selects,
             toggle("show_title", "Show title and subtitle at the top", title),
@@ -177,22 +183,25 @@ function contentRow(collection: CollectionSchemaInfo, map: FieldMap, webPage: bo
  */
 export function siteStep(ctx: PluginContext, settings: Settings, setup: Link, pageOff: boolean): Block[] {
     const update = pageUpdate(ctx, settings);
-    if (!update && (settings.previewPath || pageOff)) return [];
+    // Someone who does not offer sign-ups may have left the form out.
+    const noForm = settings.previewPath && settings.signUpForm === false && settings.signUpCollections.length > 0;
+    if (!update && !noForm && (settings.previewPath || pageOff)) return [];
     const { title, text, guide } = update ?? {
-        title: "One step left: finish setting up your site",
-        text: "This adds a page where you preview emails and choose their design, and a sign-up form for your visitors. EmDash does not let a plugin add these by itself.",
+        title: noForm ? "One step left: add the sign-up form to your site" : "One step left: finish setting up your site",
+        text: `${noForm ? "Your site does not have the form yet, so nobody can sign up." : "This adds a page where you preview emails and choose their design, and a sign-up form for your visitors."} EmDash does not let a plugin add this by itself.`,
         guide: `${setupGuideUrl(ctx)}#set-it-up-yourself`,
     };
+    const added = update || noForm;
     return [
         banner(text, "alert", title),
         {
             type: "empty",
             size: "sm",
             title: "Finish it with your AI assistant",
-            description: `Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open. It does everything in one go. Deploy your site when it is done, then ${update ? "come back here and press Check again" : "press Open the page. If you see a sample email, it works, and you can come back here and press Check"}.`,
+            description: `Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open. It does everything in one go. Deploy your site when it is done, then ${added ? "reload this page and press Check again" : "press Open the page. If you see a sample email, it works, and you can come back here and press Check"}.`,
             command_line: setupPrompt(ctx),
             actions: [
-                ...(update ? [button("refresh", "Check again", { style: "primary" })] : [{ ...setup, appearance: "primary" as const }, button("check_page", "Check")]),
+                ...(added ? [button("refresh", "Check again", { style: "primary" })] : [{ ...setup, appearance: "primary" as const }, button("check_page", "Check")]),
                 external("Finish it yourself", guide),
             ],
         },
@@ -208,10 +217,9 @@ const pathForm = (path: string, label: string): Block =>
         textInput("preview_path", "Path of the page", path, { placeholder: PAGE_PATH }),
     ]);
 
-/** A picture that the preview page draws, as a plugin cannot. A copy of the page from before 0.29.0 does not know how. */
+/** A picture that the preview page draws, as a plugin cannot. */
 function drawn({ previewPath, previewPageVersion }: Settings, alt: string, query: Record<string, string>): Block[] {
-    if (!previewPageVersion || isOlder(previewPageVersion, "0.29.0")) return [];
-    return [{ type: "image", url: `${previewPath}?${new URLSearchParams(query)}`, alt }];
+    return previewPageVersion ? [{ type: "image", url: `${previewPath}?${new URLSearchParams(query)}`, alt }] : [];
 }
 
 /** The logo or icon. EmDash refuses to show a page with a picture of another site, so only one of this site is shown. */
@@ -296,7 +304,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], p
     return [
         row(
             "Your email design",
-            "This is what your emails use now. You change it next to a live preview, which opens in a new tab because EmDash does not let a plugin show a page like that in here. Refresh this once you have saved there.",
+            "This is what your emails use now. You change it next to a live preview, which opens in a new tab. Refresh this once you have saved there.",
             design(ctx, settings),
             [
                 actions(
@@ -319,19 +327,22 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], p
 // Sign-up
 // ---------------------------------------------------------------------------
 
-function signUpRows(ctx: PluginContext, settings: Settings, collections: CollectionSchemaInfo[], secret: boolean): Block[] {
+function signUpRows(ctx: PluginContext, settings: Settings, collections: CollectionSchemaInfo[], secret: boolean, lists: AudienceLists | null): Block[] {
     const enabled = collections.filter(({ slug }) => settings.enabledCollections.includes(slug));
     const ready = enabled.filter(({ slug }) => canOffer(settings, slug));
     const missing = missingForSignUp(ctx, settings, secret);
+    /** The collection, and what visitors see instead. */
+    const named = ({ slug, label }: CollectionSchemaInfo) => {
+        const topic = lists?.topics.find(({ id }) => id === settings.audiences[slug].topicId)?.name;
+        return topic && topic !== label ? `${label}, shown as "${topic}"` : label;
+    };
     return [
-        context(
-            missing.length > 0
-                ? `Let visitors of your site sign up for your emails. The form stays hidden until you have added ${new Intl.ListFormat("en-GB").format(missing)}.`
-                : "Visitors can sign up wherever the form is on your site. They get an email first, and only join when they confirm.",
-        ),
+        missing.length > 0
+            ? banner(`Visitors do not see the form until you have added ${new Intl.ListFormat("en-GB").format(missing)}.`, "alert")
+            : context("Visitors can sign up wherever the form is on your site. They get an email first, and only join when they confirm."),
         row(
             "What people can sign up for",
-            "Someone who signs up for a collection joins its default segment and topic. Set both under Collections to see it here. With more than one, people choose.",
+            `Someone who signs up for a collection joins its default segment and topic. Set both under Collections to see it here. Visitors see the name of the topic, which you can change in ${settings.provider.name}. With more than one topic, they choose.`,
             form(`sign_up:${Date.now()}`, "save_sign_up", "Save sign-up", [
                 ...(ready.length > 0
                     ? [
@@ -339,7 +350,7 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
                               type: "checkbox" as const,
                               action_id: "sign_up_collections",
                               label: "Collections",
-                              options: ready.map(({ slug, label }) => ({ label, value: slug })),
+                              options: ready.map((item) => ({ label: named(item), value: item.slug })),
                               initial_value: settings.signUpCollections.filter((slug) => ready.some((item) => item.slug === slug)),
                           },
                       ]
@@ -359,8 +370,14 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
         ),
         row(
             "Where the form goes",
-            "In an entry, type / and choose Newsletter sign-up. It takes the font and colours of the page it is on. The button has the accent colour and corners from Appearance. It is left out of emails.",
-            context("The form is part of what the set-up step adds to your site. If you do not see it in the / menu, or want it in a page of your own, the guide has what to do."),
+            "In an entry, type / and choose Email sign-up. It takes the font and colours of the page it is on. The button has the accent colour and corners from Appearance. It is left out of emails.",
+            context(
+                settings.signUpForm
+                    ? "Your site has the form. The guide shows how to put it in a page of your own, such as the home page."
+                    : settings.signUpForm === false
+                      ? "Your site does not have the form yet. Once you have saved what people can sign up for, the step at the top of this page adds it."
+                      : "If you do not see it in the / menu, your site does not have the form yet. The guide has what to do.",
+            ),
             [actions(external("Open the guide", signUpGuideUrl(ctx)))],
         ),
     ];
@@ -405,7 +422,7 @@ function pictureHomeRow(settings: Settings, links: Link[], { needsPlugin }: Pict
     ];
     return row(
         "Logo and icon in emails",
-        "Emails load small copies of them each time they are opened. In your media library, they are in the Broadcasts folder and do not need this plugin, but deleting them breaks emails you have sent. In this plugin, nobody can delete them by mistake, but emails lose them if you remove the plugin or switch it off.",
+        "Emails load small copies each time they are opened. In your media library, they are in the Broadcasts folder and do not need this plugin, but deleting them breaks emails you have sent. In this plugin, nobody can delete them by mistake, but emails lose them if you remove it or switch it off.",
         [
             form("picture_home", PICTURE_HOME_ACTION, "Save", [
                 {
@@ -430,7 +447,7 @@ const resets = (provider: string): Block[] => divided([
         "Clear broadcasts",
         "Deletes every sent, scheduled and failed broadcast from this plugin, and the segment, topic, subject and preview text saved on each entry. Entries that are still scheduled then show under Needs attention. Your settings stay.",
         "Clear all broadcasts?",
-        `Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. The choices saved on each entry are deleted. Your settings stay, and nothing changes in ${provider}.`,
+        `Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. Nothing changes in ${provider}.`,
     ),
     danger(
         "reset_settings",
@@ -481,7 +498,7 @@ export async function settingsTabs(
     const sending = panel("Sending", [accountRow(settings.provider, true), senderRow(settings), ...logo]);
     const history = await pictureHistory(ctx, settings);
     const appearance = panel("Appearance", appearanceRows(ctx, settings, links, pageOff, history));
-    const signUp = panel("Sign-up", signUpRows(ctx, settings, collections, Boolean(await ctx.settings.get("turnstileSecret"))));
+    const signUp = panel("Sign-up", signUpRows(ctx, settings, collections, Boolean(await ctx.settings.get("turnstileSecret")), lists));
     const advanced: TabPanel = { label: "Advanced", blocks: [pictureHomeRow(settings, links, history), { type: "divider" }, ...resets(settings.provider.name)] };
 
     const enabledRow = collectionsRow(collections, settings);

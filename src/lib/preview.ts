@@ -72,11 +72,7 @@ interface Email {
     update?: PageUpdate;
 }
 type Problem = { problem: string };
-/** An old copy of the page needs `about`. */
-type Preview = (Problem & { about?: object }) | Email;
-
-/** Older copies of the page do not bring the sample email, and cannot show what they get now. */
-const FIRST_PAGE = "0.29.0";
+type Preview = Problem | Email;
 
 /** What the page shows, and the same email as it can be sent. */
 interface Shown {
@@ -100,12 +96,11 @@ const CHECK_KEY = "state:page-check";
 const PIXEL = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="), (c) => c.charCodeAt(0));
 
 /**
- * A plugin cannot see the pages of its site, so while the page is out of date the settings show it as a picture. The page
- * sends the browser on to `handlePageCheck` with its version, and nobody has to open it for that.
+ * A plugin cannot see the pages of its site, the site's tagline or whether the sign-up form is there, so the settings show
+ * the page as a picture. The page sends the browser on to `handlePageCheck` with all three, and nobody has to open it.
  */
-export async function pageCheck(ctx: PluginContext, settings: Settings, latest = PAGE_VERSION): Promise<Block[]> {
-    const version = settings.previewPageVersion;
-    if (!settings.previewPath || !version || !isOlder(version, latest)) return [];
+export async function pageCheck(ctx: PluginContext, settings: Settings): Promise<Block[]> {
+    if (!settings.previewPath || !settings.previewPageVersion) return [];
     let secret = await ctx.kv.get<string>(CHECK_KEY);
     if (!secret) {
         secret = crypto.randomUUID();
@@ -118,11 +113,14 @@ export async function pageCheck(ctx: PluginContext, settings: Settings, latest =
 
 /** Takes the answer of the page to `pageCheck`. A browser gets here by loading a picture, which cannot send a login header. */
 export async function handlePageCheck(routeCtx: SandboxedRouteContext, ctx: PluginContext): Promise<PluginResponse> {
-    const { check, page } = (routeCtx.input ?? {}) as Record<string, unknown>;
+    const { check, page, tagline, form } = (routeCtx.input ?? {}) as Record<string, unknown>;
     const secret = await ctx.kv.get<string>(CHECK_KEY);
     if (!secret || check !== secret) return pluginResponse({ status: 404 });
     const version = pageVersion(page);
     if (version !== (await ctx.settings.get("previewPageVersion"))) await ctx.settings.set("previewPageVersion", version);
+    // Older copies of the page do not say these.
+    if (typeof tagline === "string") await ctx.settings.set("siteTagline", str(tagline, 200));
+    if (form === "true" || form === "false") await ctx.settings.set("signUpForm", form === "true");
     // It is made again when it is needed again.
     if (!isOlder(version, PAGE_VERSION)) await ctx.kv.delete(CHECK_KEY);
     return pluginResponse({ headers: { "content-type": "image/png" }, body: { kind: "bytes", value: PIXEL } });
@@ -166,9 +164,6 @@ export async function handlePreview(routeCtx: SandboxedRouteContext, rawCtx: Plu
         // Kept for the Appearance tab, which cannot see the page itself.
         await ctx.settings.set("previewPageVersion", version);
         settings.previewPageVersion = version;
-    }
-    if (version && isOlder(version, FIRST_PAGE)) {
-        return { problem: "This page is from an older version of Broadcasts. An administrator can finish the update at the top of Broadcasts in EmDash.", about: {} };
     }
     const admin = isAdmin(routeCtx.user);
     // Opened with `setupLink`.

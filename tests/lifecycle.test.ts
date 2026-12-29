@@ -441,8 +441,8 @@ describe("sender and audience of a collection", () => {
 	it("sends from the collection's own address to its own segment and topic", async () => {
 		host = await createEnv();
 		await respondBroadcast(host);
-		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" });
-		await host.admin.submit("/overview", "save_delivery:posts", { collection_from: from, collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID });
+		await host.admin.submit("/overview", "save_sender", { sender_name: "News", from_address: "news@example.com", reply_to: "hi@example.com" });
+		await host.admin.submit("/overview", "save_delivery:posts", { collection_name: "Events", collection_from: "events@example.com", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const id = await createEntry();
 		expect(await loadPanel(id)).toContain("To Subscribers (topic: Weekly)");
 
@@ -459,12 +459,12 @@ describe("sender and audience of a collection", () => {
 		expect(drafts(host)[0]).toMatchObject({ from, reply_to: "hi@example.com", segment_id: SEGMENT_ID, topic_id: TOPIC_ID });
 	});
 
-	it("needs no From address in the Sending tab, and refuses one that is not an email", async () => {
+	it("needs no From email in the Sending tab, and refuses one that is not an email", async () => {
 		host = await createEnv({ settings: { fromAddress: "" } });
 		const id = await createEntry();
 		await host.actions.content.publish("posts", id);
-		const values = { collection_from: from, collection_reply_to: "", segment: SEGMENT_ID, topic: "__none__" };
-		for (const wrong of [{ collection_from: "nobody" }, { collection_reply_to: "nobody" }, { segment: "seg_deleted" }]) {
+		const values = { collection_name: "Events", collection_from: "events@example.com", collection_reply_to: "", segment: SEGMENT_ID, topic: "__none__" };
+		for (const wrong of [{ collection_from: "nobody" }, { collection_from: from }, { collection_reply_to: "nobody" }, { segment: "seg_deleted" }]) {
 			expect((await host.admin.submit("/overview", "save_delivery:posts", { ...values, ...wrong })).toast?.type).toBe("error");
 		}
 		expect(await host.inspect.setting("senders")).toBeFalsy();
@@ -507,11 +507,71 @@ describe("fields of a collection", () => {
 	});
 });
 
+describe("name and tagline", () => {
+	/** The sender and footer of a test email of an entry, with these settings. */
+	async function emailWith(settings: Record<string, unknown>) {
+		host = await createEnv({ settings: { fromAddress: "news@example.com", ...settings } });
+		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+		await host.admin.submitEditorPanel(PANEL, "posts", await createEntry(), "test_email", { test_to: "someone@example.com" });
+		const [sent] = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
+		const { from, html, text } = JSON.parse(new TextDecoder().decode(sent.body)) as Record<string, string>;
+		await host.dispose();
+		const [, name, tagline] = /<strong class="em-head"[^>]*>([^<]*)<\/strong><br>([^<]*)<br><br>/.exec(html) ?? [];
+		return { from, name, tagline, text, subscribedTo: /because you subscribed to <a[^>]*>([^<]*)</.exec(html)?.[1] };
+	}
+	const COLLECTION = { senders: { posts: { name: "Events", tagline: "What is on", fromAddress: "events@example.com", replyTo: "" } } };
+
+	it("comes from the site, then the Sending tab, then the collection", async () => {
+		const site = await emailWith({ siteTagline: "A site & more" });
+		expect(site).toMatchObject({ from: "Test <news@example.com>", name: "Test", tagline: "A site &amp; more", subscribedTo: "Test" });
+		expect(site.text).toContain("--\nTest\nA site & more\n\n");
+		const sending = { siteTagline: "A site", name: "News", tagline: "News that matters" };
+		expect(await emailWith(sending)).toMatchObject({ from: "News <news@example.com>", name: "News", tagline: "News that matters", subscribedTo: "News" });
+		expect(await emailWith({ ...sending, ...COLLECTION })).toMatchObject({ from: "Events <events@example.com>", name: "Events", tagline: "What is on", subscribedTo: "Events" });
+		// Each field on its own.
+		const half = { senders: { posts: { ...COLLECTION.senders.posts, tagline: "", fromAddress: "" } } };
+		expect(await emailWith({ ...sending, ...half })).toMatchObject({ from: "Events <news@example.com>", tagline: "News that matters" });
+	});
+
+	it("leaves both out of the footer without a tagline", async () => {
+		const { name, text } = await emailWith({});
+		expect(name).toBeUndefined();
+		expect(text).toContain("--\nYou are receiving this email");
+	});
+
+	it("puts a name that would read as something else in quotes, and lets none add an address", async () => {
+		expect((await emailWith({ name: "Smith, Jones & Co." })).from).toBe('"Smith, Jones & Co." <news@example.com>');
+		expect((await emailWith({ name: 'Eve" <eve@evil.example>\r\nBcc: x' })).from).toBe('"Eve eve@evil.exampleBcc: x" <news@example.com>');
+	});
+
+	it("still reads an address that was saved together with its name", async () => {
+		const old = { fromAddress: "News <news@example.com>", senders: { posts: { fromAddress: "Events <events@example.com>", replyTo: "" } } };
+		expect((await emailWith({ fromAddress: old.fromAddress })).from).toBe("News <news@example.com>");
+		expect((await emailWith(old)).from).toBe("Events <events@example.com>");
+		host = await createEnv({ settings: old });
+		const { Sending, Collections } = tabsOf(await host.admin.loadPage("/overview"));
+		expect(Sending).toMatch(/"action_id":"sender_name"[^}]*"initial_value":"News"/);
+		expect(Sending).toMatch(/"action_id":"from_address"[^}]*"initial_value":"news@example.com"/);
+		expect(Collections).toMatch(/"action_id":"collection_name"[^}]*"initial_value":"Events"/);
+	});
+
+	it("shows in each field what is used when it is empty", async () => {
+		const placeholder = (tab: string, field: string) => new RegExp(`"action_id":"${field}"[^}]*"placeholder":"([^"]*)"`).exec(tab)?.[1];
+		host = await createEnv({ settings: { fromAddress: "news@example.com", siteTagline: "A site" } });
+		const before = tabsOf(await host.admin.loadPage("/overview"));
+		expect([placeholder(before.Sending, "sender_name"), placeholder(before.Sending, "tagline")]).toEqual(["Test", "A site"]);
+		expect([placeholder(before.Collections, "collection_name"), placeholder(before.Collections, "collection_tagline")]).toEqual(["Test", "A site"]);
+		const saved = await host.admin.submit("/overview", "save_sender", { sender_name: "News", tagline: "News that matters", from_address: "news@example.com", reply_to: "hi@example.com" });
+		const { Collections } = tabsOf(saved);
+		expect(["name", "tagline", "from", "reply_to"].map((field) => placeholder(Collections, `collection_${field}`))).toEqual(["News", "News that matters", "news@example.com", "hi@example.com"]);
+	});
+});
+
 describe("footer text", () => {
 	it("has one for every email and one for each collection, and refuses one that is too long", async () => {
 		host = await createEnv();
 		const id = await createEntry();
-		const sender = { from_address: "News <news@example.com>", footer_text: " A registered charity " };
+		const sender = { sender_name: "News", from_address: "news@example.com", footer_text: " A registered charity " };
 		const mapping = { title: "title", excerpt: "excerpt", body: "content", collection_footer: "Members only" };
 		await host.admin.submit("/overview", "save_sender", sender);
 		await host.admin.submit("/overview", "save_mapping:posts", mapping);
@@ -826,8 +886,8 @@ describe("admin pages", () => {
 		const expected = {
 			Overview: [],
 			Reports: ["report_period", "report_dates", "count_subscribers"],
-			Sending: ["api_key", "from_address", "reply_to", "footer_text", "sender_address"],
-			Collections: ["collections", "reload", "collection_from", "collection_reply_to", "segment", "lock_segment", "topic", "lock_topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
+			Sending: ["api_key", "sender_name", "tagline", "from_address", "reply_to", "footer_text", "sender_address"],
+			Collections: ["collections", "reload", "collection_name", "collection_tagline", "collection_from", "collection_reply_to", "segment", "lock_segment", "topic", "lock_topic", "title", "excerpt", "image", "body", "show_title", "web_page", "collection_footer"],
 			Appearance: ["preview_path"],
 			"Sign-up": ["privacy_url", "site_key", "turnstile_secret"],
 			Advanced: ["picture_home", "clear_broadcasts", "reset_settings"],
@@ -843,19 +903,21 @@ describe("admin pages", () => {
 
 	it("saves one section without touching the others", async () => {
 		host = await createEnv();
-		const keys = ["fromAddress", "replyTo", "enabledCollections", "audiences", "senders", "senderAddress", "footerText", "logoUrl"];
+		const keys = ["name", "tagline", "fromAddress", "replyTo", "enabledCollections", "audiences", "senders", "senderAddress", "footerText", "logoUrl"];
 		await host.fixtures.plugin.setting("logoUrl", "/logo.png");
-		const sender = { from_address: "News <news@example.com>", reply_to: "hi@example.com", footer_text: "Hello" };
+		const sender = { sender_name: "News", from_address: "news@example.com", reply_to: "hi@example.com", footer_text: "Hello" };
 		await host.admin.submit("/overview", "save_sender", { ...sender, sender_address: "1 Example Street\nLondon" });
-		await host.admin.submit("/overview", "save_delivery:posts", { collection_from: "Events <events@example.com>", segment: SEGMENT_ID, topic: TOPIC_ID });
+		await host.admin.submit("/overview", "save_delivery:posts", { collection_name: "Events", collection_from: "events@example.com", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const read = async () => Object.fromEntries(await Promise.all(keys.map(async (key) => [key, await host.inspect.setting(key)])));
 		const before = await read();
 		expect(before).toEqual({
-			fromAddress: "News <news@example.com>",
+			name: "News",
+			tagline: "",
+			fromAddress: "news@example.com",
 			replyTo: "hi@example.com",
 			enabledCollections: ["posts"],
 			audiences: { posts: { segmentId: SEGMENT_ID, topicId: TOPIC_ID } },
-			senders: { posts: { fromAddress: "Events <events@example.com>", replyTo: "" } },
+			senders: { posts: { name: "Events", tagline: "", fromAddress: "events@example.com", replyTo: "" } },
 			senderAddress: "1 Example Street\nLondon",
 			footerText: "Hello",
 			logoUrl: "/logo.png",
@@ -950,7 +1012,7 @@ describe("admin pages", () => {
 		const id = await createEntry();
 		await approveScheduled(id);
 		const saves: Array<[string, Record<string, unknown>]> = [
-			["save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com", sender_address: "1 Example Street" }],
+			["save_sender", { sender_name: "News", from_address: "news@example.com", reply_to: "hi@example.com", tagline: "News that matters", sender_address: "1 Example Street" }],
 			["save_delivery:posts", { collection_from: "", collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID }],
 			["save_mapping:posts", { title: "title", excerpt: "excerpt", body: "content", web_page: false, collection_footer: "Posts only" }],
 			["save_preview_page", { preview_path: "/email-preview" }],
@@ -958,7 +1020,7 @@ describe("admin pages", () => {
 		for (const [action, values] of saves) {
 			expect((await host.admin.submit("/overview", action, values)).toast?.type, action).toBe("success");
 		}
-		const appearance = { logoUrl: "/logo.png", iconUrl: "/icon.png", baseColor: "stone", accentColor: "emerald", font: "serif", radius: "large", footerText: "Hello" };
+		const appearance = { siteTagline: "From the site", logoUrl: "/logo.png", iconUrl: "/icon.png", baseColor: "stone", accentColor: "emerald", font: "serif", radius: "large", footerText: "Hello" };
 		for (const [key, value] of Object.entries(appearance)) await host.fixtures.plugin.setting(key, value);
 		await host.fixtures.plugin.setting("previewPageVersion", 1);
 
@@ -970,7 +1032,7 @@ describe("admin pages", () => {
 			expect(JSON.stringify(page)).toContain('"has_value":false');
 		}
 		const keys = [
-			"apiKey", "fromAddress", "replyTo", "audiences", "senders", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
+			"apiKey", "name", "tagline", "siteTagline", "fromAddress", "replyTo", "audiences", "senders", "enabledCollections", "fieldMaps", "logoUrl", "iconUrl", "baseColor",
 			"accentColor", "font", "radius", "senderAddress", "footerText", "footerTexts", "webPages", "showTitles", "previewPath", "previewPageVersion",
 		];
 		for (const key of keys) expect((await host.inspect.setting(key)) ?? null, key).toBeNull();
@@ -1002,7 +1064,7 @@ describe("admin pages", () => {
 
 		await respondAudience();
 		await host.admin.submit("/overview", "save_key", { api_key: API_KEY });
-		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>" });
+		await host.admin.submit("/overview", "save_sender", { sender_name: "News", from_address: "news@example.com" });
 		await host.admin.submit("/overview", "save_collections", { collections: ["posts"] });
 		await respondBroadcast(host);
 		const retried = await host.admin.act("/overview", "retry", { value: `posts:${id}` });

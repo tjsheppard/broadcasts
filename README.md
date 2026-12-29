@@ -40,10 +40,11 @@ The same goes for updating, turning off and removing any plugin, so deploy after
 2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
    and the tabs appear once it works. Editors see **Overview** and **Reports**, and only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
-   - **Sending**: the API key, a verified From address, an optional reply-to address, and footer text and a postal
-     address for the bottom of every email (many countries require the address).
+   - **Sending**: the API key, the name, tagline, From email and reply-to email of the sender, and footer text and a postal
+     address for the bottom of every email (many countries require the address). Only the From email is needed, on a domain
+     that is verified in Resend. See [name and tagline](#name-and-tagline).
    - **Collections**: which collections may send. For each one, **Who it is from and to** sets the default segment and
-     topic, whether editors can change them, and a From or reply-to address of its own if it should not use the ones in **Sending**. **What goes in it**
+     topic, whether editors can change them, and a name, tagline, From email or reply-to email of its own if it should not use the ones in **Sending**. **What goes in it**
      sets which fields fill the Subject, Preview text (the grey
      snippet shown after the subject in an inbox), Featured image and Body. Fields are detected automatically and can be
      changed. The subject, preview text and body each need a field, and the featured image is optional. The featured image is the picture at the top of the email, under your logo. It comes from an image field
@@ -57,9 +58,26 @@ The same goes for updating, turning off and removing any plugin, so deploy after
    - **Sign-up**: what visitors can sign up for on your site, and the keys that keep bots out of the [sign-up form](#sign-up-form).
    - **Advanced**: sets where emails load your logo and icon from, and [clears the broadcasts or resets the settings](#starting-again).
 
-   Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
+   Links and images use the site URL from EmDash's general settings. Emails
    include dark-mode styles and an Outlook-safe button.
 3. Open an entry of an enabled collection: the **Send as broadcast** panel appears in the editor sidebar.
+
+### Name and tagline
+
+Inboxes show the name as the sender. It is also at the top of an email without a logo, and in the footer with the tagline
+under it. Without a tagline, the footer has the name in its last line only. For each of the two, an email uses the first of
+these that is filled in:
+
+1. what you enter for the collection, under **Collections**
+2. what you enter for every email, under **Sending**
+3. the site title and tagline in EmDash's general settings
+
+Each empty field shows in grey what it uses. The From and reply-to email work the same way, from the collection to **Sending**.
+Without a reply-to email, replies go to the From email.
+
+EmDash tells plugins the title of the site, but not its tagline. The [preview page](#appearance-and-email-preview) passes that
+on whenever an administrator opens **Broadcasts**. So after you change the tagline of your site, open **Broadcasts** once
+before you send. Scheduled broadcasts keep the name and tagline they were approved with.
 
 ### Finish setting up your site
 
@@ -105,13 +123,14 @@ which stays hidden until you want it. In the **Sign-up** tab, choose what people
 [Cloudflare Turnstile](https://www.cloudflare.com/application-services/products/turnstile/), which keeps bots out. The
 [guide](examples/sign-up/README.md) has the details.
 
-Editors then add a **Newsletter sign-up** block to an entry, in the text or as a card, and you can put the same form in any
+Editors then add an **Email sign-up** block to an entry, in the text or as a card, and you can put the same form in any
 page of your site. It takes the font and colours of the page, and the button follows your **Appearance**. Emails leave the
 block out.
 
 - Someone who signs up gets an email with a link that works for 7 days. They join the default segment and topic of the
   collection only when they press **Confirm subscription** on your site, so nobody can sign up someone else.
-- People only get what they ask for. If you offer several collections, they tick the ones they want.
+- People only get what they ask for. They see the name of the topic, so give it one that makes sense to them, such as Blog
+  instead of Posts. With more than one topic, they tick the ones they want.
 - The form never says whether an address is already subscribed.
 - An address can get 3 links a day, and one network can send 40 sign-ups an hour. Each link is an email that counts
   towards your Resend plan.
