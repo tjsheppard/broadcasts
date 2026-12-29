@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EntryFields } from "../src/lib/fields";
-import { renderEmail, safeUrl } from "../src/lib/render";
+import { firstSentence, renderEmail, safeUrl } from "../src/lib/render";
 import { modernView, outlookView } from "./views";
 
 const UNSUBSCRIBE_URL = "{{{UNSUBSCRIBE}}}";
@@ -261,6 +261,11 @@ describe("featured image", () => {
 		expect(usesLibrary).toBe(true);
 	});
 
+	it("is not enlarged when it is smaller than the email", () => {
+		const { html } = render(body, { image: { ...picture, width: 200 } });
+		expect(html).toMatch(/<div style="max-width:200px;"><img src="[^"]*01HILL\.jpg" alt="A hillside" width="200"/);
+	});
+
 	it("is left out quietly when the entry has none, and with a warning when it has no address", () => {
 		for (const image of [null, undefined, ""]) {
 			const result = render(body, { image });
@@ -272,6 +277,27 @@ describe("featured image", () => {
 		expect(result.errors).toEqual([]);
 		expect(result.warnings).toEqual(["The featured image has no public URL, so the email goes out without it."]);
 	});
+});
+
+describe("firstSentence", () => {
+    it("stops at the end of the first sentence", () => {
+        expect(firstSentence(" One. Two.")).toBe("One.");
+        expect(firstSentence("Really? Yes.")).toBe("Really?");
+        expect(firstSentence("So I don't. Next")).toBe("So I don't.");
+        expect(firstSentence("Un café. Deux")).toBe("Un café.");
+        expect(firstSentence("Version 2.0 is out")).toBe("Version 2.0 is out");
+    });
+
+    it("carries on after a title, an initial or an abbreviation", () => {
+        for (const start of ["Dr. Smith", "Mrs. J. R. Jones", "Cakes, e.g. scones,", "The U.K. team"]) {
+            expect(firstSentence(`${start} writes to us. More.`)).toBe(`${start} writes to us.`);
+        }
+    });
+
+    it("shortens a long one between words, and never in the middle of an emoji", () => {
+        expect(firstSentence("We asked Dr. Smith about it", 14)).toBe("We asked Dr.…");
+        expect(firstSentence("👩‍👩‍👧👍🏽🇬🇧🎉", 3)).toBe("👩‍👩‍👧👍🏽🇬🇧…");
+    });
 });
 
 describe("template options", () => {
@@ -316,6 +342,12 @@ describe("template options", () => {
     it("keeps full links when the site has no address", () => {
         const { html } = renderEmail(input({ siteUrl: "", entryUrl: null }));
         expect(html).toContain('<a href="https://example.com/x" class="em-link"');
+    });
+
+    it("sends library pictures as they are when the site has no address to resize them at", () => {
+        const url = "https://example.com/_emdash/api/media/file/a.png";
+        const { html } = renderEmail(input({ siteUrl: "", entryUrl: null, resizeImages: true, fields: { title: "Hello", excerpt: "", body: [{ _type: "image", asset: { url } }] } }));
+        expect(html).toContain(`src="${url}"`);
     });
 
     it("draws the small links at the top and in the footer like all others", () => {
@@ -368,14 +400,14 @@ describe("template options", () => {
     });
 
     it("hides both read-on-the-web links when turned off, but keeps the continue-reading button", () => {
-        const off = renderEmail(input({ showReadOnline: false }));
+        const off = renderEmail(input({ hasWebPage: false }));
         for (const part of [off.html, off.text]) expect(part).not.toMatch(/Read .*on the web/);
-        const cut = renderEmail(input({ showReadOnline: false, fields: { title: "Hello", excerpt: "", body: [block([span("a")]), { _type: "someWidget" }] } }));
+        const cut = renderEmail(input({ hasWebPage: false, fields: { title: "Hello", excerpt: "", body: [block([span("a")]), { _type: "someWidget" }] } }));
         expect(cut.html).toContain("Continue reading on the web");
     });
 
     it("does not require an entry URL when the link is turned off", () => {
-        const result = renderEmail(input({ showReadOnline: false, entryUrl: null }));
+        const result = renderEmail(input({ hasWebPage: false, entryUrl: null }));
         expect(result.sendErrors).toEqual([]);
     });
 

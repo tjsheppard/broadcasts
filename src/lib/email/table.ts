@@ -11,7 +11,7 @@ const cellsOf = (row: Record<string, unknown>): unknown[] => (Array.isArray(row.
 const spanOf = (value: unknown, max: number) => Math.min(Math.max(1, positiveNumber(value) ?? 1), Math.max(1, max));
 
 function cellContent(cell: unknown, tableDefs: unknown, c: RenderContext): Rendered {
-    // Older content can hold plain strings in place of cells or their text.
+    // Imported content can hold plain strings in place of cells or their text.
     const content = isRecord(cell) ? cell.content : cell;
     const children = typeof content === "string" ? [{ _type: "span", text: content }] : content;
     const defs = isRecord(cell) ? [...records(cell.markDefs), ...records(tableDefs)] : [];

@@ -1,6 +1,6 @@
 import type { PluginContext, SandboxedPlugin } from "emdash/plugin";
 import { handleAdmin } from "./lib/admin.js";
-import { toEntry } from "./lib/fields.js";
+import { loadEntry, toEntry } from "./lib/fields.js";
 import { handlePanel } from "./lib/panel.js";
 import { handlePageCheck, handlePreview, handleSaveBrand, handleSendToMe } from "./lib/preview.js";
 import { handlePicture, handleResizer, handleSavePicture, handleStoredPicture } from "./lib/pictures.js";
@@ -9,9 +9,9 @@ import {
 	deactivate,
 	getCollectionInfo,
 	getRecord,
-	isSendable,
 	lapseIfChanged,
 	onScheduled,
+	revokeApproval,
 	sendRecord,
 } from "./lib/state.js";
 
@@ -32,41 +32,43 @@ async function guard(ctx: PluginContext, hook: string, run: () => Promise<void>)
  */
 const plugin: SandboxedPlugin = {
 	hooks: {
-		"content:afterPublish": async (event, ctx) =>
-			guard(ctx, "content:afterPublish", async () => {
-				const entry = toEntry(event.content);
-				if (!entry) return;
-				const record = await getRecord(ctx, event.collection, entry.id);
-				if (!record || !isSendable(record)) return;
-				const settings = await loadSettings(ctx);
-				const collection = await getCollectionInfo(ctx, event.collection);
-				if (!collection) return;
-				await sendRecord(ctx, settings, collection, entry);
-			}),
+		// Sending takes several requests, and a slow answer has to be waited for.
+		"content:afterPublish": {
+			timeout: 30_000,
+			handler: async (event, ctx) =>
+				guard(ctx, "content:afterPublish", async () => {
+					const entry = toEntry(event.content);
+					if (!entry) return;
+					const record = await getRecord(ctx, event.collection, entry.id);
+					// Unscheduled before, so the entry goes out without it. Scheduling the entry again must not bring it back.
+					if (record?.status === "inactive" && record.prevStatus) await revokeApproval(ctx, event.collection, entry.id);
+					if (record?.status !== "approved") return;
+					const settings = await loadSettings(ctx);
+					const collection = await getCollectionInfo(ctx, event.collection);
+					if (!collection) return;
+					await sendRecord(ctx, settings, collection, entry);
+				}),
+		},
 
+		// What an entry looks like in these two events depends on whether its collection has revisions, so it is read again.
 		"content:afterSave": async (event, ctx) =>
 			guard(ctx, "content:afterSave", async () => {
-				if (event.isNew) return;
-				const entry = toEntry(event.content);
-				if (!entry) return;
-				const record = await getRecord(ctx, event.collection, entry.id);
-				if (!record || !isSendable(record)) return;
+				const id = toEntry(event.content)?.id;
+				if (event.isNew || !id || !(await getRecord(ctx, event.collection, id))) return;
 				const settings = await loadSettings(ctx);
 				const collection = await getCollectionInfo(ctx, event.collection);
-				if (!collection) return;
-				await lapseIfChanged(ctx, settings, collection, entry);
+				const entry = await loadEntry(ctx, event.collection, id);
+				if (collection && entry) await lapseIfChanged(ctx, settings, collection, entry);
 			}),
 
 		"content:afterSchedule": async (event, ctx) =>
 			guard(ctx, "content:afterSchedule", async () => {
-				const entry = toEntry(event.content);
-				if (!entry) return;
-				const record = await getRecord(ctx, event.collection, entry.id);
-				if (!record) return;
+				const id = toEntry(event.content)?.id;
+				if (!id || !(await getRecord(ctx, event.collection, id))) return;
 				const settings = await loadSettings(ctx);
 				const collection = await getCollectionInfo(ctx, event.collection);
-				if (!collection) return;
-				await onScheduled(ctx, settings, collection, entry, entry.scheduledAt ?? null);
+				const entry = await loadEntry(ctx, event.collection, id);
+				if (collection && entry) await onScheduled(ctx, settings, collection, entry, entry.scheduledAt ?? null);
 			}),
 
 		"content:afterUnschedule": async (event, ctx) =>
@@ -83,19 +85,24 @@ const plugin: SandboxedPlugin = {
 
 		"content:afterDelete": async (event, ctx) =>
 			guard(ctx, "content:afterDelete", async () => {
-				await deactivate(ctx, event.collection, event.id, event.permanent);
+				// An entry that is restored needs a new review.
+				await revokeApproval(ctx, event.collection, event.id, event.permanent);
 			}),
 	},
 
 	routes: {
 		// The Broadcasts page. Settings writes are re-checked for admin role inside.
-		admin: { permission: "content:publish_any", handler: handleAdmin },
-		// Editor sidebar panel declared in emdash-plugin.jsonc.
+		admin: {
+			permission: "content:publish_any",
+			request: { body: "json", maxBytes: 64 * 1024, headers: ["origin"] },
+			handler: handleAdmin,
+		},
+		// Editor sidebar panel declared in emdash-plugin.jsonc. EmDash limits the size of what it sends here.
 		"editor/panel": { permission: "content:publish_any", handler: handlePanel },
 		// What the site's own preview page shows. Called by examples/email-preview.astro.
-		preview: { permission: "content:publish_any", handler: handlePreview },
+		preview: { permission: "content:publish_any", methods: ["GET"], handler: handlePreview },
 		// The save button on that page. Re-checked for admin role inside.
-		"preview/save": { permission: "content:publish_any", methods: ["POST"], handler: handleSaveBrand },
+		"preview/save": { permission: "content:publish_any", methods: ["POST"], request: { body: "json", maxBytes: 64 * 1024 }, handler: handleSaveBrand },
 		// That page makes a small copy of the logo and icon. Re-checked for admin role inside.
 		"preview/picture": { permission: "content:publish_any", methods: ["POST"], request: { body: "json" }, handler: handleSavePicture },
 		// And adds them to the media library, unless they are kept here. Re-checked for admin role inside.
@@ -121,7 +128,7 @@ const plugin: SandboxedPlugin = {
 			handler: handlePicture,
 		},
 		// The button that emails what that page shows to the person who presses it, and to nobody else.
-		"preview/send": { permission: "content:publish_any", methods: ["POST"], handler: handleSendToMe },
+		"preview/send": { permission: "content:publish_any", methods: ["POST"], request: { body: "json", maxBytes: 64 * 1024 }, handler: handleSendToMe },
 	},
 };
 

@@ -1,15 +1,16 @@
 import type { Block, BlockResponse } from "@emdash-cms/blocks";
 import type { CollectionSchemaInfo } from "emdash";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
-import { content, frugal } from "./ctx.js";
-import { toEntry } from "./fields.js";
+import { frugal } from "./ctx.js";
+import { loadEntry, sha256 } from "./fields.js";
 import { fail, ok, readInput, sendTestEmail, str, type Toast } from "./forms.js";
 import { previewLink, type Link } from "./preview.js";
 import { prepare, resolveAudience, type Prepared, type ResolvedAudience } from "./prepare.js";
-import { describeError, type Provider, type ProviderClient } from "./providers/provider.js";
-import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection, senderFor } from "./settings.js";
+import { describeError, type ProviderClient } from "./providers/provider.js";
+import { clientFor, effectiveSiteUrl, loadAudience, loadSettings, saveSelection } from "./settings.js";
 import {
     approveEntry,
+    canRetry,
     getCollectionInfo,
     getRecord,
     reconcileStale,
@@ -23,8 +24,8 @@ import {
     broadcastsLink,
     divided,
     fmtTime,
+    NO_API_KEY,
     NO_FROM_ADDRESS,
-    noApiKey,
     NONE_VALUE,
     KEEP_PICTURES,
 } from "./ui.js";
@@ -78,11 +79,7 @@ export async function handlePanel(
         };
     }
 
-    const [collection, item] = await Promise.all([
-        getCollectionInfo(ctx, ref.collection),
-        content(ctx).get(ref.collection, ref.id),
-    ]);
-    const entry = toEntry(item);
+    const [collection, entry] = await Promise.all([getCollectionInfo(ctx, ref.collection), loadEntry(ctx, ref.collection, ref.id)]);
     if (!collection || !entry) {
         return { blocks: [banner("This entry could not be loaded.", "error")] };
     }
@@ -97,12 +94,8 @@ export async function handlePanel(
 
     let toast: Toast | undefined;
     if (isAction && input.action_id && !VIEW_ACTIONS.has(input.action_id)) {
-        toast = await runAction(env, input.action_id, input.values ?? {});
+        toast = await runAction(env, input.action_id, input.values ?? {}, input.value);
     }
-
-    // Re-read after an action so the view reflects the new state.
-    const fresh = isAction ? toEntry(await content(ctx).get(ref.collection, ref.id)) : entry;
-    env.entry = fresh ?? entry;
 
     const editing = isAction && (input.action_id === "edit" || (input.action_id === "save" && toast?.type === "error"));
     const blocks = await renderPanel(env, editing);
@@ -116,6 +109,7 @@ async function runAction(
     env: PanelEnv,
     action: string,
     values: Record<string, unknown>,
+    value: unknown,
 ): Promise<Toast> {
     const { ctx, settings, collection, entry } = env;
     const status = entry.status;
@@ -128,30 +122,35 @@ async function runAction(
             return saveChoices(env, values);
 
         case "revoke":
-            await revokeApproval(ctx, collection.slug, entry.id);
-            return ok("Broadcast unscheduled.");
+            return (await cancel(env))
+                ? ok("Broadcast unscheduled.")
+                : fail("The broadcast was not unscheduled, because it is already going out or has just changed.");
 
         case "approve":
         case "send_now": {
-            if (!env.client) return fail(noApiKey(settings));
+            if (!env.client) return fail(NO_API_KEY);
             if (env.listError) return fail(env.listError);
             const now = action === "send_now";
             if (now && status !== "published") return fail("The entry is not published.");
             if (!now && status !== "scheduled") return fail("The entry is not scheduled.");
 
             const prep = await prepare(ctx, settings, collection, entry, env.lists);
-            const approved = await approveEntry(
-                ctx,
-                settings,
-                prep,
-                entry,
-                env.user,
-                now ? null : (entry.scheduledAt ?? null),
-            );
+            // The button knows which email it was shown with.
+            if (value !== (await fingerprint(prep))) {
+                return fail("This broadcast changed after you opened it, so nothing was sent. Review it again first.");
+            }
+            const approved = await approveEntry(ctx, settings, prep, entry, env.user, now ? null : (entry.scheduledAt ?? null));
             if (!approved.ok) return fail(approved.errors.join(" "));
-            if (!now) return ok("Broadcast scheduled. It sends when the entry publishes.");
-
-            const result = await sendRecord(ctx, settings, collection, entry);
+            if (!now) {
+                // The entry can publish or be unscheduled while its broadcast is being saved, and then nothing else would act on it.
+                env.entry = (await loadEntry(ctx, collection.slug, entry.id)) ?? entry;
+                if (env.entry.status === "scheduled") return ok("Broadcast scheduled. It sends when the entry publishes.");
+                if (env.entry.status !== "published") {
+                    await cancel(env);
+                    return fail("The entry is no longer scheduled, so the broadcast is not either.");
+                }
+            }
+            const result = await sendRecord(ctx, settings, collection, env.entry);
             return result.ok ? ok("Broadcast sent.") : fail(result.message);
         }
 
@@ -165,7 +164,8 @@ async function runAction(
             const prep = await prepare(ctx, settings, collection, entry, env.lists);
             return sendTestEmail(ctx, settings, {
                 kind: "Test",
-                to: values.test_to,
+                // Tests go to the reader's own address, unless the site has no preview page to send them from.
+                to: env.preview.length > 0 ? undefined : values.test_to,
                 user: env.user,
                 collection: collection.slug,
                 subject: prep.subject,
@@ -178,13 +178,21 @@ async function runAction(
     }
 }
 
+/** Stands for everything a review shows, and for the whole email. */
+const fingerprint = ({ audience, sender, subject, preheader, render }: Prepared): Promise<string> =>
+    sha256(JSON.stringify([audience?.segmentId, audience?.topicId, sender, subject, preheader, render.html]));
+
+/** Takes back a scheduled broadcast. False when it could not be, as it may then still go out. */
+const cancel = async ({ ctx, collection, entry }: PanelEnv): Promise<boolean> =>
+    (await revokeApproval(ctx, collection.slug, entry.id)) || (await getRecord(ctx, collection.slug, entry.id)) === null;
+
 /**
  * Saves the Edit form. Only what differs from the defaults is kept, so choosing a default again makes the entry follow it,
  * also when it changes later.
  */
 async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Promise<Toast> {
     const { ctx, collection, entry, lists } = env;
-    if (!lists) return fail(env.listError ?? noApiKey(env.settings));
+    if (!lists) return fail(env.listError ?? NO_API_KEY);
     const defaults = env.settings.audiences[collection.slug] ?? {};
     // The form has no field for what is locked.
     const segmentId = defaults.lockSegment ? (defaults.segmentId ?? "") : str(values.segment, 100).replace(NONE_VALUE, "");
@@ -208,14 +216,16 @@ async function saveChoices(env: PanelEnv, values: Record<string, unknown>): Prom
     };
     await saveSelection(ctx, env.settings, collection.slug, entry.id, choices);
 
-    // Changing what goes out invalidates any earlier approval. Saving it as it is does not.
+    // Changing what goes out cancels what was scheduled. Saving it as it is does not.
     const before = prep.audience;
     const changed =
         before?.segmentId !== segmentId ||
         (before.topicId ?? "") !== topicId ||
         prep.subject !== (choices.subject ?? prep.defaultSubject) ||
         prep.preheader !== (choices.preheader ?? prep.defaultPreheader);
-    if (changed) await revokeApproval(ctx, collection.slug, entry.id);
+    if (changed && !(await cancel(env))) {
+        return fail("The broadcast went out or changed while you were editing it, so this was not part of it.");
+    }
     return ok("Broadcast saved.");
 }
 
@@ -243,12 +253,12 @@ function summary(email: Summary, accessory?: Button): Block[] {
 
 async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
     const { ctx, settings, collection, entry, lists } = env;
-    if (!env.client) return [banner(noApiKey(settings), "alert"), broadcastsLink(), ...links(env.preview)];
+    if (!env.client) return [banner(NO_API_KEY, "alert"), broadcastsLink(), ...links(env.preview)];
 
     let record = await getRecord(ctx, collection.slug, entry.id);
     if (record?.status === "sending") record = await reconcileStale(ctx, settings, record);
     if (record?.status === "sent" || record?.status === "sending" || record?.status === "approved") {
-        return progressView(record, settings.provider, env.preview);
+        return progressView(env, record);
     }
 
     if (!lists) {
@@ -268,7 +278,7 @@ async function renderPanel(env: PanelEnv, editing: boolean): Promise<Block[]> {
         audience = currentAudience(resolveAudience(defaults, prep.selection, shown), shown);
     }
     if (editing || !audience) return editView(prep, shown, defaults, collection.label, prep.audience !== null && !audience);
-    return reviewView(env, prep, audience, record);
+    return reviewView(env, prep, audience, record, await fingerprint(prep));
 }
 
 /** The chosen or default audience, or null when there is none or it has been deleted at the provider. */
@@ -279,7 +289,7 @@ function currentAudience(audience: ResolvedAudience | null, lists: AudienceLists
 }
 
 /** A broadcast that is scheduled, on its way or sent. Nothing about it can be edited here. */
-function progressView(record: BroadcastRecord, provider: Provider, preview: Link[]): Block[] {
+function progressView({ settings, preview }: PanelEnv, record: BroadcastRecord): Block[] {
     if (record.status === "sending") {
         return [banner("Reopen this panel in a moment to see the result.", "default", "Sending"), ...summary(record), ...links(preview)];
     }
@@ -295,7 +305,7 @@ function progressView(record: BroadcastRecord, provider: Provider, preview: Link
                       actions({
                           type: "link",
                           label: "View sent broadcast",
-                          target: { kind: "external", url: provider.broadcastUrl(record.broadcastId) },
+                          target: { kind: "external", url: settings.provider.broadcastUrl(record.broadcastId) },
                           appearance: "secondary",
                       }),
                   ]
@@ -379,19 +389,18 @@ function editView(prep: Prepared, lists: AudienceLists, defaults: Audience, coll
 }
 
 /** Exactly what will go out, then a test, then the button that sends it. */
-function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, record: BroadcastRecord | null): Block[] {
+function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, record: BroadcastRecord | null, key: string): Block[] {
     const { status } = env.entry;
-    const provider = env.settings.provider.name;
     const { errors, sendErrors, warnings } = prep.render;
     const isLive = status === "published" || status === "scheduled";
     // A retry sends the email as it was approved, so that is what to show.
-    const failed = record?.status === "failed" && status === "published" ? record : null;
+    const failed = canRetry(env.settings, record, env.entry) ? record : null;
 
     const notices: Block[] = [];
     if (record?.status === "failed") {
         notices.push(banner(record.error ?? "The broadcast was not accepted.", "error", "Not sent"));
     } else if (record?.status === "lapsed") {
-        notices.push(banner("The entry changed after this was scheduled. Review it and schedule it again.", "alert", "Unscheduled"));
+        notices.push(banner("The entry changed after this was scheduled. Review it, then schedule or send it again.", "alert", "Unscheduled"));
     }
 
     const email = summary(failed ?? { ...audience, subject: prep.subject, preheader: prep.preheader }, {
@@ -429,19 +438,18 @@ function reviewView(env: PanelEnv, prep: Prepared, audience: ResolvedAudience, r
 
     let send: Block[];
     if (!isLive) send = [context("Publish or schedule this entry to send the broadcast."), ...links(env.preview)];
-    else if (!senderFor(env.settings, env.collection.slug).from) send = [banner(NO_FROM_ADDRESS, "alert"), ...links(env.preview)];
+    else if (!prep.sender.from) send = [banner(NO_FROM_ADDRESS, "alert"), ...links(env.preview)];
     else if (blockers.length > 0) send = links(env.preview);
-    else send = sendBlocks(env.entry, prep.subject, audience, failed, provider, env.preview);
+    else send = sendBlocks(env, prep.subject, audience, failed, key);
     return divided([[...notices, ...email], test, send].filter((group) => group.length > 0));
 }
 
 function sendBlocks(
-    entry: EntryLike,
+    { entry, preview }: PanelEnv,
     subject: string,
     audience: ResolvedAudience,
     failed: BroadcastRecord | null,
-    provider: string,
-    preview: Link[],
+    key: string,
 ): Block[] {
     if (failed) {
         return [
@@ -468,6 +476,7 @@ function sendBlocks(
                 action_id: "approve",
                 label: "Schedule broadcast",
                 style: "primary",
+                value: key,
                 confirm: {
                     title: "Schedule this broadcast?",
                     text: `“${subject}” goes to ${audienceLabel(audience)}. ${sendsWhen(entry.scheduledAt)} Editing the entry before then cancels it.`,
@@ -484,6 +493,7 @@ function sendBlocks(
             action_id: "send_now",
             label: "Send broadcast now",
             style: "primary",
+            value: key,
             confirm: {
                 title: "Send this broadcast now?",
                 text: `“${subject}” goes to ${audienceLabel(audience)}. This cannot be undone.`,

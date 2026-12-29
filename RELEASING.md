@@ -2,27 +2,37 @@
 
 The code is at https://github.com/tjsheppard/broadcasts. This is the order to do things in.
 
-## 1. Install on your live site
-
-- To try it now, run `pnpm add file:/path/to/broadcasts` in the site. Import it and add it to `emdash({ sandboxed: [broadcasts] })`.
-- A `file:` install only works on your machine, so it won't deploy from CI. For production, use the registry (step 3) or a git or tarball dependency.
-- On the live site, open **Broadcasts** and connect with a Resend API key. Set the From address (the domain must be verified in Resend) and the postal address. Enable your collections, then send a test email.
-
-## 2. Check it
+## 1. Check it
 
 - Run `pnpm run validate`, `pnpm run typecheck`, `pnpm run test` and `pnpm run build`. Nothing runs these on GitHub yet.
-- Work on branches and open pull requests. The repo has to stay public for automated releases.
+- To try it on a site first, run `pnpm add file:/path/to/broadcasts` there, import it and add it to `emdash({ sandboxed: [broadcasts] })`. This only works on your machine, so it does not deploy from CI.
+- Connect with a Resend API key, set the From address (the domain must be verified in Resend) and the postal address, enable a collection and send yourself a test.
 
-## 3. Publish to the EmDash registry
+## 2. Allow the workflow to publish
 
-- `package.json` is `"private": true`, which is fine because publishing goes through the EmDash CLI, not npm.
-- Run `pnpm run login -- shepp.dev` once. The manifest publisher is the DID that `shepp.dev` resolves to, so use that handle or the DID.
-- Run `pnpm run publish`. It builds and uploads to your PDS. Check the listing with the `emdash-plugin info <handle> <slug> --version <version> --watch` command it prints.
-- The manifest is MIT-licensed and its description says "Works with Resend. Not made by Resend."
+Once for each plugin:
 
-## 4. Versioning and automated releases
+- Run `pnpm exec emdash-plugin profile setup` and sign in as `shepp.dev`. The manifest publisher is the DID that this handle resolves to.
+- Open https://releases.emdashcms.com/publisher, sign in as `shepp.dev` and select **Authorize publishing**. Without it the workflow fails with `DELEGATION_REQUIRED`.
+- The repo has to stay public.
 
-- `package.json` is the only version source. Bump patch for fixes and minor for new features. You must bump it whenever capabilities, `allowedHosts` or storage change.
-- `.github/workflows/emdash-release.yml` publishes when you push a tag. `pnpm run release:setup` wrote it, and can write it again.
-- Before the first release, open https://releases.emdashcms.com/publisher, sign in as `shepp.dev` and select **Authorize publishing**. Without it the workflow fails with `DELEGATION_REQUIRED`.
-- Bump the version in a PR, merge it, then push a tag named `broadcasts@<version>`. The workflow ignores tags like `v1.0.0`. The first automated release connects the repo to your publisher profile.
+## 3. Set the version
+
+- `package.json` is the only version source. Bump patch for fixes and minor for new features. Always bump it when capabilities, `allowedHosts` or storage change.
+- A change to the preview page needs a version that ends in .0. See **Version bumps** in the [README](README.md#version-bumps).
+
+## 4. Release it
+
+- Push a tag named `broadcasts@<version>`. `.github/workflows/emdash-release.yml` builds and publishes it. The workflow ignores tags like `v1.0.0`.
+- Approve the release at https://releases.emdashcms.com with your passkey.
+- Check the listing with `pnpm exec emdash-plugin info shepp.dev broadcasts --version <version> --watch`.
+
+## Publishing by hand
+
+Only when the workflow cannot be used. Push the tag first, because the plugin links to its guide at that tag. Then run `pnpm run login -- shepp.dev` and `pnpm run publish`, which builds the plugin and uploads it to your PDS.
+
+`package.json` is `"private": true`, which is fine because publishing goes through the EmDash CLI, not npm.
+
+## The release workflow
+
+`pnpm run release:setup` wrote it, and writes it again. Two things were changed by hand and have to be changed again after that: the release action is fixed to one commit, and the CLI comes from this repo's own dependencies.

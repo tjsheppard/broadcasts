@@ -11,7 +11,7 @@ import type { Settings } from "./types.js";
  * is always a version that ends in .0, so a smaller update never has a step left. tests/preview-page.test.ts checks this.
  */
 const PAGE_CHANGES: Array<{ version: string; change: string }> = [
-    { version: "1.0.0", change: "The page is now for the plugin under its new name, Broadcasts." },
+    { version: "1.0.0", change: "The first page for Broadcasts." },
 ];
 
 /** The plugin version that last changed the page. */
@@ -63,7 +63,7 @@ export function pageUpdate(ctx: PluginContext, settings: Settings): PageUpdate |
     return {
         title: `Version ${ctx.plugin.version}: one step left`,
         text: `Use your AI assistant to complete the installation of the latest update, which replaces the email preview page of your site. Until then, everything keeps working as before. New on the page: ${changes.join(" ")}`,
-        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Broadcasts plugin in this EmDash site, following "Update the page" in ${guide}`,
+        prompt: `Update the email preview page (${settings.previewPath || "email-preview.astro"}) for the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${guide}`,
         guide: `${guide}#update-the-page`,
     };
 }

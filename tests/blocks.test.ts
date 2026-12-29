@@ -28,7 +28,7 @@ function render(body: unknown[], entryUrl: string | null = ENTRY, resizeImages =
         siteName: "Example",
         unsubscribeUrl: UNSUBSCRIBE_URL,
         // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
-        showReadOnline: false,
+        hasWebPage: false,
         resizeImages,
     });
 }
@@ -272,6 +272,30 @@ describe("images", () => {
         expect(render([img({ width: 1600 })]).html).toContain('width="536"');
     });
 
+    it("knows the size of an image that is only kept with its file, in a gallery of one too", () => {
+        const small = { asset: { ...media("a.png"), width: 120, height: 60 } };
+        for (const block of [{ _type: "image", ...small }, { _type: "gallery", images: [small] }, { _type: "gallery", images: [{ asset: media("a.png"), width: 120 }] }]) {
+            const { html } = render([block]);
+            expect(html).toContain('width="120"');
+            expect(html).toContain("clear:both;max-width:120px;");
+        }
+        expect(render([{ _type: "image", ...small, displayHeight: 30 }]).html).toContain('width="60"');
+        expect(render([{ _type: "gallery", images: [{ asset: media("a.png") }] }]).html).toContain('width="536"');
+    });
+
+    it("keeps captions in the plain-text version", () => {
+        expect(render([img({ alt: "A", caption: "Cap", link: "https://t.org/x" })]).text).toContain("[Image: A] (https://t.org/x)\nCap");
+        const images = ["a", "b"].map((name) => ({ asset: media(`${name}.png`), alt: name, caption: `cap ${name}` }));
+        expect(render([{ _type: "gallery", images }]).text).toContain("[Image: a]\ncap a\n[Image: b]\ncap b");
+    });
+
+    it("starts a quote below an image at the side, which would cover its line", () => {
+        const { html } = render([img({ alignment: "left" }), p("beside"), p("quoted", { style: "blockquote" })]);
+        const cleared = html.indexOf('<div style="clear:both;"></div>');
+        expect(cleared).toBeGreaterThan(html.indexOf(">beside<"));
+        expect(cleared).toBeLessThan(html.indexOf("<blockquote"));
+    });
+
     it("finds seeded media by storage key, and blocks sending when another provider gives no address", () => {
         const seeded = render([{ _type: "image", asset: { id: "01A", meta: { storageKey: "x/y z.png" } } }]);
         expect(seeded.html).toContain(`${SITE}/_emdash/api/media/file/x/y%20z.png`);
@@ -375,6 +399,48 @@ describe("other blocks", () => {
         expect(html).toContain("if (a &lt; b) &#123;<br>&nbsp;&nbsp;&nbsp;&nbsp;return;<br>}<br><br>");
         expect(html).not.toContain("{{{contact.email}}}");
         expect(text).toContain("    return;\n}");
+    });
+
+    it("shows placeholders in code as written in the plain-text version too, and leaves other braces as they are", () => {
+        const { html, text } = render([
+            { _type: "code", filename: "{{{a}}}.txt", code: "{{{contact.email}}} {{ b }}" },
+            { ...p(""), children: [span("{{{contact.email}}}", ["code"])] },
+        ]);
+        expect(html.replaceAll(UNSUBSCRIBE_URL, "")).not.toContain("{{{");
+        expect(text.replaceAll(UNSUBSCRIBE_URL, "")).not.toContain("{{{");
+        expect(text.replaceAll("\u200b", "").match(/\{\{\{contact\.email}}}/g)).toHaveLength(2);
+        expect(text).toContain(" {{ b }}");
+    });
+
+    it("never lets the provider put a reader's details into an address", () => {
+        const at = (path: string) => `https://x.example/${path}?e={{{contact.email}}}#{{{contact.email}}}`;
+        const { html, text } = render([
+            { _type: "image", asset: { url: at("p.png") }, darkVariant: { asset: { url: at("d.png") } }, link: { href: at("l") } },
+            { _type: "gallery", images: [{ asset: { url: at("g1.png") } }, { asset: { url: at("g2.png") } }] },
+            { _type: "cover", backgroundImage: at("c.png"), content: [] },
+            { _type: "button", text: "Join", url: at("b") },
+            { _type: "buttons", buttons: [{ text: "One", url: at("b1") }, { text: "Two", url: at("b2") }] },
+            { _type: "file", url: at("f.pdf"), filename: "f.pdf" },
+            { _type: "iframe", src: at("i") },
+            { _type: "embed", url: at("e") },
+            { _type: "tweet", id: at("t") },
+            { ...p(""), children: [span("Mail", ["m"])], markDefs: [{ _key: "m", _type: "link", href: "mailto:a@x.example?body={{{contact.email}}}" }] },
+            { _type: "htmlBlock", html: `<a href="${at("ha")}">a</a><img src="${at("hi.png")}"><iframe src="${at("hf")}"></iframe>` },
+        ]);
+        for (const part of [html, text]) {
+            expect(part).toContain(UNSUBSCRIBE_URL);
+            expect(part.replaceAll(UNSUBSCRIBE_URL, "")).not.toMatch(/[{}]{3}/);
+            for (const path of ["l", "b", "b1", "b2", "f.pdf", "i", "e", "t", "ha", "hf"]) {
+                expect(part, path).toContain(`https://x.example/${path}?e=%7B%7B%7Bcontact.email%7D%7D%7D`);
+            }
+        }
+    });
+
+    it("says so when the background of a cover cannot be shown", () => {
+        const cover = (extra: Json) => render([p("x"), { _type: "cover", content: [], ...extra }]).warnings;
+        expect(cover({ backgroundVideo: "/v.mp4" })).toEqual(["The background video of a cover cannot play in an email, so it is left out."]);
+        expect(cover({ backgroundImage: "javascript:x" })).toEqual(["The background image of a cover has no public address, so it is left out of the email."]);
+        expect(cover({ backgroundImage: "/c.jpg" })).toEqual([]);
     });
 
     it("tells the editor when content is simplified, once per kind", () => {

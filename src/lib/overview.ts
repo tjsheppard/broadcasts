@@ -3,7 +3,7 @@ import type { StorageCollection } from "emdash";
 import type { PluginContext } from "emdash/plugin";
 import { content } from "./ctx.js";
 import { getDismissed } from "./settings.js";
-import { recordId } from "./state.js";
+import { isStale, recordId } from "./state.js";
 import type { BroadcastRecord, Settings } from "./types.js";
 import { audienceLabel, divided, fmtTime } from "./ui.js";
 
@@ -28,7 +28,7 @@ const entryLink = (collection: string, id: string) => ({
     target: { kind: "content", collection, id },
 });
 
-function retryButton(record: BroadcastRecord, provider: string) {
+function retryButton(record: BroadcastRecord) {
     return {
         type: "button",
         action_id: "retry",
@@ -37,7 +37,7 @@ function retryButton(record: BroadcastRecord, provider: string) {
         value: recordId(record.collection, record.entryId),
         confirm: {
             title: "Retry sending?",
-            text: `This sends the approved email, unless ${provider} already sent it the first time.`,
+            text: "This sends the email as it was scheduled, unless it already went out the first time.",
             confirm: "Retry",
             deny: "Cancel",
             style: "danger",
@@ -120,7 +120,8 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
     const store = ctx.storage.broadcasts as StorageCollection<BroadcastRecord>;
     const newest = (status: BroadcastRecord["status"], limit: number, cursor?: string) =>
         store.query({ where: { status }, orderBy: { updatedAt: "desc" }, limit, cursor });
-    const [lapsed, failed, approved, sent] = await Promise.all([
+    const [sending, lapsed, failed, approved, sent] = await Promise.all([
+        newest("sending", rows + 1),
         newest("lapsed", rows + 1),
         newest("failed", rows + 1),
         newest("approved", 100),
@@ -134,10 +135,12 @@ export async function overviewBlocks(ctx: PluginContext, settings: Settings, opt
         detail: record.error ?? "",
         when: fmtTime(record.sendAfter ?? record.updatedAt),
         entry: entryLink(record.collection, record.entryId),
-        ...(record.status === "failed" ? { retry: retryButton(record, provider.name) } : {}),
+        ...(record.status === "lapsed" ? {} : { retry: retryButton(record) }),
         clear: clearButton(recordId(record.collection, record.entryId)),
     });
+    const interrupted = "The send did not finish. Retry checks whether the email went out before sending it.";
     const attention = [
+        ...sending.items.filter(({ data }) => isStale(data)).map(({ data }) => stopped("Interrupted", { ...data, error: interrupted })),
         ...failed.items.map(({ data }) => stopped("Failed", data)),
         ...lapsed.items.map(({ data }) => stopped("Lapsed", data)),
         ...(await entriesWithoutBroadcast(ctx, settings, approvedIds)),

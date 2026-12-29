@@ -2,8 +2,8 @@ import { pluginResponse, type PluginResponse } from "emdash/plugin";
 import type { Block } from "@emdash-cms/blocks";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { domainChecks, domainOf } from "./bimi.js";
-import { content, frugal } from "./ctx.js";
-import { toEntry } from "./fields.js";
+import { frugal } from "./ctx.js";
+import { loadEntry } from "./fields.js";
 import { sendTestEmail, str } from "./forms.js";
 import { ACCENT_OPTIONS, BASE_OPTIONS, FONT_OPTIONS, fontStack, isAccentColor, isBaseColor, isFont, isRadius, RADIUS_OPTIONS, resolveTheme } from "./palette.js";
 import { copyUrl, keepEarlier } from "./pictures.js";
@@ -12,9 +12,9 @@ import { ABOUT, isOlder, PAGE_VERSION, pageUpdate, pageVersion, type PageUpdate 
 import { renderSample } from "./sample.js";
 import { lastTestAt, testEmailWait } from "./send-limit.js";
 import type { RenderResult } from "./render.js";
-import { isSitePath, loadSettings, senderFor } from "./settings.js";
-import { getCollectionInfo, getRecord } from "./state.js";
-import type { BroadcastRecord, EntryLike, Settings } from "./types.js";
+import { isSitePath, loadSettings } from "./settings.js";
+import { canRetry, getCollectionInfo, getRecord } from "./state.js";
+import type { BroadcastRecord, Settings } from "./types.js";
 import { isAdmin } from "./ui.js";
 
 export type Link = Extract<Extract<Block, { type: "actions" }>["elements"][number], { type: "link" }>;
@@ -123,6 +123,8 @@ export async function handlePageCheck(routeCtx: SandboxedRouteContext, ctx: Plug
     if (!secret || check !== secret) return pluginResponse({ status: 404 });
     const version = pageVersion(page);
     if (version !== (await ctx.settings.get("previewPageVersion"))) await ctx.settings.set("previewPageVersion", version);
+    // It is made again when it is needed again.
+    if (!isOlder(version, PAGE_VERSION)) await ctx.kv.delete(CHECK_KEY);
     return pluginResponse({ headers: { "content-type": "image/png" }, body: { kind: "bytes", value: PIXEL } });
 }
 
@@ -211,34 +213,33 @@ async function show(ctx: PluginContext, settings: Settings, query: Record<string
     const collection = str(query.collection, 100);
     const id = str(query.entry, 100);
     if (collection && id) return showEntry(ctx, settings, collection, id);
-    return admin ? showBrand(ctx, settings, query) : { problem: "Only administrators can preview the brand." };
+    return admin ? showBrand(ctx, settings, query) : { problem: "Only administrators can open the appearance." };
 }
 
 async function showEntry(ctx: PluginContext, settings: Settings, slug: string, id: string): Promise<Problem | Shown> {
     if (!settings.enabledCollections.includes(slug)) return { problem: "Broadcasts are not enabled for this collection." };
-    const [collection, item] = await Promise.all([getCollectionInfo(ctx, slug), content(ctx).get(slug, id)]);
-    const entry = toEntry(item);
+    const [collection, entry] = await Promise.all([getCollectionInfo(ctx, slug), loadEntry(ctx, slug, id)]);
     if (!collection || !entry) return { problem: "This entry no longer exists." };
 
     const record = await getRecord(ctx, slug, entry.id);
     // The plugin does not keep a copy, and the entry may have changed since.
     if (record?.status === "sent") return { problem: `This broadcast has been sent. Open it in ${settings.provider.name} to see the email that went out.` };
-    const approved = record && approvedNote(record, entry);
+    const approved = record && approvedNote(record, canRetry(settings, record, entry));
     if (approved) {
         return {
-            preview: { title: record.subject, description: record.preheader, note: approved, from: senderFor(settings, slug).from, html: bothModes(record.html) },
+            preview: { title: record.subject, description: record.preheader, note: approved, from: record.from, html: bothModes(record.html) },
             collection: slug,
             subject: record.subject,
             render: { html: record.html, text: record.text, errors: [] },
         };
     }
-    const { subject, preheader, render } = await prepare(ctx, settings, collection, entry, null);
+    const { subject, preheader, sender, render } = await prepare(ctx, settings, collection, entry, null);
     return {
         preview: {
             title: subject || "No subject",
             description: preheader,
-            note: "This is the last saved version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.",
-            from: senderFor(settings, slug).from,
+            note: `This is the ${entry.status === "published" ? "published" : "last saved"} version. Email apps can differ, so send a test before the broadcast goes out. Links do not open here.`,
+            from: sender.from,
             html: bothModes(render.html),
         },
         collection: slug,
@@ -248,12 +249,12 @@ async function showEntry(ctx: PluginContext, settings: Settings, slug: string, i
 }
 
 /** Says why the approved email is shown instead of the entry as it is now, or null when it should not be. */
-function approvedNote(record: BroadcastRecord, entry: EntryLike): string | null {
+function approvedNote(record: BroadcastRecord, retry: boolean): string | null {
     if (record.status === "approved" || record.status === "sending") {
-        return "This is the email as it was approved, and as it will be sent. Links do not open here.";
+        return "This is the email as it was reviewed, and as it will be sent. Links do not open here.";
     }
-    if (record.status === "failed" && entry.status === "published") {
-        return "This is the email as it was approved. Retrying the broadcast sends this version. Links do not open here.";
+    if (retry) {
+        return "This is the email as it was reviewed. Retrying the broadcast sends this version. Links do not open here.";
     }
     return null;
 }

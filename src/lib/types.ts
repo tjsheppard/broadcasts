@@ -80,7 +80,7 @@ export interface Settings {
     previewPath: string;
     /** The plugin version that page was from when it was last opened; empty when it has not been yet. */
     previewPageVersion: string;
-    /** When the plugin data was last reset (ms); choices saved on entries before then no longer count. */
+    /** When all broadcasts were last cleared (ms); choices saved on entries before then no longer count. */
     choicesResetAt: number;
 }
 
@@ -104,7 +104,6 @@ export interface AudienceLists {
 export interface BroadcastRecord {
     collection: string;
     entryId: string;
-    slug: string | null;
     title: string;
     status: RecordStatus;
     /** Status before the approval was deactivated, so a re-schedule can revive an approval. */
@@ -113,6 +112,9 @@ export interface BroadcastRecord {
     segmentName: string;
     topicId?: string;
     topicName?: string;
+    from: string;
+    /** Empty when replies go to `from`. */
+    replyTo: string;
     subject: string;
     preheader: string;
     html: string;
@@ -123,12 +125,11 @@ export interface BroadcastRecord {
     usesLibrary?: boolean;
     contentHash: string;
     approvedBy: string;
-    approvedAt: string;
     /** ISO time the entry is scheduled to publish; null when approved for an already-published entry. */
     sendAfter: string | null;
-    /** Unique per send attempt; also embedded in the broadcast name for later lookup. */
+    /** Unique per send attempt, so that a slow one cannot write over what came after it. */
     attemptId?: string;
-    broadcastName?: string;
+    /** Kept before the broadcast is sent, so a record that failed can have one too. */
     broadcastId?: string;
     sentAt?: string;
     error?: string;

@@ -18,7 +18,7 @@ export const MAPPING_ACTION = "save_mapping:";
 export const DELIVERY_ACTION = "save_delivery:";
 export const PICTURE_HOME_ACTION = "save_picture_home";
 
-export type TabPanel = Extract<Block, { type: "tab" }>["panels"][number];
+type TabPanel = Extract<Block, { type: "tab" }>["panels"][number];
 type FormBlock = Extract<Block, { type: "form" }>;
 type LinkAppearance = "inline" | "secondary";
 
@@ -294,7 +294,7 @@ function appearanceRows(ctx: PluginContext, settings: Settings, links: Link[], {
                 siteTask(
                     "Set it up with your AI assistant",
                     "Copy this into Claude Code, Codex or whichever assistant you use, with your site's project open.",
-                    `Set up the email preview page for the Broadcasts plugin in this EmDash site, following ${guide}`,
+                    `Set up the email preview page for the Broadcasts plugin in this EmDash site, following the rules under "For AI assistants" in ${guide}`,
                     "Set it up yourself",
                     guide,
                 ),
@@ -405,16 +405,16 @@ const resets = (provider: string): Block[] => divided([
     danger(
         "clear_broadcasts",
         "Clear broadcasts",
-        "Unlinks every entry from its broadcast and empties the Overview tab. The choices saved on each entry go too. Your settings stay: the API key, sender, audience, collections and appearance.",
+        "Deletes every sent, scheduled and failed broadcast from this plugin, and the segment, topic, subject and preview text saved on each entry. Entries that are still scheduled then show under Needs attention. Your settings stay.",
         "Clear all broadcasts?",
-        `Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. Your settings stay, and nothing changes in ${provider}.`,
+        `Scheduled broadcasts are cancelled. The plugin forgets which entries were already emailed, so they could be sent again. The choices saved on each entry are deleted. Your settings stay, and nothing changes in ${provider}.`,
     ),
     danger(
         "reset_settings",
         "Reset settings",
         "Removes the API key and puts every setting, in all the tabs, back to how it was when you installed the plugin. Your broadcasts stay. To remove those as well, clear them first.",
         "Reset all settings?",
-        `This removes your API key, sender, audience, collections and appearance. Nothing can be sent until you set the plugin up again, and that includes scheduled broadcasts. The list of broadcasts stays, and nothing changes in ${provider}.`,
+        `This removes your API key, sender, footer texts, collection settings, appearance, the address of the preview page and where emails load your logo from. Nothing can be sent, and entries cannot be previewed, until you set the plugin up again. That includes scheduled broadcasts. The list of broadcasts and the choices saved on entries stay, and nothing changes in ${provider}.`,
     ),
 ]);
 

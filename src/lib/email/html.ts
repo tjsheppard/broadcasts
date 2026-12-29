@@ -36,14 +36,22 @@ export function escapeHtml(value: string): string {
         .replace(/'/g, "&#39;");
 }
 
+/** The provider fills in {{{placeholders}}}. Code should show them as written, so this keeps it from finding any. */
+export const codeHtml = (html: string) => html.replaceAll("{", "&#123;");
+/** The same for plain text, with spaces of no width between the braces. Fewer than three are left alone, to copy cleanly. */
+export const codeText = (text: string) => text.replace(/\{{3,}/g, (braces) => [...braces].join("\u200b"));
+
 const SAFE_PROTOCOLS = new Set(["https:", "http:", "mailto:", "tel:"]);
 
-/** Resolve to an absolute http(s), mailto or tel URL, or null. Relative URLs use the site base, which can be empty. */
+/**
+ * Resolve to an absolute http(s), mailto or tel URL, or null. Relative URLs use the site base, which can be empty.
+ * Braces are encoded, as the provider would fill in {{{placeholders}}} and so give a reader's details to whoever runs the address.
+ */
 export function safeUrl(href: unknown, base: string): string | null {
     if (typeof href !== "string" || href.trim() === "") return null;
     try {
         const url = new URL(href.trim(), base || undefined);
-        return SAFE_PROTOCOLS.has(url.protocol) ? url.toString() : null;
+        return SAFE_PROTOCOLS.has(url.protocol) ? url.toString().replaceAll("{", "%7B").replaceAll("}", "%7D") : null;
     } catch {
         return null;
     }
@@ -118,7 +126,7 @@ const RESIZED_WIDTH = 1200;
 function resizedUrl(src: string, siteUrl: string): string | null {
     const { origin, pathname } = new URL(src);
     const [, extension] = /^\/_emdash\/api\/media\/file\/[\w.-]+\.(jpe?g|png|webp)$/i.exec(pathname) ?? [];
-    if (!extension || origin !== new URL(siteUrl).origin) return null;
+    if (!extension || !siteUrl || origin !== new URL(siteUrl).origin) return null;
     const [quality, format] = /^jpe?g$/i.test(extension) ? ["82", "jpeg"] : ["90", "png"];
     // EmDash redirects any other order of these.
     return `${origin}/_image?${new URLSearchParams({ href: pathname, w: String(RESIZED_WIDTH), q: quality, f: format })}`;
@@ -137,8 +145,8 @@ export function imageUrl(value: unknown, c: RenderContext): string | null {
     return src;
 }
 
-export function imageText(alt: string, href?: string | null): string {
-    return `${alt ? `[Image: ${alt}]` : "[Image]"}${href ? ` (${href})` : ""}`;
+export function imageText(alt: string, caption = "", href?: string | null): string {
+    return `${alt ? `[Image: ${alt}]` : "[Image]"}${href ? ` (${href})` : ""}${caption && `\n${caption}`}`;
 }
 
 export const quoteText = (text: string) =>

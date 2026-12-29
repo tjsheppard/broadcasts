@@ -12,7 +12,7 @@
 	"author": { "name": "Tom Sheppard" },
 	"security": { "email": "tom@shepp.email" },
 
-	// EmDash 1.5.0 raised the calls a sandboxed plugin may make per request from 10 to 30. Sending needs about 18.
+	// EmDash 1.5.0 raised the calls a sandboxed plugin may make per request from 10 to 30. Sending needs up to 25.
 	"release": {
 		"requires": { "env:emdash": ">=1.5.0" },
 		"artifacts": { "icon": { "file": "./assets/icon.png" } }
@@ -23,10 +23,12 @@
 	// installed users have consented to the old contract.
 	//
 	// content:read    read the saved entry for the panel, hooks and the overview
+	// content:revisions:read  read the changes to a scheduled entry that EmDash keeps in a revision until it
+	//                 publishes, so that the email is the version that goes live
 	// schema:read     list collections and detect the title/body/image fields
 	// network:request call the Resend API (api.resend.com), and look up the public DNS records of the
 	//                 sender's domain for the sender logo (cloudflare-dns.com)
-	"capabilities": ["content:read", "network:request", "schema:read"],
+	"capabilities": ["content:read", "content:revisions:read", "network:request", "schema:read"],
 	"allowedHosts": ["api.resend.com", "cloudflare-dns.com"],
 
 	"storage": {
@@ -47,7 +49,7 @@
 			"apiKey": {
 				"type": "secret",
 				"label": "Resend API key",
-				"description": "Edit this in the Sending tab of Broadcasts."
+				"description": "Set this on the Broadcasts page."
 			}
 		},
 		"editorPanels": [

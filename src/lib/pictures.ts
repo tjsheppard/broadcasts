@@ -1,6 +1,7 @@
 import type { PluginContext, PluginResponse, SandboxedRouteContext } from "emdash/plugin";
 import { pluginResponse } from "emdash/plugin";
 import { frugal } from "./ctx.js";
+import { sha256 } from "./fields.js";
 import { safeUrl } from "./render.js";
 import { drawSwatch } from "./swatch.js";
 import { isSitePath, loadSettings } from "./settings.js";
@@ -62,8 +63,7 @@ export async function handleSavePicture(routeCtx: SandboxedRouteContext, rawCtx:
     const settings = await loadSettings(ctx);
     const { logoUrl, iconUrl, pictureCopies } = settings;
     const copy = Object.fromEntries(HEIGHTS.map((height) => [height, files?.[height]])) as Files;
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(copy)));
-    const id = [...new Uint8Array(digest).slice(0, 16)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    const id = (await sha256(JSON.stringify(copy))).slice(0, 32);
     await ctx.kv.set(fileKey(id), copy);
     const others = Object.entries(pictureCopies).filter(([known]) => known !== url);
     const saved = others.filter(([known]) => known === logoUrl || known === iconUrl);

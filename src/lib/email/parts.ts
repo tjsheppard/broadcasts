@@ -1,5 +1,5 @@
 import type { Theme } from "../palette.js";
-import { escapeHtml } from "./html.js";
+import { codeHtml, escapeHtml } from "./html.js";
 
 const MONO = "font-family:Consolas,Menlo,'Courier New',monospace;";
 
@@ -133,7 +133,7 @@ export function button(label: string, href: string, t: Theme, outline = false): 
     );
 }
 
-export interface ButtonOptions {
+interface ButtonOptions {
     label: string;
     href: string;
     outline: boolean;
@@ -155,7 +155,7 @@ export function buttonRow(buttons: ButtonOptions[], t: Theme): string {
     return wrap(cells.join(""), [`<table ${LAYOUT_TABLE}><tr>`, "</tr></table>"], ['<div style="margin:0 0 16px;">', "</div>"]);
 }
 
-export interface ImageOptions {
+interface ImageOptions {
     src: string;
     /** Shown instead of `src` in dark mode, by the clients that support it. */
     darkSrc?: string | null;
@@ -210,13 +210,10 @@ export function linkCard(title: string, label: string, href: string, t: Theme): 
  */
 export function codeBox(code: string, filename: string, t: Theme): string {
     const lines = code.split("\n").map((line) =>
-        escapeHtml(line)
-            .replace(/^ +| {2,}/g, (spaces) => "&nbsp;".repeat(spaces.length))
-            // The provider fills in {{{placeholders}}}; code should show them as written.
-            .replace(/\{/g, "&#123;"),
+        codeHtml(escapeHtml(line)).replace(/^ +| {2,}/g, (spaces) => "&nbsp;".repeat(spaces.length)),
     );
     const name = filename
-        ? `<span class="em-muted" style="font-size:12px;color:${t.muted};">${escapeHtml(filename)}</span><br>`
+        ? `<span class="em-muted" style="font-size:12px;color:${t.muted};">${codeHtml(escapeHtml(filename))}</span><br>`
         : "";
     return box(
         `${name}${lines.join("<br>")}`,

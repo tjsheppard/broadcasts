@@ -1,5 +1,7 @@
 import { embedCard } from "./cards.js";
 import {
+    codeHtml,
+    codeText,
     escapeHtml,
     imageText,
     imageUrl,
@@ -70,7 +72,8 @@ const INLINE: Record<string, [open: string, close: string]> = {
     kbd: MARK_TAGS.code,
     samp: MARK_TAGS.code,
     small: ['<span style="font-size:85%;">', "</span>"],
-    mark: ['<span style="background:#fef08a;color:#18181b;">', "</span>"],
+    // The background stays yellow in dark mode, so render.ts keeps links in it dark.
+    mark: ['<span class="em-mark" style="background:#fef08a;color:#18181b;">', "</span>"],
     q: ["&ldquo;", "&rdquo;"],
 };
 
@@ -86,10 +89,19 @@ const MAX_OPEN_TAGS = 100;
 // Characters and attributes
 // ---------------------------------------------------------------------------
 
+/** The names of the characters from U+00A0 to U+00FF, in order. */
+const LATIN_1 =
+    "nbsp iexcl cent pound curren yen brvbar sect uml copy ordf laquo not shy reg macr " +
+    "deg plusmn sup2 sup3 acute micro para middot cedil sup1 ordm raquo frac14 frac12 frac34 iquest " +
+    "Agrave Aacute Acirc Atilde Auml Aring AElig Ccedil Egrave Eacute Ecirc Euml Igrave Iacute Icirc Iuml " +
+    "ETH Ntilde Ograve Oacute Ocirc Otilde Ouml times Oslash Ugrave Uacute Ucirc Uuml Yacute THORN szlig " +
+    "agrave aacute acirc atilde auml aring aelig ccedil egrave eacute ecirc euml igrave iacute icirc iuml " +
+    "eth ntilde ograve oacute ocirc otilde ouml divide oslash ugrave uacute ucirc uuml yacute thorn yuml";
+
 const ENTITIES: Record<string, string> = {
-    amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0", copy: "©", reg: "®", trade: "™", pound: "£", euro: "€",
-    ndash: "–", mdash: "—", hellip: "…", lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", bull: "•", middot: "·", times: "×",
-    rarr: "→", larr: "←", eacute: "é", deg: "°",
+    ...Object.fromEntries(LATIN_1.split(" ").map((name, index) => [name, String.fromCharCode(0xa0 + index)])),
+    amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", trade: "™", euro: "€", ndash: "–", mdash: "—", hellip: "…",
+    lsquo: "‘", rsquo: "’", ldquo: "“", rdquo: "”", bull: "•", rarr: "→", larr: "←",
 };
 
 function decode(value: string): string {
@@ -187,6 +199,10 @@ function picture(attributes: string, c: RenderContext): Rendered {
     return { html, text: imageText(alt) };
 }
 
+const FULL_WIDTH_IMAGE = new RegExp(`(<img [^>]* width=)"${CONTENT_WIDTH}"`, "g");
+/** Left and right of the content of a table cell together (see tableCell). */
+const CELL_PADDING = 24;
+
 /** Drops the space after a paragraph that ends a quote, cell or list item. */
 function withoutLastMargin(html: string): string {
     const at = html.endsWith("</p>") ? html.lastIndexOf("<p ") : -1;
@@ -233,7 +249,9 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
             row.text += `${row.items++ ? " | " : ""}${inner.replace(/\s*\n\s*/g, " ")}`;
         } else if (tag === "tr") {
             if (html) {
-                top().html += `<tr>${html}</tr>`;
+                // Only now is it known how many cells share the width. An image that says it is narrower keeps its size.
+                const share = Math.max(Math.floor(CONTENT_WIDTH / items) - CELL_PADDING, CELL_PADDING);
+                top().html += `<tr>${html.replace(FULL_WIDTH_IMAGE, `$1"${share}"`)}</tr>`;
                 (nearestTable() ?? root).items++;
             }
             if (inner) top().text += `${text}\n`;
@@ -247,7 +265,7 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
             add(html, `\n${inner}\n`);
         } else if (tag === "pre") {
             const code = text.replace(/^\n/, "").trimEnd();
-            if (code.trim()) addBlock({ html: codeBox(code, "", t), text: code });
+            if (code.trim()) addBlock({ html: codeBox(code, "", t), text: codeText(code) });
         } else if (tag === "a") {
             const href = linkUrl(attribute(attributes, "href"), c);
             if (href && html.trim()) {
@@ -262,9 +280,10 @@ export function renderHtml(source: string, c: RenderContext): Rendered {
             }
         } else if (Object.hasOwn(INLINE, tag)) {
             const [before, after] = INLINE[tag];
-            // The provider fills in {{{placeholders}}}; code should show them as written.
-            const content = before === "<code>" ? html.replace(/\{/g, "&#123;") : html;
-            if (html) add(`${before}${content}${after}`, tag === "q" ? `“${text}”` : text);
+            const code = before === "<code>";
+            // A <pre> around it makes its box from the text, and protects that itself.
+            const words = code && !isOpen("pre") ? codeText(text) : text;
+            if (html) add(`${before}${code ? codeHtml(html) : html}${after}`, tag === "q" ? `“${words}”` : words);
         } else if (!html.trim()) {
             // An empty element would only leave a gap.
         } else if (HEADINGS.includes(tag)) {

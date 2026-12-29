@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import type { BroadcastRecord } from "../src/lib/types";
-import { API_KEY, createEnv, endTestEmailWait, json, paragraph, SEGMENT_ID, TOPIC_ID } from "./helpers";
+import { API_KEY, createEnv, drafts, endTestEmailWait, json, paragraph, press, respondBroadcast, SEGMENT_ID, sends, TOPIC_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
 afterEach(async () => {
@@ -21,37 +21,34 @@ async function createEntry(data: Record<string, unknown> = {}): Promise<string> 
 }
 
 const record = (id: string) => host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`);
-const broadcastRequests = () =>
-	host.http.requests().filter((r) => r.method === "POST" && r.url === "https://api.resend.com/broadcasts");
 
 const loadPanel = async (id: string) => JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id));
 
 const savePanel = (id: string, values: Record<string, unknown> = {}) =>
 	host.admin.submitEditorPanel(PANEL, "posts", id, "save", { ...SAVE, ...values });
 
-/** What Resend answers when asked for its broadcasts. */
-const respondList = (data: Array<Record<string, unknown>>) =>
-	host.http.respond("https://api.resend.com/broadcasts?limit=100", json({ data, has_more: false }));
+const BROADCASTS = "https://api.resend.com/broadcasts";
 
-/** An entry whose broadcast Resend answered with an error, and the name that attempt was given. */
-async function failedEntry(): Promise<{ id: string; name: string }> {
-	await respondBroadcast(json({ name: "validation_error", message: "bad from" }, 422));
+/** What Resend says about the first broadcast when it is asked. */
+const respondFirst = (body: Record<string, unknown>, status = 200) => host.http.respond(`${BROADCASTS}/bc_1`, json({ id: "bc_1", ...body }, status));
+
+const REFUSED = () => json({ name: "validation_error", message: "bad from" }, 422);
+const DOWN = () => json({ message: "down" }, 500);
+
+/** An entry whose broadcast Resend took as a draft, and then did not send. */
+async function failedEntry(response = REFUSED()): Promise<string> {
+	await host.http.respond(BROADCASTS, json({ id: "bc_1" }));
+	await host.http.respond(`${BROADCASTS}/bc_1/send`, response);
 	const id = await createEntry();
 	await runScheduler(await approveScheduled(id));
-	const failed = await record(id);
-	expect(failed?.status).toBe("failed");
-	return { id, name: failed?.broadcastName ?? "" };
-}
-
-async function respondBroadcast(response = json({ id: "bc_1" })) {
-	await host.http.respond("https://api.resend.com/broadcasts", response);
+	return id;
 }
 
 async function approveScheduled(id: string, at = FUTURE()) {
 	const scheduled = await host.actions.content.schedule("posts", id, at);
 	if (!scheduled.success) throw new Error(JSON.stringify(scheduled.error));
 	await savePanel(id);
-	await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+	await press(host, id, "approve");
 	return at;
 }
 
@@ -65,11 +62,11 @@ async function runScheduler(at: string) {
 describe("approval and sending", () => {
 	it("sends the approved snapshot once when the scheduled entry publishes", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		const at = await approveScheduled(id);
 		expect((await record(id))?.status).toBe("approved");
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 
 		const result = await runScheduler(at);
 		expect(result.published.length).toBe(1);
@@ -79,53 +76,54 @@ describe("approval and sending", () => {
 		expect(sent?.broadcastId).toBe("bc_1");
 		expect(sent?.html).toBe("");
 
-		const requests = broadcastRequests();
-		expect(requests.length).toBe(1);
-		const body = JSON.parse(new TextDecoder().decode(requests[0].body));
-		expect(body).toMatchObject({ segment_id: SEGMENT_ID, subject: "Hello", send: true });
+		expect(sends(host)).toEqual(["bc_1"]);
+		expect(drafts(host)).toHaveLength(1);
+		const [body] = drafts(host);
+		expect(body).toMatchObject({ segment_id: SEGMENT_ID, subject: "Hello" });
 		expect(body.html).toContain("Body text");
 		expect(body.html).toContain("Read “Hello” on the web");
 		expect(body.html).toMatch(/href="https:\/\/example\.com\/posts\/[^"]+"/);
 		expect(body.html).toContain("{{{RESEND_UNSUBSCRIBE_URL}}}");
-		expect(requests[0].headers.authorization ?? requests[0].headers.Authorization).toBe(`Bearer ${API_KEY}`);
+		const last = host.http.requests().at(-1);
+		expect(last?.headers.authorization ?? last?.headers.Authorization).toBe(`Bearer ${API_KEY}`);
 	});
 
 	it("does not send a second time when published again", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await runScheduler(await approveScheduled(id));
 		await host.actions.content.unpublish("posts", id);
 		await host.actions.content.publish("posts", id);
 		await host.waitForDeferredTasks();
-		expect(broadcastRequests().length).toBe(1);
+		expect(sends(host)).toEqual(["bc_1"]);
 		expect((await record(id))?.status).toBe("sent");
 	});
 
 	it("keeps the broadcast name within Resend's 70 character limit for long titles", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry({ title: "October 2026 Social Entrepreneurs & Public newsletter" });
 		await runScheduler(await approveScheduled(id));
-		const body = JSON.parse(new TextDecoder().decode(broadcastRequests()[0].body)) as { name: string };
-		expect(body.name.length).toBeLessThanOrEqual(70);
-		expect(body.name).toMatch(/^October 2026 .* #[0-9a-f]{8}$/);
+		const [{ name }] = drafts(host);
+		expect(name.length).toBeLessThanOrEqual(70);
+		expect(name).toMatch(/^October 2026 .* \(\d{4}-\d{2}-\d{2}\)$/);
 	});
 
 	it("sends nothing for a scheduled entry that was never approved", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		const at = FUTURE();
 		await host.actions.content.schedule("posts", id, at);
 		await runScheduler(at);
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 		expect(await record(id)).toBeNull();
 	});
 
 	it("lapses the approval when the entry is edited, and sends nothing", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		const at = await approveScheduled(id);
 
@@ -134,12 +132,12 @@ describe("approval and sending", () => {
 		expect((await record(id))?.status).toBe("lapsed");
 
 		await runScheduler(at);
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 	});
 
 	it("deactivates on unschedule and revives when rescheduled unchanged", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await approveScheduled(id);
 		await host.actions.content.unschedule("posts", id);
@@ -151,12 +149,12 @@ describe("approval and sending", () => {
 		await host.waitForDeferredTasks();
 		expect((await record(id))?.status).toBe("approved");
 		await runScheduler(at);
-		expect(broadcastRequests().length).toBe(1);
+		expect(sends(host)).toEqual(["bc_1"]);
 	});
 
 	it("does not revive an approval if the entry changed while unscheduled", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await approveScheduled(id);
 		await host.actions.content.unschedule("posts", id);
@@ -165,7 +163,7 @@ describe("approval and sending", () => {
 		await host.actions.content.schedule("posts", id, at);
 		await host.waitForDeferredTasks();
 		await runScheduler(at);
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 		expect((await record(id))?.status).not.toBe("sent");
 	});
 
@@ -181,87 +179,103 @@ describe("approval and sending", () => {
 
 	it("sends immediately for a published entry via the confirmed button, only once", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await host.actions.content.publish("posts", id);
 		await host.waitForDeferredTasks();
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 
 		await savePanel(id);
-		await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
-		await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
-		expect(broadcastRequests().length).toBe(1);
+		await Promise.all([press(host, id, "send_now"), press(host, id, "send_now")]);
+		await press(host, id, "send_now");
+		expect(sends(host)).toEqual(["bc_1"]);
 		expect((await record(id))?.status).toBe("sent");
 	});
 
-	it("records a failure, never retries automatically, and allows a manual retry", async () => {
+	it("records a failure, never retries automatically, and sends the same broadcast on a manual retry", async () => {
 		host = await createEnv();
-		await respondBroadcast(json({ name: "validation_error", message: "bad from" }, 422));
-		const id = await createEntry();
-		const at = await approveScheduled(id);
-		await runScheduler(at);
-
-		const failed = await record(id);
-		expect(failed?.status).toBe("failed");
-		expect(failed?.error).toContain("bad from");
-		expect(broadcastRequests().length).toBe(1);
+		const id = await failedEntry();
+		expect(await record(id)).toMatchObject({ status: "failed", broadcastId: "bc_1", error: "bad from" });
+		expect(sends(host)).toEqual(["bc_1"]);
 
 		expect(await loadPanel(id)).toContain("Retry broadcast");
-		await respondList([]);
-		await respondBroadcast();
-		await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
+		await respondFirst({ status: "draft" });
+		await host.http.respond(`${BROADCASTS}/bc_1/send`, json({ id: "bc_1" }));
+		await press(host, id, "retry");
 		expect((await record(id))?.status).toBe("sent");
-		expect(broadcastRequests().length).toBe(2);
+		expect(sends(host)).toEqual(["bc_1", "bc_1"]);
+		expect(drafts(host)).toHaveLength(1);
 	});
 
-	it("does not send again when Resend already sent the attempt that seemed to fail", async () => {
+	it("sends nothing when Resend loses the draft, and leaves only a draft when its answer gets lost", async () => {
 		host = await createEnv();
-		const { id, name } = await failedEntry();
-		await respondList([{ id: "bc_first", name, status: "sent", sent_at: "2026-12-01T09:00:00.000Z" }]);
-		await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
-		expect(await record(id)).toMatchObject({ status: "sent", broadcastId: "bc_first", sentAt: "2026-12-01T09:00:00.000Z" });
-		expect(broadcastRequests().length).toBe(1);
+		await host.http.respond(BROADCASTS, DOWN());
+		const id = await createEntry();
+		await runScheduler(await approveScheduled(id));
+		expect((await record(id))?.status).toBe("failed");
+		expect((await record(id))?.broadcastId).toBeUndefined();
+		expect(sends(host)).toEqual([]);
+
+		await respondBroadcast(host, "bc_2");
+		await press(host, id, "retry");
+		expect(await record(id)).toMatchObject({ status: "sent", broadcastId: "bc_2" });
+		expect(sends(host)).toEqual(["bc_2"]);
 	});
 
-	it("still finds the first attempt after the broadcast is edited or the entry is republished", async () => {
+	it("notices that a broadcast went out although Resend answered with an error", async () => {
 		host = await createEnv();
-		const { id, name } = await failedEntry();
+		await respondFirst({ status: "queued" });
+		const id = await failedEntry(DOWN());
+		expect((await record(id))?.status).toBe("sent");
+	});
+
+	it("does not send again when the attempt that seemed to fail went out after all", async () => {
+		host = await createEnv();
+		await respondFirst({ status: "draft" });
+		const id = await failedEntry(DOWN());
+		expect((await record(id))?.error).toContain("may still have gone out");
+		await respondFirst({ status: "sent", sent_at: "2026-12-01T09:00:00.000Z" });
+		await press(host, id, "retry");
+		expect(await record(id)).toMatchObject({ status: "sent", broadcastId: "bc_1", sentAt: "2026-12-01T09:00:00.000Z" });
+		expect(sends(host)).toEqual(["bc_1"]);
+	});
+
+	it("still checks the first attempt after the broadcast is edited or the entry is republished", async () => {
+		host = await createEnv();
+		const id = await failedEntry();
 		await savePanel(id, { subject: "Second try" });
 		await host.actions.content.unpublish("posts", id);
 		await host.actions.content.publish("posts", id);
 		await host.waitForDeferredTasks();
 		expect(await loadPanel(id)).toContain("Send broadcast now");
 
-		await respondList([{ id: "bc_first", name, status: "sent" }]);
-		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
-		expect(response.toast?.message).toContain("already sent");
-		expect((await record(id))?.broadcastId).toBe("bc_first");
-		expect(broadcastRequests().length).toBe(1);
+		await respondFirst({ status: "sent" });
+		const response = await press(host, id, "send_now");
+		expect(response.toast?.message).toContain("already been sent");
+		expect((await record(id))?.status).toBe("sent");
+		expect(sends(host)).toEqual(["bc_1"]);
 	});
 
-	it("sends nothing while Resend holds the first attempt as a draft, or cannot be asked", async () => {
+	it("sends nothing while Resend cannot say what became of the first attempt", async () => {
 		host = await createEnv();
-		const { id, name } = await failedEntry();
-		await respondList([{ id: "bc_first", name, status: "draft" }]);
-		const draft = await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
-		expect(draft.toast?.message).toContain("as a draft");
-
-		await host.http.respond("https://api.resend.com/broadcasts?limit=100", json({ message: "down" }, 500));
-		const unknown = await host.admin.actEditorPanel(PANEL, "posts", id, "retry");
-		expect(unknown.toast?.message).toContain("could not be checked");
+		const id = await failedEntry();
+		await respondFirst({}, 500);
+		expect((await press(host, id, "retry")).toast?.message).toContain("could not be checked");
 		expect((await record(id))?.status).toBe("failed");
-		expect(broadcastRequests().length).toBe(1);
+		expect(sends(host)).toEqual(["bc_1"]);
 	});
 
-	it("sends an edited broadcast once the first attempt is known not to have gone out", async () => {
+	it("deletes the draft of a failed attempt before it sends an edited broadcast", async () => {
 		host = await createEnv();
-		const { id } = await failedEntry();
+		const id = await failedEntry();
 		await savePanel(id, { subject: "Second try" });
-		await respondList([]);
-		await respondBroadcast();
-		await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
-		expect(await record(id)).toMatchObject({ status: "sent", subject: "Second try" });
-		expect(broadcastRequests().length).toBe(2);
+		await respondFirst({ status: "draft" });
+		await respondFirst({ deleted: true });
+		await respondBroadcast(host, "bc_2");
+		await press(host, id, "send_now");
+		expect(await record(id)).toMatchObject({ status: "sent", subject: "Second try", broadcastId: "bc_2" });
+		expect(host.http.requests().filter((r) => r.method === "DELETE").map((r) => r.url)).toEqual([`${BROADCASTS}/bc_1`]);
+		expect(sends(host)).toEqual(["bc_1", "bc_2"]);
 	});
 
 	it("refuses to approve when settings are incomplete", async () => {
@@ -269,7 +283,7 @@ describe("approval and sending", () => {
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, FUTURE());
 		await savePanel(id);
-		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		const response = await press(host, id, "approve");
 		expect(response.toast?.type).toBe("error");
 		expect(await record(id)).toBeNull();
 	});
@@ -353,16 +367,6 @@ describe("approval and sending", () => {
 		expect(saved).toContain("Mine");
 	});
 
-	it("still asks Resend about a failed attempt after the choices change", async () => {
-		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
-		const { id, name } = await failedEntry();
-		expect(JSON.stringify((await savePanel(id, { subject: "Changed" })).blocks)).toContain("Send broadcast now");
-		await respondList([{ id: "bc_first", name, status: "sent" }]);
-		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
-		expect(response.toast?.message).toContain("already sent");
-		expect(broadcastRequests().length).toBe(1);
-	});
-
 	it("unschedules a scheduled broadcast, which can then be edited", async () => {
 		host = await createEnv();
 		const id = await createEntry();
@@ -407,7 +411,7 @@ describe("approval and sending", () => {
 			expect(part).not.toContain("RESEND_UNSUBSCRIBE_URL");
 			expect(part).toContain("Unsubscribe (this link works in the real broadcast)");
 		}
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 	});
 
 	it("puts the entry's title at the top of the email, unless an administrator turns that off for the collection", async () => {
@@ -433,11 +437,10 @@ describe("approval and sending", () => {
 
 describe("sender and audience of a collection", () => {
 	const from = "Events <events@example.com>";
-	const body = (request: { body: Uint8Array | ArrayBuffer }) => JSON.parse(new TextDecoder().decode(request.body));
 
 	it("sends from the collection's own address to its own segment and topic", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>", reply_to: "hi@example.com" });
 		await host.admin.submit("/overview", "save_delivery:posts", { collection_from: from, collection_reply_to: "", segment: SEGMENT_ID, topic: TOPIC_ID });
 		const id = await createEntry();
@@ -445,14 +448,15 @@ describe("sender and audience of a collection", () => {
 
 		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
 		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "someone@example.com" });
-		expect(body(host.http.requests().filter((r) => r.url === "https://api.resend.com/emails")[0]).from).toBe(from);
+		const [test] = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
+		expect(JSON.parse(new TextDecoder().decode(test.body)).from).toBe(from);
 
 		const at = new Date(Date.now() + 60_000).toISOString();
 		await host.actions.content.schedule("posts", id, at);
-		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		await press(host, id, "approve");
 		await runScheduler(at);
 		// The reply-to it has none of its own for is the usual one.
-		expect(body(broadcastRequests()[0])).toMatchObject({ from, reply_to: "hi@example.com", segment_id: SEGMENT_ID, topic_id: TOPIC_ID });
+		expect(drafts(host)[0]).toMatchObject({ from, reply_to: "hi@example.com", segment_id: SEGMENT_ID, topic_id: TOPIC_ID });
 	});
 
 	it("needs no From address in the Sending tab, and refuses one that is not an email", async () => {
@@ -528,11 +532,11 @@ describe("footer text", () => {
 
 describe("featured image", () => {
 	const picture = (name: string) => ({ provider: "external", id: "", src: `https://example.com/${name}.jpg`, alt: "Hills" });
-	const sent = () => new TextDecoder().decode(broadcastRequests()[0].body);
+	const sent = () => drafts(host)[0].html;
 
 	it("goes out with the approved email, from a field found by its name", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry({ featured_image: picture("hills") });
 		await runScheduler(await approveScheduled(id));
 		expect((await record(id))?.status).toBe("sent");
@@ -546,12 +550,12 @@ describe("featured image", () => {
 		await host.actions.content.update("posts", id, { data: { featured_image: picture("sea") } });
 		await runScheduler(at);
 		expect((await record(id))?.status).not.toBe("sent");
-		expect(broadcastRequests()).toEqual([]);
+		expect(drafts(host)).toEqual([]);
 	});
 
 	it("can be turned off for the collection", async () => {
 		host = await createEnv({ settings: { fieldMaps: { posts: { image: null } } } });
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry({ featured_image: picture("hills") });
 		await runScheduler(await approveScheduled(id));
 		expect((await record(id))?.status).toBe("sent");
@@ -568,13 +572,13 @@ describe("settings and gating", () => {
 
 	it("does nothing for collections that are not enabled", async () => {
 		host = await createEnv({ settings: { enabledCollections: [] } });
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		const panel = await host.admin.loadEditorPanel(PANEL, "posts", id);
 		expect(JSON.stringify(panel)).toContain("not enabled");
 		await host.actions.content.publish("posts", id);
 		await host.waitForDeferredTasks();
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 	});
 
 	it("asks for an API key when none is set", async () => {
@@ -611,18 +615,18 @@ async function seedRecords(status: BroadcastRecord["status"], count: number) {
 		const data: BroadcastRecord = {
 			collection: "posts",
 			entryId: `${status}-${i}`,
-			slug: null,
 			title: `${status} ${i}`,
 			status,
 			segmentId: SEGMENT_ID,
 			segmentName: "Subscribers",
+			from: "News <news@example.com>",
+			replyTo: "",
 			subject: "Hello",
 			preheader: "",
 			html: "",
 			text: "",
 			contentHash: "x",
 			approvedBy: "me@example.com",
-			approvedAt: at,
 			sendAfter: null,
 			broadcastId: `bc_${i}`,
 			sentAt: at,
@@ -635,7 +639,7 @@ async function seedRecords(status: BroadcastRecord["status"], count: number) {
 describe("admin pages", () => {
 	it("renders the overview with approved entries", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await approveScheduled(id);
 		const page = await host.admin.loadPage("/overview");
@@ -656,30 +660,30 @@ describe("admin pages", () => {
 
 	it("clears a failed broadcast, and starts again as if the entry was never used", async () => {
 		host = await createEnv();
-		const { id } = await failedEntry();
+		const id = await failedEntry();
 		expect(await loadPanel(id)).toContain("Not sent");
 		const editor = await host.fixtures.user({ email: "editor@example.com", role: "editor" });
 		const cleared = await host.admin.act("/overview", "clear", { value: `posts:${id}`, user: editor });
 		expect(cleared.toast).toMatchObject({ type: "success" });
-		expect(JSON.stringify(cleared.blocks)).not.toContain("Needs attention");
+		expect(JSON.stringify(cleared.blocks)).not.toContain('"text":"Needs attention"');
 
 		// Back to choosing a segment, with nothing filled in and nothing sent.
 		const panel = await loadPanel(id);
 		expect(panel).toContain("Save and review");
 		expect(panel).not.toContain("Not sent");
 		expect(panel).not.toContain('"initial_value":"Hello"');
-		expect(broadcastRequests()).toHaveLength(1);
+		expect(sends(host)).toEqual(["bc_1"]);
 	});
 
 	it("still asks Resend about a cleared attempt before sending again", async () => {
 		host = await createEnv();
-		const { id, name } = await failedEntry();
+		const id = await failedEntry();
 		await host.admin.act("/overview", "clear", { value: `posts:${id}` });
-		await respondList([{ id: "bc_9", name, status: "sent", sent_at: "2026-01-01T00:00:00Z" }]);
+		await respondFirst({ status: "sent", sent_at: "2026-01-01T00:00:00Z" });
 		await savePanel(id);
-		const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
-		expect(response.toast?.message).toContain("already sent");
-		expect(broadcastRequests()).toHaveLength(1);
+		const response = await press(host, id, "send_now");
+		expect(response.toast?.message).toContain("already been sent");
+		expect(sends(host)).toEqual(["bc_1"]);
 		expect((await record(id))?.status).toBe("sent");
 	});
 
@@ -693,7 +697,7 @@ describe("admin pages", () => {
 		const cleared = await host.admin.act("/overview", "clear", { value: `posts:${id}` });
 		expect(cleared.toast).toMatchObject({ type: "success" });
 		expect(await record(id)).toBeNull();
-		expect(JSON.stringify(cleared.blocks)).not.toContain("Needs attention");
+		expect(JSON.stringify(cleared.blocks)).not.toContain('"text":"Needs attention"');
 		expect(tabsOf(await host.admin.loadPage("/overview")).Overview).not.toContain("Needs attention");
 
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 7_200_000).toISOString());
@@ -702,7 +706,7 @@ describe("admin pages", () => {
 
 	it("does not clear a broadcast that is scheduled or sent", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		const at = await approveScheduled(id);
 		expect((await host.admin.act("/overview", "clear", { value: `posts:${id}` })).toast?.type).toBe("error");
@@ -800,11 +804,11 @@ describe("admin pages", () => {
 	it("sends from a collection that is not routable, without asking for a web page", async () => {
 		host = await createEnv({ routable: false });
 		expect(await webPageToggle()).toBeUndefined();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await runScheduler(await approveScheduled(id));
 		expect((await record(id))?.status).toBe("sent");
-		const { html } = JSON.parse(new TextDecoder().decode(broadcastRequests()[0].body));
+		const [{ html }] = drafts(host);
 		expect(html).toContain("Body text");
 		expect(html).not.toContain("on the web");
 	});
@@ -883,9 +887,21 @@ describe("admin pages", () => {
 		expect(last?.headers.authorization ?? last?.headers.Authorization).toBe(`Bearer ${API_KEY}`);
 	});
 
+	it("says what is missing when EmDash cannot keep the API key", async () => {
+		host = await createEnv({ apiKey: false });
+		const key = process.env.EMDASH_ENCRYPTION_KEY;
+		delete process.env.EMDASH_ENCRYPTION_KEY;
+		try {
+			const saved = await host.admin.submit("/overview", "save_key", { api_key: "re_new" });
+			expect(saved.toast).toMatchObject({ type: "error", message: expect.stringContaining("EMDASH_ENCRYPTION_KEY") });
+		} finally {
+			process.env.EMDASH_ENCRYPTION_KEY = key;
+		}
+	});
+
 	it("clears broadcasts and saved choices but keeps settings", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await approveScheduled(id);
 		expect(await record(id)).not.toBeNull();
@@ -972,14 +988,14 @@ describe("admin pages", () => {
 		const at = await approveScheduled(id);
 		await host.admin.act("/overview", "reset_settings");
 		await runScheduler(at);
-		expect(broadcastRequests().length).toBe(0);
+		expect(drafts(host)).toEqual([]);
 		expect(await record(id)).toMatchObject({ status: "failed", error: expect.stringContaining("turned off for this collection") });
 
 		await respondAudience();
 		await host.admin.submit("/overview", "save_key", { api_key: API_KEY });
 		await host.admin.submit("/overview", "save_sender", { from_address: "News <news@example.com>" });
 		await host.admin.submit("/overview", "save_collections", { collections: ["posts"] });
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const retried = await host.admin.act("/overview", "retry", { value: `posts:${id}` });
 		expect(retried.toast?.message).toBe("Broadcast sent.");
 		expect((await record(id))?.status).toBe("sent");
@@ -1004,7 +1020,7 @@ describe("admin pages", () => {
 
 	it("unlinks a sent entry so it can be scheduled again", async () => {
 		host = await createEnv();
-		await respondBroadcast();
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await runScheduler(await approveScheduled(id));
 		expect((await record(id))?.status).toBe("sent");
@@ -1013,5 +1029,169 @@ describe("admin pages", () => {
 		expect(response.toast?.type).toBe("success");
 		expect(await record(id)).toBeNull();
 		expect(tabsOf(response).Overview).toContain("No broadcasts yet");
+	});
+});
+
+/** What each of these guards against was once possible. */
+describe("the email that was reviewed is the one that goes out", () => {
+	const update = async (id: string, data: Record<string, unknown>) => {
+		const updated = await host.actions.content.update("posts", id, { data });
+		if (!updated.success) throw new Error(JSON.stringify(updated.error));
+		await host.waitForDeferredTasks();
+	};
+
+	it("sends the newest version from a collection with revisions, where EmDash keeps it apart from the entry", async () => {
+		host = await createEnv({ revisions: true });
+		await respondBroadcast(host);
+		const id = await createEntry({ title: "First" });
+		const picture = { provider: "external", id: "", src: "https://example.com/hills.jpg", alt: "Hills" };
+		await update(id, { title: "Second", content: [paragraph("Newest text")], featured_image: picture });
+		const at = await approveScheduled(id);
+		expect(await record(id)).toMatchObject({ status: "approved", title: "Second" });
+		await runScheduler(at);
+		expect((await record(id))?.status).toBe("sent");
+		expect(drafts(host)[0].html).toContain("Newest text");
+		expect(drafts(host)[0].html).toContain("hills.jpg");
+		expect(sends(host)).toEqual(["bc_1"]);
+	});
+
+	it("cancels it when an entry with revisions is edited, and brings it back only when it is rescheduled unchanged", async () => {
+		host = await createEnv({ revisions: true });
+		await respondBroadcast(host);
+		const id = await createEntry({ title: "First" });
+		await update(id, { title: "Second" });
+		await approveScheduled(id);
+		await host.actions.content.unschedule("posts", id);
+		await host.waitForDeferredTasks();
+		const at = FUTURE();
+		await host.actions.content.schedule("posts", id, at);
+		await host.waitForDeferredTasks();
+		expect((await record(id))?.status).toBe("approved");
+		await update(id, { title: "Third" });
+		expect(await record(id)).toMatchObject({ status: "lapsed", error: "The entry changed after the broadcast was scheduled." });
+		await runScheduler(at);
+		expect(drafts(host)).toEqual([]);
+	});
+
+	it("sends nothing when an unscheduled entry is published later, and does not bring it back after that", async () => {
+		host = await createEnv();
+		await respondBroadcast(host);
+		const id = await createEntry();
+		await approveScheduled(id);
+		await host.actions.content.unschedule("posts", id);
+		await host.waitForDeferredTasks();
+		await host.actions.content.publish("posts", id);
+		await host.waitForDeferredTasks();
+		expect(drafts(host)).toEqual([]);
+		expect(await record(id)).toBeNull();
+		expect(await loadPanel(id)).toContain("Send broadcast now");
+	});
+
+	it("sends nothing for an entry that comes back from the trash", async () => {
+		host = await createEnv();
+		await respondBroadcast(host);
+		const id = await createEntry();
+		await approveScheduled(id);
+		await host.actions.content.trash("posts", id);
+		await host.waitForDeferredTasks();
+		expect(await record(id)).toBeNull();
+	});
+
+	it("asks for another look when the entry, the choices or the sender changed while the review was open", async () => {
+		host = await createEnv();
+		await respondBroadcast(host);
+		const id = await createEntry();
+		await host.actions.content.publish("posts", id);
+		await savePanel(id);
+		const button = async () => /"action_id":"send_now"[^{}]*"value":"([^"]+)"/.exec(await loadPanel(id))?.[1];
+		const changes = [
+			() => update(id, { content: [paragraph("Not reviewed")] }),
+			() => savePanel(id, { topic: TOPIC_ID }),
+			() => host.fixtures.plugin.setting("fromAddress", "Other <other@example.com>"),
+		];
+		for (const change of changes) {
+			const value = await button();
+			expect(value).toBeTruthy();
+			await change();
+			const response = await host.admin.actEditorPanel(PANEL, "posts", id, "send_now", { value });
+			expect(response.toast).toMatchObject({ type: "error", message: expect.stringContaining("Review it again") });
+		}
+		expect((await host.admin.actEditorPanel(PANEL, "posts", id, "send_now")).toast?.type).toBe("error");
+		expect(drafts(host)).toEqual([]);
+		await press(host, id, "send_now");
+		expect(sends(host)).toEqual(["bc_1"]);
+	});
+
+	it("goes out from the sender it was approved with", async () => {
+		host = await createEnv({ settings: { replyTo: "hi@example.com" } });
+		await respondBroadcast(host);
+		const id = await createEntry();
+		const at = await approveScheduled(id);
+		await host.fixtures.plugin.setting("fromAddress", "Other <other@example.com>");
+		await host.fixtures.plugin.setting("replyTo", "");
+		await runScheduler(at);
+		expect(drafts(host)[0]).toMatchObject({ from: "News <news@example.com>", reply_to: "hi@example.com" });
+	});
+
+	it("needs a new review, not a retry, once the sender of a failed broadcast has changed", async () => {
+		host = await createEnv();
+		const id = await failedEntry();
+		await host.fixtures.plugin.setting("fromAddress", "Other <other@example.com>");
+		const panel = await loadPanel(id);
+		expect(panel).not.toContain("Retry broadcast");
+		expect(panel).toContain("Send broadcast now");
+		const retried = await host.admin.act("/overview", "retry", { value: `posts:${id}` });
+		expect(retried.toast?.message).toContain("The sender has changed");
+		expect(sends(host)).toEqual(["bc_1"]);
+	});
+
+	it("does not say a broadcast is unscheduled while it is going out", async () => {
+		host = await createEnv();
+		const id = await createEntry();
+		await approveScheduled(id);
+		const approved = await record(id);
+		await host.fixtures.plugin.storage("broadcasts", `posts:${id}`, { ...approved, status: "sending", updatedAt: new Date().toISOString() });
+		expect((await host.admin.actEditorPanel(PANEL, "posts", id, "revoke")).toast?.type).toBe("error");
+		expect((await savePanel(id, { subject: "Too late" })).toast?.type).toBe("error");
+		expect((await record(id))?.status).toBe("sending");
+	});
+
+	it("lists a send that was interrupted, and checks it before sending it again", async () => {
+		host = await createEnv();
+		const id = await failedEntry();
+		const interrupt = async () => {
+			const old = await record(id);
+			await host.fixtures.plugin.storage("broadcasts", `posts:${id}`, { ...old, status: "sending", updatedAt: new Date(Date.now() - 600_000).toISOString() });
+		};
+		await interrupt();
+		const { Overview } = tabsOf(await host.admin.loadPage("/overview"));
+		expect(Overview).toContain("Needs attention");
+		expect(Overview).toContain("Interrupted");
+		expect(Overview).toContain('"action_id":"retry"');
+
+		await respondFirst({ status: "sent", sent_at: "2026-12-01T09:00:00Z" });
+		const retried = await host.admin.act("/overview", "retry", { value: `posts:${id}` });
+		expect(retried.toast?.message).toBe("This broadcast had already been sent.");
+		expect((await record(id))?.status).toBe("sent");
+		expect(sends(host)).toEqual(["bc_1"]);
+	});
+});
+
+describe("what editors are told and may do", () => {
+	it("never names Resend in the entry panel, also when something goes wrong", async () => {
+		host = await createEnv();
+		const id = await failedEntry(json({ name: "restricted_api_key" }, 401));
+		expect(await loadPanel(id)).toContain("restricted");
+		expect(await loadPanel(id)).not.toMatch(/Resend\b/);
+	});
+
+	it("sends tests to their own address only, once the site has a preview page", async () => {
+		host = await createEnv({ settings: { previewPath: "/email-preview" } });
+		const id = await createEntry();
+		await host.http.respond("https://api.resend.com/emails", json({ id: "em_1" }));
+		const editor = await host.fixtures.user({ email: "editor@example.com", role: "editor" });
+		await host.admin.submitEditorPanel(PANEL, "posts", id, "test_email", { test_to: "victim@example.org" }, { user: editor });
+		const [sent] = host.http.requests().filter((r) => r.url === "https://api.resend.com/emails");
+		expect(JSON.parse(new TextDecoder().decode(sent.body)).to).toEqual(["editor@example.com"]);
 	});
 });

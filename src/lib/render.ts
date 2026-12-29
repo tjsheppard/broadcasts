@@ -8,7 +8,7 @@ export { safeUrl };
 
 const GMAIL_CLIP_BYTES = 100_000;
 
-export interface RenderInput {
+interface RenderInput {
     subject: string;
     preheader: string;
     fields: EntryFields;
@@ -38,8 +38,8 @@ export interface RenderInput {
     footerText?: string;
     /** Words for the emails of this entry's collection, above those for every email. */
     collectionFooterText?: string;
-    /** Link to the entry at the top and at the end of the email. Defaults to true. */
-    showReadOnline?: boolean;
+    /** Whether the entry has a web page, which the email then links to at the top and at the end. Defaults to true. */
+    hasWebPage?: boolean;
     /** Whether the site can make smaller versions of its pictures. Defaults to false, which sends the originals. */
     resizeImages?: boolean;
     /**
@@ -62,23 +62,22 @@ export interface RenderResult {
     usesLibrary: boolean;
 }
 
+/** Counts what a reader sees as one character, so an emoji is never cut in half. */
 function truncate(text: string, maxLength: number): string {
-    if (text.length <= maxLength) return text;
-    const slice = text.slice(0, maxLength);
-    const sentenceEnd = Math.max(
-        slice.lastIndexOf(". "),
-        slice.lastIndexOf("! "),
-        slice.lastIndexOf("? "),
-    );
-    if (sentenceEnd > maxLength * 0.5) return slice.slice(0, sentenceEnd + 1);
+    const characters = Array.from(new Intl.Segmenter().segment(text), ({ segment }) => segment);
+    if (characters.length <= maxLength) return text;
+    const slice = characters.slice(0, maxLength).join("");
     const space = slice.lastIndexOf(" ");
     return `${(space > 0 ? slice.slice(0, space) : slice).trimEnd()}…`;
 }
 
+/** A full stop after a title, or after a single letter as in "J. Smith" and "e.g.", does not end a sentence. */
+const SENTENCE_END = /(?:(?<!(?<![\p{L}'’])(?:\p{L}|Mrs?|Ms|Dr|Prof|Rev|St|vs))\.|[!?])(?=\s|$)/iu;
+
 export function firstSentence(text: string, maxLength = 110): string {
     const trimmed = text.trim();
-    const match = /^.*?[.!?](\s|$)/s.exec(trimmed);
-    return truncate(match ? match[0].trim() : trimmed, maxLength);
+    const end = trimmed.search(SENTENCE_END);
+    return truncate(end < 0 ? trimmed : trimmed.slice(0, end + 1), maxLength);
 }
 
 /**
@@ -98,6 +97,7 @@ function darkModeCss(t: Theme): string {
 .em-head{color:${t.dark.head}!important}
 .em-muted{color:${t.dark.muted}!important}
 .em-link{color:${t.dark.head}!important;border-color:${t.dark.accent}!important}
+.em-mark .em-link{color:#18181b!important;border-color:#18181b!important}
 .em-button{background:${t.dark.accent}!important}
 .em-on-button{color:${t.dark.onAccent}!important}
 .em-outline{border-color:${t.dark.accent}!important}
@@ -140,7 +140,7 @@ function icon(src: string, alt: string, height: number, t: Theme): string {
 export function renderEmail(input: RenderInput): RenderResult {
     const { fields, entryUrl, siteUrl, unsubscribeUrl } = input;
     const theme = resolveTheme(input.baseColor, input.accentColor, input.font, input.radius);
-    const showReadOnline = input.showReadOnline !== false;
+    const hasWebPage = input.hasWebPage !== false;
     const showTitle = input.showTitle === true;
     const errors: string[] = [];
     const sendErrors: string[] = [];
@@ -148,7 +148,7 @@ export function renderEmail(input: RenderInput): RenderResult {
 
     if (!input.subject.trim()) errors.push("The subject is empty.");
     if (!fields.title) errors.push("The entry has no title.");
-    if (!entryUrl && showReadOnline) {
+    if (!entryUrl && hasWebPage) {
         sendErrors.push(
             "The entry has no public URL, so the email cannot link to its web page. Set the site URL in EmDash's general settings and give the entry a slug. If these entries have no web page, an administrator can turn that off for the collection in Broadcasts, under Collections.",
         );
@@ -185,15 +185,16 @@ export function renderEmail(input: RenderInput): RenderResult {
     if (fields.image && !picture) warnings.push("The featured image has no public URL, so the email goes out without it.");
     const pictureAlt = isRecord(fields.image) ? str(fields.image.alt) : "";
     const pictureWidth = Math.min((isRecord(fields.image) && positiveNumber(fields.image.width)) || CONTENT_WIDTH, CONTENT_WIDTH);
+    // Images fill what they are in, so this keeps a small one at its own size.
     const pictureRow = picture
-        ? `<tr><td style="padding:20px 32px 0;">\n${image({ src: picture, alt: pictureAlt, caption: "", width: pictureWidth }, theme)}\n</td></tr>\n`
+        ? `<tr><td style="padding:20px 32px 0;">\n<div style="max-width:${pictureWidth}px;">${image({ src: picture, alt: pictureAlt, caption: "", width: pictureWidth }, theme)}</div>\n</td></tr>\n`
         : "";
     warnings.push(...context.notes);
 
     const cta = entryUrl && body.truncated ? button("Continue reading on the web", entryUrl, theme) : "";
     // Names the entry, so it is clear that the link is to all of it and not to the last thing in the email.
     const readLabel = `Read “${fields.title}” on the web`;
-    const readOnline = entryUrl && showReadOnline && !body.truncated ? linkCard("", readLabel, entryUrl, theme) : "";
+    const readOnline = entryUrl && hasWebPage && !body.truncated ? linkCard("", readLabel, entryUrl, theme) : "";
 
     const hiddenPreheader = input.preheader
         ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${escapeHtml(input.preheader)}${"&zwnj;&nbsp;".repeat(30)}</div>`
@@ -210,7 +211,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     );
     // Beside a wide logo on a phone, the link needs the room to break onto a second line.
     const header =
-        entryUrl && showReadOnline
+        entryUrl && hasWebPage
             ? `<table ${LAYOUT_TABLE} width="100%"><tr><td valign="middle">${home}</td><td class="em-muted" align="right" valign="middle" style="padding-left:16px;${theme.font}font-size:13px;line-height:1.6;text-align:right;word-break:normal;color:${theme.muted};${input.logoUrl ? "" : "white-space:nowrap;"}">${textLink("Read on the web", entryUrl, theme)}</td></tr></table>`
             : home;
 
@@ -293,12 +294,12 @@ ${outlookOnly("</td></tr></table>")}
 
     const textParts = [
         input.siteName,
-        ...(entryUrl && showReadOnline ? [`Read on the web: ${entryUrl}`] : []),
+        ...(entryUrl && hasWebPage ? [`Read on the web: ${entryUrl}`] : []),
         ...(picture && pictureAlt ? [imageText(pictureAlt)] : []),
         ...(showTitle ? [fields.title, fields.excerpt] : []),
         body.text,
     ].filter(Boolean);
-    if (entryUrl && (showReadOnline || body.truncated)) {
+    if (entryUrl && (hasWebPage || body.truncated)) {
         textParts.push(`${body.truncated ? "Continue reading on the web" : readLabel}: ${entryUrl}`);
     }
     textParts.push(`--\n${[...footerNotes, addressLines.join("\n"), footerReason].filter(Boolean).join("\n\n")}\nUnsubscribe: ${unsubscribeUrl}`);

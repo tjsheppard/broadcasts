@@ -18,7 +18,7 @@ function render(block: Record<string, unknown>, entryUrl: string | null = ENTRY)
         siteName: "Example",
         unsubscribeUrl: UNSUBSCRIBE_URL,
         // Leaves only the blocks in the body. render.test.ts covers the links to the web version.
-        showReadOnline: false,
+        hasWebPage: false,
     });
 }
 
@@ -115,6 +115,35 @@ describe("HTML blocks", () => {
         const unsized = render({ html: '<img src="/a.png" alt="A">' });
         expect(outlookView(unsized.html)).toContain('width="536"');
         expect(modernView(unsized.html)).not.toContain('width="536"');
+    });
+
+    it("shares the width of a table row between the images in its cells", () => {
+        const widths = (html: string) => [...outlookView(render({ html }).html).matchAll(/<img [^>]*width="(\d+)"/g)].map((match) => Number(match[1]));
+        expect(widths('<table><tr><td><img src="/a.png"></td><td><img src="/b.png" width="2000"></td></tr></table>')).toEqual([244, 244]);
+        expect(widths('<table><tr><td><img src="/a.png" width="40"></td><th><img src="/b.png" width="400"></th></tr></table>')).toEqual([40, 400]);
+        expect(widths('<table><tr><td><img src="/a.png"></td></tr></table><img src="/b.png">')).toEqual([512, 536]);
+        expect(Math.min(...widths(`<table><tr>${'<td><img src="/a.png"></td>'.repeat(60)}</tr></table>`))).toBeGreaterThan(0);
+    });
+
+    it("keeps a link in marked text dark, as its background stays yellow in dark mode", () => {
+        const { html } = render({ html: '<p><mark>see <a href="/x">this</a></mark></p>' });
+        expect(html).toMatch(/<span class="em-mark" style="background:#fef08a;color:#18181b;">see <a [^>]*class="em-link"/);
+        expect(html).toContain(".em-mark .em-link{color:#18181b!important;border-color:#18181b!important}");
+    });
+
+    it("knows the named characters of Latin-1 wherever it cannot leave them to the reader's app", () => {
+        const { html, text } = render({ html: '<p>M&uuml;nchen &frac12; &Eacute;&eacute; &nbsp;&yuml; &pound; &rarr; &made;</p><img src="/a.png" alt="Stra&szlig;e"><pre>&thorn;&times;</pre>' });
+        expect(text).toContain("München ½ Éé \u00a0ÿ £ → &made;");
+        expect(text).toContain("[Image: Straße]");
+        expect(html).toContain('alt="Straße"');
+        expect(html).toContain("þ×");
+    });
+
+    it("shows placeholders in code as written in the plain-text version too", () => {
+        const { html, text } = render({ html: "<p><code>{{{a}}}</code></p><pre><code>{{{b}}}</code></pre>" });
+        expect(text.replaceAll(UNSUBSCRIBE_URL, "")).not.toContain("{{{");
+        expect(text.replaceAll("\u200b", "")).toContain("{{{a}}}\n\n{{{b}}}");
+        expect(html).not.toContain("\u200b");
     });
 
     it("shows code as written and embedded pages as links", () => {

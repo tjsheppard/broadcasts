@@ -14,20 +14,20 @@ interface Named {
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-/** Resend's own message, unless there is something more useful to say. */
+/** Resend's own message, unless there is something more useful to say. Editors read it too, so it does not name Resend. */
 function describe(status: number, name: string | undefined, message: string | undefined): string {
     if (name === "restricted_api_key") {
-        return "The Resend API key is restricted. Use a key with Full access, or one that can read segments and topics and send broadcasts.";
+        return "This API key is restricted. An administrator needs to use one with full access.";
     }
     if (name === "missing_api_key" || name === "invalid_api_key" || status === 401) {
-        return "Resend rejected the API key. Check it in the Sending tab of Broadcasts.";
+        return "The API key was rejected. An administrator can enter a new one in Broadcasts.";
     }
-    if (status === 429) return "Resend is rate limiting requests. Try again in a moment.";
-    return message ?? `Resend returned HTTP ${status}`;
+    if (status === 429) return "Too many requests at once. Try again in a moment.";
+    return message ?? `The email service returned HTTP ${status}.`;
 }
 
 export function createResendClient(http: HttpLike, apiKey: string, sleep = defaultSleep): ProviderClient {
-    async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    async function request<T>(method: string, path: string, body?: unknown): Promise<T | null> {
         const init: RequestInit = {
             method,
             headers: {
@@ -47,7 +47,7 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
                 response = await http.fetch(`${API}${path}`, init);
             }
         } catch {
-            throw new ProviderError("Could not reach Resend.", method !== "GET");
+            throw new ProviderError("The email service could not be reached.", method !== "GET");
         }
 
         let payload: unknown = null;
@@ -59,10 +59,19 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
 
         if (!response.ok) {
             const { name, message } = (payload ?? {}) as { name?: string; message?: string };
-            throw new ProviderError(describe(response.status, name, message), response.status >= 500 && method !== "GET");
+            throw new ProviderError(describe(response.status, name, message), response.status >= 500 && method !== "GET", response.status === 404);
         }
         return payload as T;
     }
+
+    /** Null when Resend has nothing under that id, for example because someone deleted it. */
+    const ifExists = <T>(result: Promise<T>): Promise<T | null> =>
+        result.catch((error: unknown) => {
+            if (error instanceof ProviderError && error.missing) return null;
+            throw error;
+        });
+
+    const broadcastPath = (id: string) => `/broadcasts/${encodeURIComponent(id)}`;
 
     async function listAll<T extends { id: string }>(path: string, maxPages = 10): Promise<T[]> {
         const items: T[] = [];
@@ -70,10 +79,10 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
         for (let page = 0; page < maxPages; page++) {
             const query = `limit=100${after ? `&after=${encodeURIComponent(after)}` : ""}`;
             const response = await request<ListResponse<T>>("GET", `${path}?${query}`);
-            const batch = response.data ?? [];
+            const batch = response?.data ?? [];
             items.push(...batch);
             const last = batch[batch.length - 1];
-            if (!response.has_more || !last) break;
+            if (!response?.has_more || !last) break;
             after = last.id;
         }
         return items;
@@ -86,7 +95,7 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
 
         listTopics: () => listNamed("/topics"),
 
-        async sendBroadcast(broadcast) {
+        async createBroadcast(broadcast) {
             const response = await request<{ id?: string }>("POST", "/broadcasts", {
                 segment_id: broadcast.segmentId,
                 ...(broadcast.topicId ? { topic_id: broadcast.topicId } : {}),
@@ -96,27 +105,27 @@ export function createResendClient(http: HttpLike, apiKey: string, sleep = defau
                 html: broadcast.html,
                 text: broadcast.text,
                 name: broadcast.name,
-                send: true,
             });
-            if (!response || typeof response.id !== "string" || response.id.length === 0) {
-                throw new ProviderError("Resend did not return a broadcast id", true);
-            }
+            if (!response?.id) throw new ProviderError("The email service did not confirm the broadcast.");
             return { id: response.id };
         },
 
-        async findBroadcast(name): Promise<FoundBroadcast | null> {
-            const broadcasts = await listAll<{ id: string; name?: string; status?: string; sent_at?: string | null }>(
-                "/broadcasts",
-                3,
-            );
-            const match = broadcasts.find((b) => b.name === name);
-            if (!match) return null;
-            const sentAt = new Date(match.sent_at ?? "");
+        async sendBroadcast(id) {
+            await request("POST", `${broadcastPath(id)}/send`, {});
+        },
+
+        async getBroadcast(id): Promise<FoundBroadcast | null> {
+            const broadcast = await ifExists(request<{ status?: string; sent_at?: string | null }>("GET", broadcastPath(id)));
+            if (!broadcast) return null;
+            const sentAt = new Date(broadcast.sent_at ?? "");
             return {
-                id: match.id,
-                isDraft: match.status === "draft",
+                isDraft: broadcast.status === "draft",
                 ...(Number.isNaN(sentAt.getTime()) ? {} : { sentAt: sentAt.toISOString() }),
             };
+        },
+
+        async deleteBroadcast(id) {
+            await ifExists(request("DELETE", broadcastPath(id)));
         },
 
         async sendEmail({ from, to, subject, html, text }) {

@@ -1,5 +1,6 @@
 import { card, embedCard } from "./cards.js";
 import {
+    codeText,
     escapeHtml,
     forEmail,
     imageText,
@@ -68,12 +69,20 @@ const GALLERY_GAP = 16;
 
 /** The width the editor chose, or else the image's own; a chosen height sets the width through the proportions. */
 function imageWidth(block: Block): number | null {
-    const width = positiveNumber(block.width);
-    const height = positiveNumber(block.height);
+    // Seeded images keep their size with the file.
+    const asset = isRecord(block.asset) ? block.asset : {};
+    const width = positiveNumber(block.width) ?? positiveNumber(asset.width);
+    const height = positiveNumber(block.height) ?? positiveNumber(asset.height);
     const displayHeight = positiveNumber(block.displayHeight);
     const fromHeight = displayHeight && width && height ? Math.round((displayHeight * width) / height) : null;
     return positiveNumber(block.displayWidth) ?? fromHeight ?? width;
 }
+
+/** What is said about an image. Seeded images keep their alt text with the file. */
+const imageWords = (item: Block) => ({
+    alt: str(item.alt) || (isRecord(item.asset) ? str(item.asset.alt) : ""),
+    caption: str(item.caption),
+});
 
 /** Left/right images float so text wraps beside them on desktop; .em-float lets mobile stack them. */
 const renderImage: BlockRenderer = (block, c) => {
@@ -82,14 +91,14 @@ const renderImage: BlockRenderer = (block, c) => {
         c.errors.push(MISSING_IMAGE);
         return NOTHING;
     }
-    const alt = str(block.alt) || (isRecord(block.asset) ? str(block.asset.alt) : "");
+    const { alt, caption } = imageWords(block);
     const href = linkUrl(isRecord(block.link) ? block.link.href : block.link, c);
-    const text = imageText(alt, href);
+    const text = imageText(alt, caption, href);
     const requested = imageWidth(block);
     const { alignment } = block;
     const dark = isRecord(block.darkVariant) ? mediaUrl(block.darkVariant, c.siteUrl) : null;
     const darkSrc = dark && forEmail(dark, c);
-    const draw = (width: number) => image({ src, darkSrc, alt, caption: str(block.caption), width, href }, c.theme);
+    const draw = (width: number) => image({ src, darkSrc, alt, caption, width, href }, c.theme);
 
     if (alignment === "left" || alignment === "right") {
         const width = Math.min(requested ?? FLOAT_DEFAULT_WIDTH, FLOAT_MAX_WIDTH);
@@ -124,7 +133,7 @@ const renderImage: BlockRenderer = (block, c) => {
 
 const renderGallery: BlockRenderer = (block, c) => {
     const images = records(block.images).filter((item) => isRecord(item.asset));
-    if (images.length === 1) return renderImage({ ...images[0], alignment: "wide" }, c);
+    if (images.length === 1) return renderImage(images[0], c);
 
     const width = (CONTENT_WIDTH - GALLERY_GAP) / 2;
     const cells: string[] = [];
@@ -135,12 +144,12 @@ const renderGallery: BlockRenderer = (block, c) => {
             c.errors.push(MISSING_IMAGE);
             continue;
         }
-        const alt = str(item.alt) || (isRecord(item.asset) ? str(item.asset.alt) : "");
+        const { alt, caption } = imageWords(item);
         const padding = cells.length % 2 === 0 ? `0 ${GALLERY_GAP / 2}px 16px 0` : `0 0 16px ${GALLERY_GAP / 2}px`;
         cells.push(
-            `<td width="50%" valign="top" style="padding:${padding};">${image({ src, alt, caption: str(item.caption), width }, c.theme)}</td>`,
+            `<td width="50%" valign="top" style="padding:${padding};">${image({ src, alt, caption, width }, c.theme)}</td>`,
         );
-        text.push(imageText(alt));
+        text.push(imageText(alt, caption));
     }
     if (cells.length === 0) return NOTHING;
     if (cells.length % 2 === 1) cells.push('<td width="50%">&nbsp;</td>');
@@ -286,6 +295,8 @@ const renderCover: BlockRenderer = (block, c) => {
     if (c.depth >= MAX_DEPTH) return null;
     const src = str(block.backgroundImage) ? imageUrl(block.backgroundImage, c) : null;
     const content = renderBlocks(block.content, inside(c));
+    if (str(block.backgroundImage) && !src) c.notes.add("The background image of a cover has no public address, so it is left out of the email.");
+    if (str(block.backgroundVideo)) c.notes.add("The background video of a cover cannot play in an email, so it is left out.");
     if (src && content.html) c.notes.add("Text placed over a cover image appears below the image in the email.");
     const align = block.alignment === "left" || block.alignment === "right" ? block.alignment : "center";
     const picture = src
@@ -303,7 +314,7 @@ const renderCode: BlockRenderer = (block, c) => {
     if (typeof block.code !== "string" || !block.code.trim()) return NOTHING;
     const code = block.code.replace(/\r\n?/g, "\n").replace(/\t/g, "    ").trimEnd();
     const filename = str(block.filename);
-    return { html: codeBox(code, filename, c.theme), text: `${filename ? `${filename}:\n` : ""}${code}` };
+    return { html: codeBox(code, filename, c.theme), text: codeText(`${filename ? `${filename}:\n` : ""}${code}`) };
 };
 
 const renderBreak: BlockRenderer = (block, c) => {
@@ -395,12 +406,12 @@ function renderQuote(blocks: Block[], c: RenderContext): Rendered {
 const isListItem = (block: Block | undefined) => block?._type === "block" && Boolean(block.listItem);
 const isQuote = (block: Block | undefined) => block?._type === "block" && !block.listItem && block.style === "blockquote";
 
-/** Blocks that, like text, sit beside a floated image. All others start below it. */
+/** Blocks that, like text, sit beside a floated image. All others start below it, and so do quotes, as the image would cover their line. */
 const WRAPS = new Set(["block", "button", "buttons"]);
 
 // ---------------------------------------------------------------------------
 
-export interface RenderedBlocks extends Rendered {
+interface RenderedBlocks extends Rendered {
     /** The content was cut at the first unsupported block. */
     truncated: boolean;
     hasContent: boolean;
@@ -444,7 +455,7 @@ export function renderBlocks(value: unknown, c: RenderContext): RenderedBlocks {
             }
         }
         if (result.html) {
-            if (floating && !result.floats && !WRAPS.has(String(block._type))) {
+            if (floating && !result.floats && (isQuote(block) || !WRAPS.has(String(block._type)))) {
                 html.push(CLEAR_FLOATS);
                 floating = false;
             }

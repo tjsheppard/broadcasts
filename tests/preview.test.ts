@@ -2,11 +2,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { PluginRuntimeTestHost } from "@emdash-cms/plugin-test";
 import type { PluginContext } from "emdash/plugin";
 import { domainOf, lookUp, registeredDomain } from "../src/lib/bimi";
+import { resolveEntryUrl } from "../src/lib/prepare";
 import { pageCheck, previewPath } from "../src/lib/preview";
 import { isOlder, PAGE_VERSION, pageUpdate, pageVersion } from "../src/lib/preview-page";
 import type { BroadcastRecord, Settings } from "../src/lib/types";
 import { countTestEmail } from "../src/lib/send-limit";
-import { createEnv, endTestEmailWait, json, paragraph, SEGMENT_ID } from "./helpers";
+import { isSitePath } from "../src/lib/settings";
+import { createEnv, drafts, endTestEmailWait, json, paragraph, press as pressPanel, respondBroadcast, SEGMENT_ID } from "./helpers";
 
 let host: PluginRuntimeTestHost;
 afterEach(async () => {
@@ -113,10 +115,10 @@ describe("email preview", () => {
 
 	it("points to Resend once the broadcast is sent, as the entry may have changed", async () => {
 		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
-		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await host.actions.content.publish("posts", id);
-		await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+		await pressPanel(host, id, "send_now");
 		expect((await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.status).toBe("sent");
 		await host.actions.content.update("posts", id, { data: { title: "Changed", content: [paragraph("New text")] } });
 
@@ -129,12 +131,12 @@ describe("email preview", () => {
 		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
-		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		await pressPanel(host, id, "approve");
 		await host.fixtures.plugin.setting("font", "serif");
 
 		const email = await preview({ collection: "posts", entry: id }, await user("editor"));
 		expect(email.title).toBe("Hello");
-		expect(email.note).toContain("as it was approved");
+		expect(email.note).toContain("as it was reviewed");
 		expect(email.html.light).toContain("Body text");
 		expect(email.html.light).not.toContain("Georgia");
 	});
@@ -323,7 +325,7 @@ describe("copies of the logo and icon", () => {
 		await copy({ url: LOGO, files: files(1) }, admin);
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
-		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		await pressPanel(host, id, "approve");
 		const approved = async () => addresses((await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.html ?? "")[0];
 		const address = await approved();
 		expect(address).toBeTruthy();
@@ -348,7 +350,7 @@ describe("copies of the logo and icon", () => {
 		const approved = async () => {
 			const id = await createEntry();
 			await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
-			await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+			await pressPanel(host, id, "approve");
 			const html = (await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.html;
 			expect(html).toBeTruthy();
 			return html ?? "";
@@ -433,10 +435,10 @@ describe("copies of the logo and icon", () => {
 				expect(await tab()).not.toContain(NEEDS_PLUGIN);
 				await host.admin.submit("/overview", "save_picture_home", { picture_home: "plugin" });
 			}
-			await host.http.respond("https://api.resend.com/broadcasts", json({ id: broadcast }));
+			await respondBroadcast(host, broadcast);
 			const id = await createEntry();
 			await host.actions.content.publish("posts", id);
-			await host.admin.actEditorPanel(PANEL, "posts", id, "send_now");
+			await pressPanel(host, id, "send_now");
 			expect((await host.inspect.storage.get<BroadcastRecord>("broadcasts", `posts:${id}`))?.status).toBe("sent");
 		}
 		// What is in use now is shown above.
@@ -471,16 +473,15 @@ describe("copies of the logo and icon", () => {
 	it("says to keep the pictures of an email in the media library, only when it has any", async () => {
 		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } }, resizer: true } });
 		const KEEP = "Keep the pictures of this entry";
-		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
+		await respondBroadcast(host);
 		const plain = await createEntry();
 		expect(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", plain))).not.toContain(KEEP);
 
 		const id = await createEntry({ content: [paragraph("Look"), { _type: "image", _key: "i", asset: { _ref: "a", url: "/_emdash/api/media/file/a.jpg" } }] });
 		expect(JSON.stringify(await host.admin.loadEditorPanel(PANEL, "posts", id))).toContain(KEEP);
 		await host.actions.content.publish("posts", id);
-		expect(JSON.stringify(await host.admin.actEditorPanel(PANEL, "posts", id, "send_now"))).toContain(KEEP);
-		const [sent] = host.http.requests().filter(({ url }) => url === "https://api.resend.com/broadcasts");
-		expect(new TextDecoder().decode(sent.body)).toContain("/_image?href=");
+		expect(JSON.stringify(await pressPanel(host, id, "send_now"))).toContain(KEEP);
+		expect(drafts(host)[0].html).toContain("/_image?href=");
 	});
 
 	it("uses smaller pictures in entries once the page has seen that the site makes them", async () => {
@@ -571,17 +572,17 @@ describe("send to me", () => {
 	it("sends a scheduled broadcast as it was approved, and nothing once it is sent", async () => {
 		host = await createEnv({ settings: { audiences: { posts: { segmentId: SEGMENT_ID } } } });
 		await respond();
-		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
+		await respondBroadcast(host);
 		const id = await createEntry();
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
-		await host.admin.actEditorPanel(PANEL, "posts", id, "approve");
+		await pressPanel(host, id, "approve");
 		await host.fixtures.plugin.setting("font", "serif");
 		await send({ collection: "posts", entry: id }, await user("editor"));
 		expect(emails()[0].html).not.toContain("Georgia");
 
 		const other = await createEntry();
 		await host.actions.content.publish("posts", other);
-		await host.admin.actEditorPanel(PANEL, "posts", other, "send_now");
+		await pressPanel(host, other, "send_now");
 		expect((await send({ collection: "posts", entry: other }, await user("admin"))).data?.problem).toContain("Open it in Resend");
 		expect(emails()).toHaveLength(1);
 	});
@@ -794,7 +795,7 @@ describe("preview page setting", () => {
 
 	it("links to the entry from the panel once its choices are saved, until it is sent", async () => {
 		host = await createEnv({ settings: { previewPath: PATH } });
-		await host.http.respond("https://api.resend.com/broadcasts", json({ id: "bc_1" }));
+		await respondBroadcast(host);
 		const id = await createEntry();
 		const expectLink = (view: unknown) => {
 			const links = previewLinks(view);
@@ -810,11 +811,11 @@ describe("preview page setting", () => {
 		const values = { segment: SEGMENT_ID, topic: "__none__", subject: "", preheader: "" };
 		expectLink(await host.admin.submitEditorPanel(PANEL, "posts", id, "save", values));
 		await host.actions.content.schedule("posts", id, new Date(Date.now() + 3_600_000).toISOString());
-		expectLink(await host.admin.actEditorPanel(PANEL, "posts", id, "approve"));
+		expectLink(await pressPanel(host, id, "approve"));
 		await host.actions.content.unschedule("posts", id);
 		await host.actions.content.publish("posts", id);
 		expectLink(await host.admin.loadEditorPanel(PANEL, "posts", id));
-		expect(previewLinks(await host.admin.actEditorPanel(PANEL, "posts", id, "send_now"))).toEqual([]);
+		expect(previewLinks(await pressPanel(host, id, "send_now"))).toEqual([]);
 	});
 });
 
@@ -883,6 +884,8 @@ describe("version of the preview page", () => {
 		const after = await load();
 		expect(after.some((block) => block.type === "image")).toBe(false);
 		expect(JSON.stringify(after)).not.toContain(TITLE);
+		// The secret works once.
+		expect((await answer(asked.searchParams.get("check")!)).status).toBe(404);
 	});
 
 	it("does not tell editors, who cannot change the site", async () => {
@@ -913,7 +916,7 @@ describe("message about a newer page", () => {
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-		expect(text).toContain("under its new name");
+		expect(text).toContain("The first page for Broadcasts.");
 	});
 
 	it("reads the version a page says, and nothing else", () => {
@@ -926,5 +929,43 @@ describe("message about a newer page", () => {
 		expect(isOlder("0.14.0", "0.9.0")).toBe(false);
 		expect(isOlder("0.14.0", "0.14.0")).toBe(false);
 		expect(isOlder("0.14.9", "1.0.0")).toBe(true);
+	});
+});
+
+describe("addresses", () => {
+	it("only takes a path on this site for a picture, however a browser would read it", () => {
+		for (const path of ["/logo.png", "/_emdash/api/media/file/a.png"]) expect(isSitePath(path), path).toBe(true);
+		for (const other of ["//evil.example/a.png", "/\\evil.example/a.png", "/\t/evil.example/a.png", "/\n/evil.example", "https://evil.example/a.png", "logo.png"]) {
+			expect(isSitePath(other), JSON.stringify(other)).toBe(false);
+		}
+	});
+
+	it("links a translated entry to its own language, as EmDash does once it is published", async () => {
+		const link = (entry: object, collection: object = {}, published: string | null = null) =>
+			resolveEntryUrl(
+				{ site: { locale: "en" }, content: { getPublicUrl: async () => published } } as unknown as PluginContext,
+				{ slug: "posts", routable: true, urlPattern: "/posts/{slug}", ...collection } as unknown as Parameters<typeof resolveEntryUrl>[1],
+				{ id: "1", slug: "x", status: "scheduled", data: {}, ...entry },
+				"https://example.com",
+			);
+		expect(await link({ locale: "en" })).toBe("https://example.com/posts/x");
+		expect(await link({ locale: "fr" })).toBe("https://example.com/fr/posts/x");
+		expect(await link({ locale: "fr" }, { urlPattern: "/{locale}/news/{slug}" })).toBe("https://example.com/fr/news/x");
+		expect(await link({}, { urlPattern: "/{year}/{slug}" })).toBeNull();
+		expect(await link({}, { routable: false })).toBeNull();
+		expect(await link({ status: "published" }, {}, "https://old.example.com/site/fr/posts/x")).toBe("https://example.com/site/fr/posts/x");
+	});
+
+	it("refuses a request that is far too large", async () => {
+		host = await createEnv();
+		const response = await host.actions.routes.request("preview/save", {
+			method: "POST",
+			url: "https://example.com/_emdash/api/plugins/broadcasts/preview/save",
+			headers: { "X-EmDash-Request": "1" },
+			body: { base: "x".repeat(70_000) },
+			user: await user("admin"),
+		});
+		expect(response.status).toBe(413);
+		await response.text();
 	});
 });

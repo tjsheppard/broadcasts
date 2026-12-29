@@ -9,9 +9,9 @@ Without the page, emails still go out, but there are no previews and the look ca
 1. Copy [`email-preview.astro`](./email-preview.astro) into your site's `src/pages/` folder. Leave the file as it is.
 2. If your site uses `@astrojs/sitemap`, leave the page out of it. See [Keep it private](#keep-it-private).
 3. Deploy your site.
-4. In the EmDash admin, open **Broadcasts → Appearance**, check that the path is `/email-preview` and select **Turn on**.
+4. In the EmDash admin, open **Broadcasts → Appearance**, check that the path is `/email-preview` and select **Turn on**. The tab appears once an API key is connected.
 
-**Preview and test** now shows in the **Send as broadcast** panel of every entry, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
+**Preview and test** now shows in the **Send as broadcast** panel of every entry in an enabled collection, and **Open appearance** in the **Appearance** tab. Both open the page in a new tab, and **Back to EmDash** at the top of the page closes it again. If your browser does not allow that, it opens the entry or the settings instead.
 
 To use another address, rename the file and enter that address instead. To turn the page off, clear its address in **Appearance**. Your emails keep the look you saved.
 
@@ -47,7 +47,7 @@ There is one version number, the one of the plugin. EmDash shows it on its plugi
 
 If you changed something in your copy, make that change again in the new one.
 
-These are the updates that had this step:
+These versions changed the page:
 
 | Version | What changed on the page |
 | --- | --- |
@@ -112,18 +112,18 @@ An email does not contain its pictures. It loads them from your site each time i
 | If you remove the plugin or switch it off | Sent emails keep their logo and icon | Sent emails lose them, until the plugin is back with its data |
 | If someone tidies the media library | Deleting that file breaks sent emails | Nothing happens |
 
-- A change is for new emails only. Emails you have sent, and scheduled ones you have approved, keep loading from the place that was chosen then.
+- A change is for new emails only. Emails you have sent, and scheduled ones you have reviewed, keep loading from the place that was chosen then.
 - With the media library, the preview page adds the copies when you save. That uses your own EmDash login, so the plugin needs no extra permission.
 - If you switch to the media library and a copy is not there yet, emails load it from the plugin until you open the preview page once. **Advanced** says when that is so.
 - **Advanced** also says when emails you have sent still need the plugin.
 
-Inboxes load a copy without a login, from `/_emdash/api/media/file` or `/_emdash/api/plugins/broadcasts/picture` on your site. EmDash allows that by itself. If you have put all of `/_emdash` behind Cloudflare Access or something similar, leave out both addresses. The pictures in your entries use the first one too.
+Inboxes load a copy without a login, from `/_emdash/api/media/file` or `/_emdash/api/plugins/<id>/picture` on your site. `<id>` is the part after `/plugins/` in the address of the **Broadcasts** page in your admin. EmDash allows that by itself. If you have put all of `/_emdash` behind Cloudflare Access or something similar, leave out both addresses. The pictures in your entries use the first one too.
 
 ## Pictures in your entries
 
 Emails load these from your media library, so keep them there after sending. Deleting one breaks it in emails you have already sent.
 
-A photo can be many times larger than an email needs. EmDash can make a smaller version of a picture when it is asked for one, but not on every site. When an administrator opens this page, it asks your site for a tiny version of one picture. If that works, your emails load JPG, PNG and WebP pictures at 1,200 pixels wide, twice the width of the email. WebP pictures become PNG, for old versions of Outlook. If it does not work, emails load the originals. **Appearance** in **Broadcasts** says which of the two applies.
+A photo can be many times larger than an email needs. EmDash can make a smaller version of a picture when it is asked for one, but not on every site. When an administrator opens this page, it asks your site for a tiny version of one picture. If that works, your emails load JPG, PNG and WebP pictures at 1,200 pixels wide, twice the width of the email. WebP pictures become PNG, for old versions of Outlook. If it does not work, emails load the originals.
 
 - GIF, SVG and AVIF pictures, and pictures from other sites, are not changed.
 - On Cloudflare, EmDash uses Cloudflare Images. It takes files up to 20 MB, and the free plan makes 5,000 different versions a month. Beyond that, EmDash sends the original.

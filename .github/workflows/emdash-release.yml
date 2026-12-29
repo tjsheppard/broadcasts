@@ -55,7 +55,7 @@ jobs:
           EMDASH_RELEASE_SELECTOR: ${{ inputs.package || github.ref_name }}
         run: |
           set -euo pipefail
-          pnpm dlx @emdash-cms/plugin-cli@0.13.9 release prepare "${EMDASH_RELEASE_SELECTOR}" --dir . --out-dir .emdash-release
+          pnpm exec emdash-plugin release prepare "${EMDASH_RELEASE_SELECTOR}" --dir . --out-dir .emdash-release
 
       - name: "Create build provenance"
         id: attest
@@ -64,7 +64,7 @@ jobs:
           subject-path: ${{ steps.prepare.outputs.bundle-file }}
 
       - name: "Publish plugin"
-        uses: emdash-cms/emdash/apps/release-action@main # zizmor: ignore[unpinned-uses] -- configured by --action-ref
+        uses: emdash-cms/emdash/apps/release-action@85c68031d371fbea8a5404af4a39924f5fa6e81e # main, 5 December 2026
         with:
           service-url: https://releases.emdashcms.com
           publisher-did: ${{ steps.prepare.outputs.publisher-did }}

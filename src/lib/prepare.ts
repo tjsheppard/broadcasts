@@ -3,12 +3,11 @@ import type { PluginContext } from "emdash/plugin";
 import { contentHash, readEntry, resolveFieldMap, type EntryFields } from "./fields.js";
 import { emailPictures } from "./pictures.js";
 import { firstSentence, renderEmail, safeUrl, type RenderResult } from "./render.js";
-import { effectiveSiteUrl, getSelection, hasWebPage, showsTitle } from "./settings.js";
+import { effectiveSiteUrl, getSelection, hasWebPage, senderFor, showsTitle } from "./settings.js";
 import type {
     Audience,
     AudienceLists,
     EntryLike,
-    FieldMap,
     Selection,
     Settings,
 } from "./types.js";
@@ -22,10 +21,8 @@ export interface ResolvedAudience {
 
 export interface Prepared {
     collection: CollectionSchemaInfo;
-    fieldMap: FieldMap;
     fields: EntryFields;
     hash: string;
-    entryUrl: string | null;
     selection: Selection;
     subject: string;
     preheader: string;
@@ -33,6 +30,7 @@ export interface Prepared {
     defaultSubject: string;
     defaultPreheader: string;
     audience: ResolvedAudience | null;
+    sender: { from: string; replyTo: string };
     render: RenderResult;
 }
 
@@ -43,28 +41,25 @@ export async function resolveEntryUrl(
     siteUrl: string,
 ): Promise<string | null> {
     if (!siteUrl) return null;
-    if (collection.routable && entry.slug) {
-        // EmDash uses this pattern when the collection has none.
-        const path = (collection.urlPattern || `/${encodeURIComponent(collection.slug)}/{slug}`)
-            .replace(/\{slug\}/g, encodeURIComponent(entry.slug))
-            .replace(/\{id\}/g, encodeURIComponent(entry.id))
-            .replace(/\{locale\}/g, encodeURIComponent(entry.locale ?? ""));
-        // Patterns with other tokens (dates) are left to EmDash, which only resolves published entries.
-        if (!path.includes("{")) return safeUrl(path, siteUrl);
-    }
-    const contentApi = ctx.content;
-    if (entry.status === "published" && contentApi?.getPublicUrl) {
-        const url = await contentApi.getPublicUrl(collection.slug, entry.id);
+    // EmDash knows how the site is set up, but only gives the address of what is published.
+    if (entry.status === "published") {
+        const url = await ctx.content?.getPublicUrl?.(collection.slug, entry.id);
         if (url) {
-            try {
-                const parsed = new URL(url, siteUrl);
-                return safeUrl(`${parsed.pathname}${parsed.search}`, siteUrl);
-            } catch {
-                return null;
-            }
+            const { pathname, search } = new URL(url, siteUrl);
+            return safeUrl(`${pathname}${search}`, siteUrl);
         }
     }
-    return null;
+    if (!collection.routable || !entry.slug) return null;
+    // EmDash uses this pattern when the collection has none.
+    const pattern = collection.urlPattern || `/${encodeURIComponent(collection.slug)}/{slug}`;
+    // Astro puts every language but the default one under its own name.
+    const language = entry.locale && entry.locale !== ctx.site.locale && !pattern.includes("{locale}") ? `/${encodeURIComponent(entry.locale)}` : "";
+    const path = `${language}${pattern}`
+        .replace(/\{slug\}/g, encodeURIComponent(entry.slug))
+        .replace(/\{id\}/g, encodeURIComponent(entry.id))
+        .replace(/\{locale\}/g, encodeURIComponent(entry.locale ?? ""));
+    // Other parts, such as the date, are only known once the entry is published.
+    return path.includes("{") ? null : safeUrl(path, siteUrl);
 }
 
 export function resolveAudience(
@@ -123,7 +118,7 @@ export async function prepare(
         baseColor: settings.baseColor,
         footerText: settings.footerText,
         collectionFooterText: settings.footerTexts[collection.slug],
-        showReadOnline: webPage,
+        hasWebPage: webPage,
         unsubscribeUrl: settings.provider.unsubscribeUrl,
         showTitle: showsTitle(settings, collection),
         resizeImages: settings.resizer === true,
@@ -131,16 +126,15 @@ export async function prepare(
 
     return {
         collection,
-        fieldMap,
         fields,
         hash,
-        entryUrl,
         selection,
         subject,
         preheader,
         defaultSubject,
         defaultPreheader,
         audience: resolveAudience(settings.audiences[collection.slug], selection, lists),
+        sender: senderFor(settings, collection.slug),
         render,
     };
 }

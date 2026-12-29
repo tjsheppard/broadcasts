@@ -2,7 +2,7 @@ import type { Block, BlockResponse } from "@emdash-cms/blocks";
 import type { StorageCollection } from "emdash";
 import type { PluginContext, SandboxedRouteContext } from "emdash/plugin";
 import { content, frugal, schema } from "./ctx.js";
-import { FIELD_ROLES, toEntry, OPTIONAL_ROLES, ROLE_LABELS } from "./fields.js";
+import { FIELD_ROLES, loadEntry, OPTIONAL_ROLES, ROLE_LABELS, toEntry } from "./fields.js";
 import { fail, ok, readInput, str, type Toast } from "./forms.js";
 import { overviewBlocks } from "./overview.js";
 import { checkDomain, senderDomains } from "./bimi.js";
@@ -12,7 +12,7 @@ import { previewLink, previewPath, pageCheck } from "./preview.js";
 import { describeError } from "./providers/provider.js";
 import { clientFor, deleteSelection, dismiss, loadAudience, loadSettings, resetChoices, resetSettings } from "./settings.js";
 import { connectBlocks, DELIVERY_ACTION, MAPPING_ACTION, PICTURE_HOME_ACTION, settingsTabs } from "./settings-tabs.js";
-import { getCollectionInfo, getRecord, revokeApproval, sendRecord } from "./state.js";
+import { getCollectionInfo, getRecord, reconcileStale, revokeApproval, sendRecord } from "./state.js";
 import type { AudienceLists, BroadcastRecord, FieldMap } from "./types.js";
 import { banner, countValues, isAdmin as isAdminUser, NONE_VALUE } from "./ui.js";
 
@@ -104,7 +104,7 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
         { type: "header", text: "Broadcasts" },
         {
             type: "context",
-            text: `Emails an entry to your ${provider} subscribers when it is published. This is an unofficial plugin, not made by or affiliated with ${provider}.`,
+            text: `Emails an entry to your ${provider} subscribers when it is published, once an editor has approved it. This is an unofficial plugin, not made by or affiliated with ${provider}.`,
         },
     ];
     const client = clientFor(ctx, settings);
@@ -151,6 +151,12 @@ async function broadcastsPage(ctx: PluginContext, options: PageOptions): Promise
 
 const EMAIL_RE = /^[^<>@\s]+@[^<>@\s]+$|^[^<>]+<[^<>@\s]+@[^<>@\s]+>$/;
 
+/** Either can be empty. */
+function senderProblem(from: string, replyTo: string): string | null {
+    if (from && !EMAIL_RE.test(from)) return "The From address must be an email, or Name <email>.";
+    return replyTo && !EMAIL_RE.test(replyTo) ? "The reply-to address must be an email, or Name <email>." : null;
+}
+
 /** Checks the key with the provider before keeping it, so a mistyped one never replaces a working one. */
 async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     const current = await loadSettings(ctx);
@@ -163,7 +169,12 @@ async function saveKey(ctx: PluginContext, values: Record<string, unknown>): Pro
     } catch (error) {
         return fail(describeError(error));
     }
-    await ctx.settings.set("apiKey", apiKey);
+    try {
+        await ctx.settings.set("apiKey", apiKey);
+    } catch (error) {
+        ctx.log.error("Could not save the API key", { message: describeError(error) });
+        return fail("The API key could not be saved. Check that EMDASH_ENCRYPTION_KEY is set for your site.");
+    }
     return ok(current.apiKey ? "API key saved." : `Connected to ${current.provider.name}.`);
 }
 
@@ -187,8 +198,8 @@ const footerTooLong = (value: unknown) => typeof value === "string" && value.tri
 async function saveSender(ctx: PluginContext, values: Record<string, unknown>): Promise<Toast> {
     const from = str(values.from_address);
     const replyTo = str(values.reply_to);
-    if (from && !EMAIL_RE.test(from)) return fail("The From address must be an email, or Name <email>.");
-    if (replyTo && !EMAIL_RE.test(replyTo)) return fail("The reply-to address must be an email, or Name <email>.");
+    const problem = senderProblem(from, replyTo);
+    if (problem) return fail(problem);
     if (footerTooLong(values.footer_text)) return fail(TOO_LONG);
     await ctx.settings.set("fromAddress", from);
     await ctx.settings.set("replyTo", replyTo);
@@ -203,8 +214,8 @@ async function saveDelivery(ctx: PluginContext, slug: string, values: Record<str
     if (!collection) return fail("That collection no longer exists.");
     const fromAddress = str(values.collection_from);
     const replyTo = str(values.collection_reply_to);
-    if (fromAddress && !EMAIL_RE.test(fromAddress)) return fail("The From address must be an email, or Name <email>.");
-    if (replyTo && !EMAIL_RE.test(replyTo)) return fail("The reply-to address must be an email, or Name <email>.");
+    const problem = senderProblem(fromAddress, replyTo);
+    if (problem) return fail(problem);
 
     const settings = await loadSettings(ctx);
     let audience = settings.audiences[slug];
@@ -320,10 +331,12 @@ async function retry(ctx: PluginContext, value: string): Promise<Toast> {
     const settings = await loadSettings(ctx);
     if (!settings.enabledCollections.includes(collectionSlug)) return fail("Broadcasts are not enabled for that collection.");
     const collection = await getCollectionInfo(ctx, collectionSlug);
-    const entry = toEntry(await content(ctx).get(collectionSlug, entryId));
+    const entry = await loadEntry(ctx, collectionSlug, entryId);
     if (!collection || !entry) return fail("The entry no longer exists.");
     if (entry.status !== "published") return fail("The entry is not published.");
 
+    const record = await getRecord(ctx, collectionSlug, entryId);
+    if (record && (await reconcileStale(ctx, settings, record)).status === "sent") return ok("This broadcast had already been sent.");
     const result = await sendRecord(ctx, settings, collection, entry, { retry: true });
     return result.ok ? ok("Broadcast sent.") : fail(result.message);
 }
@@ -334,11 +347,12 @@ async function clear(ctx: PluginContext, value: string): Promise<Toast> {
     if (!ref) return fail("Unknown entry.");
     const { collectionSlug, entryId } = ref;
 
-    const record = await getRecord(ctx, collectionSlug, entryId);
+    let record = await getRecord(ctx, collectionSlug, entryId);
+    if (record?.status === "sending") record = await reconcileStale(ctx, await loadSettings(ctx), record);
     if (record?.status === "approved" || record?.status === "sending" || record?.status === "sent") {
         return fail("This broadcast has been scheduled or sent since, so it was not cleared.");
     }
-    // Keeps the name of an attempt that may have reached the provider, so a later broadcast still checks for it.
+    // Keeps the id of an attempt that may have gone out, so a later broadcast still checks it.
     if (record && !(await revokeApproval(ctx, collectionSlug, entryId))) {
         return fail("This broadcast changed while it was being cleared. Try again.");
     }

@@ -1,13 +1,15 @@
 import type { CollectionSchemaInfo } from "emdash";
+import type { PluginContext } from "emdash/plugin";
+import { content } from "./ctx.js";
 import { isRecord, mediaUrl, str } from "./email/html.js";
 import type { EntryLike, FieldMap, FieldRole } from "./types.js";
 
 export const FIELD_ROLES: FieldRole[] = ["title", "excerpt", "image", "body"];
 
-/** Shown in the Collections tab: title feeds the subject, excerpt the inbox preview text, image the top of the email. */
 /** The parts of an email that a collection can do without. Each of the others needs a field. */
 export const OPTIONAL_ROLES: ReadonlySet<FieldRole> = new Set(["image"]);
 
+/** As the Collections tab calls them. */
 export const ROLE_LABELS: Record<FieldRole, string> = {
     title: "Subject",
     excerpt: "Preview text",
@@ -35,7 +37,7 @@ export function typesForRole(role: FieldRole): Set<string> {
 }
 
 /** Best-guess mapping from the collection's schema. Administrators can override it in the Collections tab. */
-export function detectFieldMap(collection: CollectionSchemaInfo): FieldMap {
+function detectFieldMap(collection: CollectionSchemaInfo): FieldMap {
     const fields = collection.fields;
     const titleField =
         collection.titleField && fields.some((f) => f.slug === collection.titleField)
@@ -76,15 +78,11 @@ export interface EntryFields {
     body: unknown;
 }
 
-function text(value: unknown): string {
-    return typeof value === "string" ? value.trim() : "";
-}
-
 export function readEntry(entry: EntryLike, map: FieldMap): EntryFields {
     const get = (role: FieldRole) => (map[role] ? entry.data[map[role] as string] : undefined);
     return {
-        title: text(get("title")),
-        excerpt: text(get("excerpt")),
+        title: str(get("title")),
+        excerpt: str(get("excerpt")),
         image: get("image") ?? null,
         body: get("body") ?? null,
     };
@@ -106,9 +104,13 @@ function stable(value: unknown): string {
 export async function contentHash(entry: EntryLike, map: FieldMap): Promise<string> {
     const fields = readEntry(entry, map);
     const { image, ...words } = fields;
-    // Only which picture it is, as EmDash can fill in more about the same one later. An entry without one hashes as before.
+    // Only which picture it is, as EmDash can fill in more about the same one later.
     const url = mediaUrl(image, "https://site.invalid");
     const source = stable({ slug: entry.slug, ...words, ...(url ? { image: { url, alt: isRecord(image) ? str(image.alt) : "" } } : {}) });
+    return sha256(source);
+}
+
+export async function sha256(source: string): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source));
     return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -131,4 +133,23 @@ export function toEntry(content: unknown): EntryLike | null {
         scheduledAt: typeof scheduled === "string" ? scheduled : null,
         data,
     };
+}
+
+/**
+ * An entry as it is published, or as it will be. In a collection with revisions, EmDash keeps what was saved since the entry
+ * was made or published in a draft of its own, and the entry itself still has the older version.
+ */
+export async function loadEntry(ctx: PluginContext, collection: string, id: string): Promise<EntryLike | null> {
+    const item = await content(ctx).get(collection, id);
+    const entry = toEntry(item);
+    if (!entry || !item?.draftRevisionId || entry.status === "published") return entry;
+    const draft = await content(ctx).getRevision?.(collection, entry.id, item.draftRevisionId);
+    // Gone when the entry was published or saved in the meantime. The email is checked again before it is sent.
+    return draft ? withDraft(entry, draft.data) : entry;
+}
+
+/** EmDash keeps its own values in a draft, such as the new slug, under names that start with an underscore. */
+function withDraft(entry: EntryLike, draft: Record<string, unknown>): EntryLike {
+    const fields = Object.entries(draft).filter(([key]) => !key.startsWith("_"));
+    return { ...entry, slug: str(draft._slug) || entry.slug, data: { ...entry.data, ...Object.fromEntries(fields) } };
 }

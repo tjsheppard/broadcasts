@@ -10,7 +10,7 @@ async function sha256(text: string): Promise<string> {
 }
 
 /** The page of PAGE_VERSION. Site owners only hear about a change to the page when that version goes up. */
-const PAGE_HASH = "3c057bb4302f03636ad0eccf0e1a831b0e4e6dad6c15af45791cf9f7aad686aa";
+const PAGE_HASH = "e562afaabe4c08339543f0e796798a5ca3cae03f2f967d4930112bf71c176ec4";
 
 it("names the plugin version that last changed the preview page", async () => {
     expect(page).toContain(`const PAGE_VERSION = "${PAGE_VERSION}";`);

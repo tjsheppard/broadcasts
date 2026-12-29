@@ -6,12 +6,26 @@ This is a sandboxed plugin for [EmDash CMS](https://emdashcms.com). It emails an
 [Resend](https://resend.com) segment when the entry publishes, but only after an editor has
 reviewed and approved the exact email.
 
-## Setup
+## Install
 
 Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per request to send a broadcast.
 
-1. Create a Resend API key (Full access, or one that can read segments and topics and send
-   broadcasts). A sending-only key will be rejected with a clear message.
+1. Your site has to be able to run sandboxed plugins. See EmDash's guide to the
+   [plugin sandbox](https://docs.emdashcms.com/deployment/plugin-sandbox/). On Cloudflare, that needs the Workers Paid plan.
+2. Set `EMDASH_ENCRYPTION_KEY` for your site, if it has none yet. EmDash encrypts your Resend API key with it, and cannot save
+   the key without it. `npx emdash secrets generate` makes one, and EmDash's guide to
+   [secrets](https://docs.emdashcms.com/deployment/secrets/) says where it goes.
+3. In the EmDash admin, open **Registry**, search for **Broadcasts** and select **Install**. EmDash shows what the plugin may
+   do before you agree:
+   - read your entries, and the changes to them that are not published yet, to make the email from the version that goes live
+   - read which collections and fields you have
+   - reach `api.resend.com` to send, and `cloudflare-dns.com` to look up your domain for the [sender logo](#sender-logo-bimi)
+
+Updates are under **Plugins → Check for updates**.
+
+## Setup
+
+1. Create a segment in Resend, and an API key with **Full access**. A key with Sending access is rejected.
 2. Open **Broadcasts** in the admin and connect with the key. It is checked with Resend before it is saved,
    and the tabs appear once it works. Only administrators see the settings tabs. Each section has its own save
    button, and switching tabs drops anything you have not saved.
@@ -22,14 +36,14 @@ Needs EmDash 1.5.0 or later. Earlier versions allow a plugin too few calls per r
      sets which fields fill the Subject, Preview text (the grey
      snippet shown after the subject in an inbox), Featured image and Body. Fields are detected automatically and can be
      changed. The subject, preview text and body each need a field, and the featured image is optional. The featured image is the picture at the top of the email, under your logo. It comes from an image field
-     such as `featured_image`, and an entry without one goes out as before. **Show title and subtitle at the top** puts
+     such as `featured_image`, and an entry without one goes out without one. **Show title and subtitle at the top** puts
      the entry's title and preview text field above the body, and is on unless you turn it off. **Entries have a web
      page** adds a link to the entry at the top and the end of its email. Turn it off for a collection whose entries
      only go out as email. A collection that is not **Routable** in EmDash never links to its entries, so it has no such
      switch. Each collection can also have footer text of its own, which goes above the text for every email.
    - **Appearance**: shows how your emails look now, with your logo, icon, colours, font and corners, and opens the [page of your own site](#appearance-and-email-preview)
      where you change it. Until your site has that page, the tab explains how to add it.
-   - **Advanced**: [clears the broadcasts or resets the settings](#starting-again).
+   - **Advanced**: sets where emails load your logo and icon from, and [clears the broadcasts or resets the settings](#starting-again).
 
    Links, images and the footer's site name use the site name and URL from EmDash's general settings. Emails
    include dark-mode styles and an Outlook-safe button.
@@ -60,7 +74,7 @@ and dark mode. A button sends what is on the page to the address of your own EmD
 placeholder pictures load from placehold.co.
 
 Most plugin updates are done once you install them in EmDash. Some have one step left, which is to replace this page with a
-new copy. Administrators then see **One step left** in **Broadcasts** and on the page, with a prompt and steps to
+new copy. Administrators then see a message such as **Version 1.1.0: one step left** in **Broadcasts** and on the page, with a prompt and steps to
 finish it. Everything keeps working until then. Only updates that end in .0, such as 1.1.0, can have that step.
 
 The page is kept out of search engines, and the guide shows how to put it behind Cloudflare Access as well. **Back to
@@ -81,7 +95,7 @@ entry has a saved choice, and on **Edit** otherwise.
 - **Review** shows the subject, preview text and audience as they will go out, and anything to know about the
   email.
   - **Preview and test** opens the last saved version on the site's [preview page](#appearance-and-email-preview), where
-    a button sends it to your own address. For a scheduled broadcast, it shows the email as it was approved. A sent one
+    a button sends it to your own address. For a scheduled broadcast, it shows the email as it was reviewed. A sent one
     links to Resend instead. In a test, the unsubscribe link is replaced with a note, because Resend only creates those
     links for broadcasts.
   - **Send test** is only there on a site without the preview page, and sends the email to one address.
@@ -96,17 +110,20 @@ entry has a saved choice, and on **Edit** otherwise.
 
 ### Safety rules
 
-| Situation                                           | Result                                                                                                                   |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Entry published without an approval                 | Nothing is sent.                                                                                                         |
-| Entry edited after approval                         | Approval `lapsed`; nothing is sent until re-approved.                                                                    |
-| Unschedule, unpublish, delete                       | Approval becomes `inactive` (deleted entries lose their approval). Re-scheduling an unchanged entry revives it.          |
-| Entry published while its collection is turned off  | The broadcast is `failed`; nothing is sent. **Retry** works once the collection is on again.                             |
-| Publish fires twice, or the button is clicked twice | One broadcast: the approval is claimed with compare-and-set first.                                                       |
-| Resend returns an error                             | The broadcast is `failed`; nothing retries automatically. A manual **Retry** is offered.                                 |
-| Retry, or sending again after a failure             | Resend is checked for the earlier attempt first. If it went out it is marked as sent; if it is a draft, nothing is sent. |
-| Ambiguous failure (5xx or network)                  | The plugin looks the broadcast up by its unique name before declaring failure, and **Retry** looks again.                |
-| Sent                                                | The stored snapshot is what was sent, never the live fields. An entry is never sent twice.                               |
+| Situation | Result |
+| --- | --- |
+| Entry published without a scheduled broadcast | Nothing is sent. |
+| Entry edited after its broadcast was scheduled | The broadcast is `lapsed`. Nothing is sent until someone reviews and schedules it again. |
+| Entry, choices or sender changed while a review is open | The button refuses, and shows the new version to review. |
+| Entry unscheduled or unpublished | The broadcast is `inactive`, and publishing the entry later sends nothing. Scheduling the unchanged entry again brings it back. |
+| Entry moved to the trash or deleted | The broadcast is cancelled. |
+| Entry published while its collection is turned off | The broadcast is `failed`, and nothing is sent. **Retry** works once the collection is on again. |
+| Publish fires twice, or the button is clicked twice | One broadcast. The first to claim it sends it. |
+| Resend returns an error | The broadcast is `failed`. Nothing retries by itself, and there is a **Retry** button. |
+| Retry | The broadcast is made as a draft in Resend first, and its id is kept before it is sent. **Retry** checks that same broadcast. If it went out it is marked as sent, and otherwise that one is sent. |
+| Sending an edited broadcast after a failure | The draft of the first attempt is deleted first. If that one did go out, nothing is sent. |
+| Sending is interrupted | After five minutes it shows under **Needs attention**, where **Retry** checks it first. |
+| Sent | What was reviewed is what was sent, from the sender it was reviewed with. An entry is not sent twice, unless an administrator presses **Unlink** in the Sent list or clears the broadcasts. |
 
 Every broadcast contains Resend's `{{{RESEND_UNSUBSCRIBE_URL}}}` placeholder, so the unsubscribe link
 is generated per recipient.
@@ -116,10 +133,12 @@ is generated per recipient.
 The **Advanced** tab of **Broadcasts** also has two separate options for administrators. Neither one changes your
 entries or anything in Resend.
 
-- **Clear broadcasts** removes every sent, scheduled and failed broadcast, and the choices saved on each entry. Your
-  settings stay. Because the sent history is forgotten, entries that were already emailed could be sent again.
-- **Reset settings** removes the API key and puts the sender, audience, collections and appearance back to how they were
-  when you installed the plugin. Your broadcasts stay, but scheduled ones cannot send until you set the plugin up again.
+- **Clear broadcasts** deletes every sent, scheduled and failed broadcast from the plugin, and the segment, topic, subject and
+  preview text saved on each entry. Your settings stay. Because the sent history is forgotten, entries that were already
+  emailed could be sent again.
+- **Reset settings** removes the API key, sender, footer texts, collection settings, appearance, the address of the preview
+  page and where emails load your logo from. The broadcasts and the choices saved on entries stay, but scheduled ones cannot
+  send until you set the plugin up again.
 
 To remove everything, clear the broadcasts first, because the tabs are hidden until an API key is connected again.
 
@@ -159,14 +178,14 @@ Two inboxes have their own way too. Apple Mail can show a logo you
 - The email supports every block in EmDash's editor, the blocks that WordPress imports create, and those of
   EmDash's own Embeds plugin. Left- and right-aligned images wrap the text beside them on desktop and stack on mobile.
 - An image's dark version replaces it in email apps that support dark-mode styles. Others show the light one.
-- Some blocks are simplified, and the panel says so before approval: videos and embeds become links,
-  columns are stacked, and cover text sits below its image.
+- Some blocks are simplified, and the panel says so before you send: videos and embeds become links,
+  columns are stacked, cover text sits below its image, and a cover's background video is left out.
 - HTML blocks keep their text, links, lists, tables and images, but take on the email's own styles. An isolated
   HTML block runs its own styles and scripts, which no email app allows, so it becomes a link to the entry.
 - Custom blocks from other plugins end the email with the **Continue reading on the web** button, or are left
   out when the entry has no web page.
 - Classic Outlook for Windows, which draws email with Word, gets its own simpler markup: the same content
-  and layout with square corners, Arial, and no dark-mode colours of our own.
+  and layout with square corners, Arial or Georgia, and no dark-mode colours of our own.
 - Pictures in entries load from your media library each time an email is opened, so keep them there after sending. On sites where
   EmDash can resize pictures, emails load JPG, PNG and WebP at 1,200 pixels wide instead of the original.
 - Classic Outlook may leave WebP, AVIF and SVG images blank. The panel warns when an entry uses them. A resized WebP is
@@ -174,7 +193,7 @@ Two inboxes have their own way too. Apple Mail can show a logo you
 - Each person can send one test email a minute, and 20 in 24 hours. The button on the preview page and
   **Send test** share that limit. Broadcasts do not count.
 - The button on the preview page counts down until the next test can go, and shows the date and time of the last one.
-- Resend's API is limited to 2 requests/second; segments and topics are cached for 10 minutes.
+- Segments and topics are cached for 10 minutes, to stay within Resend's rate limit.
 - The preview shows the email as a modern app would. Email apps differ, so send a test before a broadcast goes out.
 - Only users with publish rights can use the panel; only admins can change settings.
 
@@ -213,7 +232,8 @@ breaking changes, minor for new features and patch for fixes.
 
 People only see this version. A change to the [preview page](examples/email-preview.astro) gives an update one step left, so
 it always goes in a version that ends in .0. When you change it, set `PAGE_VERSION` to the version
-you will release it in, in the page and in `src/lib/preview-page.ts`, and add a row to the guide. Leave it alone otherwise, as
+you will release it in, in the page and in `src/lib/preview-page.ts`, add a row to the guide, and update
+`PAGE_HASH` in `tests/preview-page.test.ts`. Leave it alone otherwise, as
 site owners are asked to replace their copy when it goes up.
 
 Always bump the plugin version when `capabilities`, `allowedHosts` or `storage` change in the manifest, because people who

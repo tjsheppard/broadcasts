@@ -24,10 +24,14 @@ export interface ProviderClient {
     listSegments(): Promise<AudienceItem[]>;
     /** Subjects that people can unsubscribe from separately. Empty when the provider has nothing like it. */
     listTopics(): Promise<AudienceItem[]>;
-    /** Sends to everyone in the segment, also when that takes the provider more than one request. */
-    sendBroadcast(broadcast: OutgoingBroadcast): Promise<{ id: string }>;
-    /** Looks for a broadcast of an earlier attempt by its unique name, so that nothing is sent twice. */
-    findBroadcast(name: string): Promise<FoundBroadcast | null>;
+    /** Keeps the broadcast as a draft. Nothing is sent. */
+    createBroadcast(broadcast: OutgoingBroadcast): Promise<{ id: string }>;
+    /** Sends a draft to everyone in its segment. The same one must never go out twice. */
+    sendBroadcast(id: string): Promise<void>;
+    /** What became of a broadcast, or null when it no longer exists. */
+    getBroadcast(id: string): Promise<FoundBroadcast | null>;
+    /** Deletes a draft. */
+    deleteBroadcast(id: string): Promise<void>;
     /** Sends a test to one person. */
     sendEmail(email: OutgoingEmail): Promise<void>;
 }
@@ -56,26 +60,31 @@ export interface OutgoingBroadcast extends Email {
     segmentId: string;
     topicId?: string;
     replyTo?: string;
-    /** Unique for each attempt. `findBroadcast` looks for it. */
+    /** What the provider lists it as. Subscribers do not see it. */
     name: string;
 }
 
 export interface FoundBroadcast {
-    id: string;
-    /** Created but never sent, so it waits at the provider until someone sends or deletes it. */
+    /** Created but never sent. */
     isDraft: boolean;
     sentAt?: string;
 }
 
-/** The message is shown to people as it is, so it must say what to do and never include the API key. */
+/**
+ * The message is shown to people as it is, so it must say what to do and never include the API key or
+ * the name of the provider, as editors read it too.
+ */
 export class ProviderError extends Error {
     /** True when the request may have arrived and worked, so the email may have gone out. */
     readonly uncertain: boolean;
+    /** True when what the request was about does not exist. */
+    readonly missing: boolean;
 
-    constructor(message: string, uncertain = false) {
+    constructor(message: string, uncertain = false, missing = false) {
         super(message);
         this.name = "ProviderError";
         this.uncertain = uncertain;
+        this.missing = missing;
     }
 }
 

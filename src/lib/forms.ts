@@ -5,7 +5,7 @@ import { testCopy, type RenderResult } from "./render.js";
 import { countTestEmail, noteTestSent } from "./send-limit.js";
 import { clientFor, senderFor } from "./settings.js";
 import type { Settings } from "./types.js";
-import { NO_FROM_ADDRESS, noApiKey } from "./ui.js";
+import { NO_API_KEY, NO_FROM_ADDRESS } from "./ui.js";
 
 export type Toast = NonNullable<BlockResponse["toast"]>;
 
@@ -13,10 +13,9 @@ export const ok = (message: string): Toast => ({ message, type: "success" });
 export const fail = (message: string): Toast => ({ message, type: "error" });
 
 /** What EmDash sends when someone opens a page or panel, presses a button or saves a form. */
-export interface FormInput {
+interface FormInput {
     type?: string;
     action_id?: string;
-    block_id?: string;
     value?: unknown;
     values?: Record<string, unknown>;
 }
@@ -45,7 +44,7 @@ export async function sendTestEmail(ctx: PluginContext, settings: Settings, emai
     const client = clientFor(ctx, settings);
     const { user } = email;
     if (!user) return fail("Sign in to send an email.");
-    if (!client) return fail(noApiKey(settings));
+    if (!client) return fail(NO_API_KEY);
     const { from } = senderFor(settings, email.collection);
     if (!from) return fail(NO_FROM_ADDRESS);
     const to = str(email.to, 254) || user.email;

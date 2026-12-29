@@ -117,7 +117,7 @@ export function contrast(a: string, b: string): number {
     return (light + 0.05) / (dark + 0.05);
 }
 
-/** Unknown names (for example a value from an older version) fall back to the defaults. */
+/** Unknown names fall back to the defaults. */
 export function resolveTheme(base?: string, accent?: string, font?: string, radius?: string): Theme {
     const s = BASES[isBaseColor(base) ? base : DEFAULT_BASE].scale;
     const a = ACCENTS[isAccentColor(accent) ? accent : DEFAULT_ACCENT];

@@ -162,7 +162,7 @@ const views = [
 				<button type="button" id="leave-go" class="secondary">Leave without saving</button>
 			</div>
 		</dialog>
-		<dialog id="picker" aria-labelledby="picker-title" closedby="any">
+		<dialog id="picker" aria-labelledby="picker-title" aria-describedby="picker-hint" closedby="any">
 			<div id="picker-bar">
 				<h2 id="picker-title"></h2>
 				<button type="button" id="picker-close" class="plain">Close</button>
@@ -399,10 +399,16 @@ const views = [
 
 			/** Makes the small copies of a picture and gives them to the plugin. Answers what is wrong, if anything. */
 			async function copyPicture(url: string): Promise<string | undefined> {
+				let files: Record<string, string>;
 				try {
 					const image = Object.assign(new Image(), { src: url });
 					await image.decode();
-					const files = Object.fromEntries(COPIES.map(([width, height]) => [height, shrink(image, width, height)]));
+					files = Object.fromEntries(COPIES.map(([width, height]) => [height, shrink(image, width, height)]));
+				} catch (error) {
+					console.error(error);
+					return "This picture could not be read. Choose another one.";
+				}
+				try {
 					const answer = await call<{ problem?: string }>("preview/picture", {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
@@ -411,7 +417,7 @@ const views = [
 					return typeof answer === "string" ? answer : answer.problem;
 				} catch (error) {
 					console.error(error);
-					return "This picture could not be read. Choose another one.";
+					return "The picture could not be saved. Try again.";
 				}
 			}
 
@@ -423,9 +429,11 @@ const views = [
 				copying = picture.name;
 				stored = false;
 				drawPictures(preview?.images ?? []);
+				drawSave();
 				const problem = await copyPicture(url);
 				copying = "";
 				drawPictures(preview?.images ?? []);
+				drawSave();
 				if (problem) toast("save-button", "Not changed.", problem, "problem");
 				else pick(picture.name, url);
 			}
@@ -591,12 +599,13 @@ const views = [
 					}
 					const busy = copying === picture.name;
 					const change = textButton(busy ? "Resizing…" : picture.value ? "Change" : "Choose from media library", "secondary", () => copying || openPicker(picture));
-					change.setAttribute("aria-disabled", String(busy));
-					if (!busy) change.setAttribute("aria-label", `Choose ${picture.label.toLowerCase()} from media library`);
+					change.setAttribute("aria-disabled", String(copying !== ""));
+					// Holds the words on the button, as people who use their voice say those.
+					change.setAttribute("aria-label", `${picture.label}: ${change.textContent}`);
 					row.append(change);
 					if (picture.value && !busy) {
 						const remove = textButton("Remove", "plain", () => pick(picture.name, ""));
-						remove.setAttribute("aria-label", `Remove ${picture.label.toLowerCase()}`);
+						remove.setAttribute("aria-label", `${picture.label}: ${remove.textContent}`);
 						row.append(remove);
 					}
 					group.append(legend, help, row, problem, input);
@@ -787,7 +796,7 @@ const views = [
 				find("discard").hidden = !changed;
 				find("save-label").textContent = saving ? "Saving…" : changed ? "Save changes" : "Saved";
 				find("save-button").toggleAttribute("data-saved", !changed && !saving);
-				setUsable("save-button", changed && !saving);
+				setUsable("save-button", changed && !saving && !copying);
 				setUsable("discard", !saving);
 			}
 
@@ -799,14 +808,20 @@ const views = [
 			}
 
 			async function save() {
-				if (saving || !hasChanges()) return;
-				const picked = Object.fromEntries(new FormData(form));
-				const body = JSON.stringify(picked);
-				request?.abort();
+				if (saving || copying || !hasChanges()) return;
+				// The choices cannot be used while they are saved, which would lose the place of someone who pressed Enter there.
+				find("save-button").focus();
 				find("groups").inert = saving = true;
 				drawSave();
+				// A picture that was only just chosen is in the form once the email has loaded with it.
+				for (let last: typeof loading | undefined; last !== loading; ) await (last = loading);
+				if (!preview) {
+					find("groups").inert = saving = false;
+					return;
+				}
+				const body = JSON.stringify(Object.fromEntries(new FormData(form)));
 				const problem =
-					(preview?.library ? await storeCopies(preview.images ?? []) : undefined) ??
+					(preview.library ? await storeCopies(preview.images ?? []) : undefined) ??
 					(await call<{ problem?: string }>("preview/save", {
 						method: "POST",
 						headers: { "Content-Type": "application/json" },
@@ -928,7 +943,11 @@ const views = [
 				return answer.problem ?? answer;
 			}
 
-			async function load() {
+			let loading = Promise.resolve();
+			/** Loads what the address asks for, in place of what was still loading. */
+			const load = () => (loading = loadEmail());
+
+			async function loadEmail() {
 				request?.abort();
 				const current = (request = new AbortController());
 				try {
@@ -1031,14 +1050,23 @@ const views = [
 			find("update-copy").addEventListener("click", async () => {
 				const button = find("update-copy");
 				const prompt = find("update-prompt");
+				const label = button.querySelector("span")!;
 				try {
 					await navigator.clipboard.writeText(prompt.textContent ?? "");
-					button.dataset.copied = "";
-					button.querySelector("span")!.textContent = "Copied";
 				} catch {
 					// Without permission to copy, the text is at least selected.
 					getSelection()?.selectAllChildren(prompt);
+					return toast("update-copy", "Not copied.", "The text is selected, so you can copy it yourself.", "problem");
 				}
+				toast("update-copy", "Copied.", "Paste it into your AI assistant, with your site's project open.", "done");
+				if ("copied" in button.dataset) return;
+				const before = label.textContent;
+				button.dataset.copied = "";
+				label.textContent = "Copied";
+				setTimeout(() => {
+					delete button.dataset.copied;
+					label.textContent = before;
+				}, 3000);
 			});
 			draw();
 			void load();
@@ -1525,6 +1553,17 @@ const views = [
 				opacity: 0;
 				pointer-events: none;
 			}
+			/* These colours are the point, and everything else is drawn with lines. */
+			@media (forced-colors: active) {
+				.swatch {
+					forced-color-adjust: none;
+				}
+				label:has(:checked),
+				.switch [aria-pressed="true"],
+				[aria-current="true"] {
+					outline: 2px solid Highlight;
+				}
+			}
 			#picker-search:focus {
 				outline: 0;
 				box-shadow: 0 0 0 1.5px color-mix(in oklch, var(--text), transparent 35%);
@@ -1707,7 +1746,8 @@ const views = [
 				.options {
 					position: relative;
 					display: flex;
-					padding: 2px 16px;
+					/* Room for the outline of the one with the focus. */
+					padding: 4px 16px;
 					overflow-x: auto;
 					scrollbar-width: none;
 				}

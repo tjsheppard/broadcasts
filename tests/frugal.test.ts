@@ -40,19 +40,19 @@ describe("frugal", () => {
     });
 
     it("skips writes that change nothing and keeps later reads current", async () => {
-        const { ctx, calls, stored } = fakeCtx({ fromAddress: "a@b.co", siteUrl: "https://x.co" });
+        const { ctx, calls, stored } = fakeCtx({ fromAddress: "a@b.co", logoUrl: "/x.png" });
         await ctx.settings.list();
         calls.settings.mockClear();
 
         await ctx.settings.set("fromAddress", "a@b.co");
         await ctx.settings.set("replyTo", "");
-        await ctx.settings.delete("defaultTopicId");
+        await ctx.settings.delete("footerText");
         expect(calls.settings).not.toHaveBeenCalled();
 
-        await ctx.settings.set("siteUrl", "https://y.co");
-        expect(stored.siteUrl).toBe("https://y.co");
+        await ctx.settings.set("logoUrl", "/y.png");
+        expect(stored.logoUrl).toBe("/y.png");
         const items = await ctx.settings.list();
-        expect(items.find((item) => item.key === "siteUrl")?.value).toBe("https://y.co");
+        expect(items.find((item) => item.key === "logoUrl")?.value).toBe("/y.png");
         expect(calls.settings).toHaveBeenCalledTimes(1);
     });
 
