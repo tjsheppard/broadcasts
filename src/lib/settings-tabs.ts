@@ -357,7 +357,7 @@ function signUpRows(ctx: PluginContext, settings: Settings, collections: Collect
                     : []),
                 textInput("privacy_url", "Privacy notice (optional)", settings.privacyUrl, { placeholder: "/privacy" }),
             ]),
-            ready.length < enabled.length || ready.length === 0 ? [context(ready.length === 0 ? "No collection has a default segment and topic yet." : `Not ready: ${enabled.filter((item) => !ready.includes(item)).map(({ label }) => label).join(", ")}.`)] : [],
+            ready.length < enabled.length || ready.length === 0 ? [context(ready.length === 0 ? "Your collections show here to tick once they have a default segment and topic. Choose those in the Collections tab." : `These first need a default segment and topic in the Collections tab: ${enabled.filter((item) => !ready.includes(item)).map(({ label }) => label).join(", ")}.`)] : [],
         ),
         row(
             "Protection from bots",

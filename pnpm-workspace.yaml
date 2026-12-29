@@ -1,5 +1,6 @@
 packages:
   - "."
+  - "tests/a11y"
 
 strictDepBuilds: true
 dangerouslyAllowAllBuilds: false

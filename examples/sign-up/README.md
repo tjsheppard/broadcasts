@@ -113,7 +113,7 @@ Say so in your privacy notice. This is not legal advice.
 
 ## If something is wrong
 
-- **There is no form.** Check the top of the **Sign-up** tab, and wait a minute. If all is set there, open the page's console in the browser. An error 404 means that `PLUGIN` at the top of `SignUp.astro` is not the ID of your plugin. That is the part after `/plugins/` in the address of the **Broadcasts** page in your admin. It only differs when you did not install the plugin from the registry.
+- **There is no form.** Check the top of the **Sign-up** tab, and wait a minute. If all is set there, open the page's console in the browser. An error 404 means that `PLUGIN` at the top of `SignUp.astro` is not the ID of your plugin. Change it there and in `sign-up.ts`. That is the part after `/plugins/` in the address of the **Broadcasts** page in your admin. It only differs when you did not install the plugin from the registry.
 - **"We could not check that you are a person".** The domain of your site has to be in the Turnstile widget. Add `localhost` as well to try the form on your own computer.
 - **"Something went wrong" on every try, and the browser's console says 403.** EmDash does not know the address of your site, which can happen on a Node server. Set `EMDASH_SITE_URL` to it, such as `https://example.com`, and restart.
 - **The browser blocks it.** If your site sends a content security policy, allow `https://challenges.cloudflare.com` in `script-src` and `frame-src`.

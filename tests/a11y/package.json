@@ -1,0 +1,9 @@
+{
+	"name": "broadcasts-a11y",
+	"private": true,
+	"type": "module",
+	"devDependencies": {
+		"@typescript-eslint/parser": "^8.77.0",
+		"typescript": "^6.0.3"
+	}
+}

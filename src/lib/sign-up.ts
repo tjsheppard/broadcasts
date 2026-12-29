@@ -29,7 +29,8 @@ const offered = (settings: Settings) => settings.signUpCollections.filter((slug)
 /** What is still needed before the form shows, or nothing when it does. */
 export function missingForSignUp(ctx: PluginContext, settings: Settings, secret: unknown): string[] {
     return [
-        ...(offered(settings).length === 0 ? ["a collection to sign up for"] : []),
+        // Only a collection that is ready can be ticked, so the first step is in another tab.
+        ...(offered(settings).length > 0 ? [] : [settings.enabledCollections.some((slug) => canOffer(settings, slug)) ? "a tick beside a collection below" : "a default segment and topic in the Collections tab"]),
         ...(settings.turnstileSiteKey && secret ? [] : ["both Turnstile keys"]),
         ...(settings.fromAddress ? [] : ["a From email in the Sending tab"]),
         ...(effectiveSiteUrl(ctx) ? [] : ["the site URL in EmDash's general settings"]),

@@ -1,0 +1,33 @@
+---
+import SignUp from "../broadcasts/SignUp.astro";
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>A website</title>
+		<style is:global>
+			body {
+				margin: 0;
+				padding: 20px;
+				color: #222;
+				background: #fff;
+				font: 16px/1.6 Georgia, serif;
+			}
+			@media (prefers-color-scheme: dark) {
+				body {
+					color: #eee;
+					background: #121214;
+				}
+			}
+		</style>
+	</head>
+	<body>
+		<main>
+			<h1>A website</h1>
+			{["inline", "side", "brand", "centered", "card", "details"].map((layout) => <SignUp layout={layout} />)}
+		</main>
+	</body>
+</html>

@@ -284,10 +284,23 @@ describe("the Sign-up tab", () => {
 
 	it("says what is missing, and saves what people can sign up for", async () => {
 		await openForm({ signUpCollections: [], turnstileSiteKey: "" });
-		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("Visitors do not see the form until you have added a collection to sign up for and both Turnstile keys.");
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("Visitors do not see the form until you have added a tick beside a collection below and both Turnstile keys.");
 		expect((await submit("save_sign_up", { sign_up_collections: ["posts", "unknown"], privacy_url: "javascript:alert(1)" }))?.type).toBe("error");
 		expect((await submit("save_sign_up", { sign_up_collections: ["posts", "unknown"], privacy_url: "https://example.com/privacy" }))?.type).toBe("success");
 		expect(await host.inspect.setting("signUpCollections")).toEqual(["posts"]);
+	});
+
+	it("says where to go first while no collection can be ticked", async () => {
+		await openForm({ audiences: { posts: { segmentId: SEGMENT_ID } } });
+		const page = JSON.stringify(await host.admin.loadPage("/overview"));
+		expect(page).toContain("until you have added a default segment and topic in the Collections tab.");
+		expect(page).toContain("Your collections show here to tick once they have a default segment and topic.");
+		expect(page).not.toContain("sign_up_collections");
+		await host.dispose();
+		// One is ready, and the other is not.
+		await openForm();
+		await addEvents("");
+		expect(JSON.stringify(await host.admin.loadPage("/overview"))).toContain("These first need a default segment and topic in the Collections tab: Events.");
 	});
 
 	it("shows what visitors see instead of the collection", async () => {
@@ -335,8 +348,9 @@ describe("the files for the site", () => {
 		for (const file of [block, page]) expect(file).toContain('"broadcasts-sign-up"');
 		expect(block).toContain('id: "broadcasts-sign-up"');
 		// The block asks for the forms with the ID that the form has, and the form reads what the block saves.
-		expect(block).toContain('import SignUp, { PLUGIN } from "./SignUp.astro"');
-		expect(component).toMatch(/^export const PLUGIN = "/m);
+		const [id] = [component, block].map((file) => /^const PLUGIN = "(\w+)";$/m.exec(file)?.[1]);
+		expect(id).toBeTruthy();
+		expect(block).toContain(`const PLUGIN = "${id}";`);
 		expect(block).toContain('handlePluginApiRoute(PLUGIN, "GET", "/sign-up/form"');
 		for (const part of ["routes: { forms: {", 'optionsRoute: "forms"', 'action_id: "form"', 'initial_value: "default"']) expect(block).toContain(part);
 		expect(component).toContain("form = node?.form");

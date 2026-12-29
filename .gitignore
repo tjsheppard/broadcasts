@@ -1,2 +1,6 @@
 node_modules/
 dist/
+tests/a11y/site/dist/
+tests/a11y/site/.astro/
+tests/a11y/site/src/broadcasts/
+tests/a11y/site/src/pages/email-preview.astro

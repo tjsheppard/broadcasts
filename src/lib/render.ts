@@ -251,7 +251,7 @@ export function renderEmail(input: RenderInput): RenderResult {
     const footerReason = input.reason ?? `You are receiving this email because you subscribed to ${input.siteName}${siteLink ? ` (${siteLink})` : ""}.`;
     const footerReasonHtml = input.reason
         ? escapeHtml(input.reason)
-        : `You are receiving this email because you subscribed to ${siteLink ? textLink(escapeHtml(input.siteName), siteLink, theme) : escapeHtml(input.siteName)}.<br>\n${textLink("Unsubscribe", unsubscribeUrl, theme)}`;
+        : `You are receiving this email because you subscribed to ${siteLink ? textLink(escapeHtml(input.siteName), siteLink, theme) : escapeHtml(input.siteName)}.<br><br>\n${textLink("Unsubscribe", unsubscribeUrl, theme)}`;
 
     const html = `<!doctype html>
 <html lang="${escapeHtml(input.locale || "en")}" xmlns:o="urn:schemas-microsoft-com:office:office">

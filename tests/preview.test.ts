@@ -1005,7 +1005,7 @@ describe("message about a newer page", () => {
 		expect(title).toBe("Version 9.9.9: one step left");
 		// A second number would look like a second thing to keep up to date.
 		expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-		expect(text).toContain("You make the sign-up forms");
+		expect(text).toContain("pass common accessibility checks");
 	});
 
 	it("reads the version a page says, and nothing else", () => {

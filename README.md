@@ -307,6 +307,11 @@ it into `emdash({ sandboxed: [broadcasts] })`.
 `pnpm run test` builds the plugin and runs its tests through Worker Loader using
 EmDash's production sandbox wrapper and host bridge.
 
+`pnpm run test:a11y` checks accessibility. It lints the files that site owners copy with the rules of `eslint-plugin-astro` and
+`eslint-plugin-jsx-a11y`, which many sites use too. Then it opens the sign-up form, the preview page and an email in Chromium, in
+light and dark mode, and has axe check them against WCAG 2.2 A and AA. Run `pnpm exec playwright install chromium` once before.
+Neither replaces trying it with a keyboard and a screen reader.
+
 EmDash takes a plugin of 128 KB at most. `pnpm run build` fails when it is larger, as a release would. What people only
 see once the preview page is set up, such as the sample email, is in that page to save room, and the sign-up form is in its
 own files. The plugin keeps what has to

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import form from "../examples/sign-up/SignUp.astro?raw";
-import { ACCENT_OPTIONS, BASE_OPTIONS, contrast, FONT_OPTIONS, RADIUS_OPTIONS, resolveTheme } from "../src/lib/palette";
+import { ACCENT_OPTIONS, BASE_OPTIONS, contrast, FONT_OPTIONS, formLook, RADIUS_OPTIONS, resolveTheme } from "../src/lib/palette";
 import { renderEmail } from "../src/lib/render";
 import { SAMPLE_BODY } from "./sample";
 import { modernView, outlookView } from "./views";
@@ -76,6 +76,30 @@ const renderWith = (options: { font?: string; radius?: string }) =>
         showTitle: true,
         ...options,
     }).html;
+
+describe("the glow on the sign-up form", () => {
+    // axe cannot judge text on a gradient (see tests/a11y), so this takes the middle of each glow, where it is strongest.
+    const glows = [...form.matchAll(/gradient\(.*var\(--(deep-glow|button), transparent\) (\d+)%/g)].map(([, name, part]) => ({ name, part: Number(part) / 100 }));
+    const mix = (color: string, onto: string, part: number) =>
+        `#${[1, 3, 5].map((i) => Math.round(parseInt(color.slice(i, i + 2), 16) * part + parseInt(onto.slice(i, i + 2), 16) * (1 - part)).toString(16).padStart(2, "0")).join("")}`;
+
+    it("leaves the text easy to read in every colour", () => {
+        expect(glows.map(({ name }) => name)).toEqual(["deep-glow", "deep-glow", "button"]);
+        const bad: string[] = [];
+        for (const { value: base } of BASE_OPTIONS) {
+            for (const { value: accent } of ACCENT_OPTIONS) {
+                const { light, dark } = formLook(resolveTheme(base, accent));
+                for (const { name, part } of glows) {
+                    for (const [glow, , box, text] of name === "button" ? [light, dark] : [dark]) {
+                        const found = contrast(mix(glow!, box!, part), text!);
+                        if (found < READABLE) bad.push(`${base} ${accent} ${name}: ${found.toFixed(2)}`);
+                    }
+                }
+            }
+        }
+        expect(bad).toEqual([]);
+    });
+});
 
 describe("corners", () => {
     const radii = (radius?: string) => new Set([...renderWith({ radius }).matchAll(/border-radius:([^;"]+)/g)].map((match) => match[1]));

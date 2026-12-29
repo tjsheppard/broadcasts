@@ -4,7 +4,7 @@ The code is at https://github.com/tjsheppard/broadcasts. This is the order to do
 
 ## 1. Check it
 
-- Run `pnpm run validate`, `pnpm run typecheck`, `pnpm run test` and `pnpm run build`. Nothing runs these on GitHub yet.
+- Run `pnpm run validate`, `pnpm run typecheck`, `pnpm run test`, `pnpm run test:a11y` and `pnpm run build`. `.github/workflows/check.yml` runs the same for each push to `main` and each pull request. The release does not wait for it, so only push the tag once it has passed.
 - To try it on a site first, run `pnpm add file:/path/to/broadcasts` there, import it and add it to `emdash({ sandboxed: [broadcasts] })`. This only works on your machine, so it does not deploy from CI.
 - Connect with a Resend API key, set the From address (the domain must be verified in Resend) and the postal address, enable a collection and send yourself a test.
 

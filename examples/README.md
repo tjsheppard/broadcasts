@@ -59,6 +59,7 @@ There is one version number, the one of the plugin. These versions changed the f
 | 0.30.0 | The preview page tells Broadcasts the tagline of your site, for the footer of your emails, and whether the sign-up form is there. The block of that form is now called **Email sign-up**, and the preview of a draft says when visitors do not see it yet |
 | 0.31.0 | Administrators can switch the preview page to the sign-up form while they choose the design. The card of that form has the base colour from **Appearance**, and `--broadcasts-heading-font` and `--broadcasts-card-text` are new |
 | 0.32.0 | Administrators make the sign-up forms on the preview page, each with a name, one of six designs and its topics, and editors only choose one in the block. All forms share the words from **Appearance**, instead of words in each block. People have to choose at least one topic. The preview page shows each design as on a desktop, tablet or phone, or at any width |
+| 0.33.0 | The files pass the usual accessibility rules for Astro sites, so that they no longer fail the lint of your site. People who use voice control can press **Use design**. `sign-up.ts` now has a `PLUGIN` of its own, which has to be the same as the one in `SignUp.astro` |
 
 ## For AI assistants
 
@@ -76,7 +77,7 @@ You were asked to finish setting up Broadcasts, or to update it. The rules are t
 3. Look for the site's own copy of each file first. The site owner may have renamed or moved it. Each starts with a comment that names the Broadcasts plugin.
    - If there is none, add the file. If something that is not from Broadcasts already has that name or address, stop and ask.
    - If there is one, replace all of it, and keep its name and place. Do not merge the two by hand.
-   - If the site owner had changed their copy, tell them what. Make changes to the `words` or the `PLUGIN` of `SignUp.astro` again, and ask about any others. To see what they changed, compare it with the version it came from. The page has that as `PAGE_VERSION`, and the tag in the repository is `broadcasts@` followed by it.
+   - If the site owner had changed their copy, tell them what. Make changes to the `words` or the `PLUGIN` of `SignUp.astro` and `sign-up.ts` again, and ask about any others. To see what they changed, compare it with the version it came from. The page has that as `PAGE_VERSION`, and the tag in the repository is `broadcasts@` followed by it.
 4. Copy the files exactly. Do not restyle or rewrite them, or wrap the page in the site's layout.
 5. Make sure that the Astro config has the block of step 4 under [Set it up yourself](#set-it-up-yourself), once. Keep any other plugins, and do not add this one to `sandboxed`.
 6. Find where the site shows its entries. If it draws portable text without EmDash's `<PortableText>`, add `SignUp` there for the block type `broadcasts-sign-up`, and pass the block as `node`.
